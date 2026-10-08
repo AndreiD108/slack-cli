@@ -1,0 +1,144 @@
+{
+  "ok": true,
+  "self": {
+    "id": "U0000000001",
+    "team_id": "T0000000001",
+    "name": "alice",
+    "deleted": false,
+    "color": "9f69e7",
+    "real_name": "Alice Example",
+    "tz": "Europe/Bucharest",
+    "tz_label": "Eastern European Summer Time",
+    "tz_offset": 10800,
+    "profile": {
+      "real_name": "Alice Example",
+      "display_name": "alice",
+      "avatar_hash": "g000000000aa",
+      "image_72": "https://example.invalid/avatar.png",
+      "first_name": "Alice",
+      "team": "T0000000001"
+    },
+    "is_admin": false,
+    "is_owner": false,
+    "is_primary_owner": false,
+    "is_restricted": false,
+    "is_ultra_restricted": false,
+    "is_bot": false,
+    "is_app_user": false,
+    "updated": 1790000000,
+    "is_email_confirmed": true,
+    "who_can_share_contact_card": "EVERYONE"
+  },
+  "team": {
+    "id": "T0000000001",
+    "name": "Acme Fixture",
+    "url": "https://acme-fixture.slack.com/",
+    "domain": "acme-fixture",
+    "email_domain": "",
+    "icon": {
+      "image_default": true
+    },
+    "plan": "",
+    "date_created": 1789000000,
+    "messages_count": 0,
+    "prefs": {
+      "display_real_names": false
+    }
+  },
+  "ims": [
+    {
+      "id": "D0000000001",
+      "created": 1789000000,
+      "is_archived": false,
+      "is_im": true,
+      "is_org_shared": false,
+      "context_team_id": "T0000000001",
+      "updated": 1789000000456,
+      "user": "U0000000002",
+      "is_user_deleted": false,
+      "priority": 0
+    }
+  ],
+  "workspaces": [],
+  "default_workspace": "T0000000001",
+  "account_types": {},
+  "accept_tos_url": null,
+  "is_open": [
+    "C0000000001",
+    "D0000000001"
+  ],
+  "is_europe": true,
+  "translations_cache_ts": 1789000000,
+  "emoji_cache_ts": 1789000000,
+  "app_commands_cache_ts": 1789000000,
+  "cache_ts_version": "v2-bunny",
+  "dnd": {
+    "dnd_enabled": false,
+    "next_dnd_start_ts": 1,
+    "next_dnd_end_ts": 1,
+    "snooze_enabled": false
+  },
+  "prefs": {
+    "locale": "en-US"
+  },
+  "subteams": {
+    "self": [],
+    "all": []
+  },
+  "starred": [],
+  "channels_priority": {},
+  "read_only_channels": [],
+  "non_threadable_channels": [],
+  "thread_only_channels": [],
+  "channels": [
+    {
+      "id": "C0000000001",
+      "name": "general",
+      "is_channel": true,
+      "is_group": false,
+      "is_im": false,
+      "is_mpim": false,
+      "is_private": false,
+      "created": 1789000000,
+      "is_archived": false,
+      "is_general": true,
+      "unlinked": 0,
+      "name_normalized": "general",
+      "is_shared": false,
+      "is_org_shared": false,
+      "is_pending_ext_shared": false,
+      "pending_shared": [],
+      "context_team_id": "T0000000001",
+      "updated": 1789000000123,
+      "parent_conversation": null,
+      "creator": "U0000000001",
+      "is_ext_shared": false,
+      "shared_team_ids": [
+        "T0000000001"
+      ],
+      "pending_connected_team_ids": [],
+      "is_member": true,
+      "topic": {
+        "value": "",
+        "creator": "",
+        "last_set": 0
+      },
+      "purpose": {
+        "value": "Synthetic channel",
+        "creator": "U0000000001",
+        "last_set": 1789000000
+      },
+      "properties": {
+        "use_case": "welcome"
+      },
+      "previous_names": [],
+      "num_members": 2
+    }
+  ],
+  "cache_version": "v21-giraffe",
+  "slack_route": "T0000000001",
+  "can_access_client_v2": true,
+  "links": {
+    "domains_ts": 0
+  }
+}

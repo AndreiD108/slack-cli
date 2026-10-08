@@ -52,6 +52,10 @@ internal/                application packages
       httpapi_test.go    protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
       middleware.go      Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
       stream.go          Streaming wrapper (ends on shutdown), NDJSON flushed writer
+  fakeslack/             fake Slack HTTP server for integration tests (any package)
+    fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
+    fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
+    fixtures.go          Fixture loader for test/fixtures/slack; ServeFixtures wires every wrapper's method
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
@@ -70,6 +74,36 @@ internal/                application packages
     output.go            WriteDocument: buffered {"schema","kind",...} document
     output_test.go       byte-exact document/stream shapes, flush per line
     stream.go            StreamWriter: flushed NDJSON {"kind",...} records
+  slackapi/              daemon's Slack HTTP client for browser sessions; one Client per login
+    boundary_test.go     mutation ambiguity on bad replies, no redirects, 429 push before body, slow credentials
+    client.go            Session/Credentials, Options, request shape, envelope decode, d-cookie rotation report
+    client_test.go       request shape, host allowlist, error mapping, rotation, raw JSON, paging
+    errors.go            SlackError, SessionInvalidError (ErrSessionInvalid), RateLimited, Transport, Ambiguous
+    helpers_test.go      fake clock, scripted RoundTripper, test client
+    integration_test.go  (integration) wrappers over fakeslack fixtures, shared 429 backoff, resets, mutations
+    methods_boot.go      auth.test, client.userBoot, client.counts
+    methods_conversations.go  conversations.list/history/replies, page iterators, HistoryLimit=999
+    methods_users.go     users.list (paged), users.info
+    pace.go              per-login pace clock: 1.25 s spacing, Retry-After push, Clock seam
+    pace_test.go         interval, push wakes sleepers, never shrinks, cancel holds no slot
+    page.go              Pages cursor iterator (repeat guard), raw-preserving decode
+    redact.go            Redact (tokens, cookies, file URLs), redacting slog handler
+    redact_test.go       every secret kind, log lines and error strings scrubbed
+    retry.go             attempt loop: reads retry 5xx/reset/429 with backoff; mutations once, ambiguity
+    retry_test.go        backoff, 429 push, budget overflow, mutation never retried, Retry-After parsing
+test/                    test data shared across packages
+  fixtures/              recorded-shape inputs for fake servers
+    slack/               synthetic Slack replies served by fakeslack (ids, names, text invented; no secrets)
+      auth.test.json     session identity: user, team, workspace url
+      client.counts.json unread state for two channels and one IM, thread totals
+      client.userBoot.json  bootstrap: self, team, general channel, one IM, prefs
+      conversations.history.page1.json  two newest messages incl. a thread parent; next_cursor set
+      conversations.history.page2.json  oldest message, edited, with a private file; last page
+      conversations.list.json  two public channels and one IM, single page
+      conversations.replies.json  thread parent plus one reply
+      users.info.json    one user (bob)
+      users.list.page1.json  first member page; next_cursor set
+      users.list.page2.json  last member page incl. slackbot
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
 Makefile                 build (ldflags version), test lanes, lint, fmt, vet
 tools.go                 build-tag import pins for vendored deps
@@ -80,6 +114,7 @@ tools.go                 build-tag import pins for vendored deps
 
 - Source code files cap at ~500 lines (tests included). Split by concern if crossing.
 - Above rule applies even to files you have not authored yourself. If you touch it, you fix it.
+- A directory's listing — its files and its subdirectories with their one-liners — reads as the complete picture of one module at that level.
 - CLAUDE.md file trees mirror reality. Update the relevant CLAUDE.md in the same change as a file add/remove/rename/repurpose.
 - Tree descriptions: few words, elliptical, what the file is or a rough overview of its contents — not a sentence; ≤120 chars.
 - Directories with their own CLAUDE.md get a folder summary, not a recursive tree.
@@ -112,6 +147,14 @@ tools.go                 build-tag import pins for vendored deps
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
+
+## Slack HTTP contract
+
+- Every Slack call goes through `internal/slackapi`: POST form to `https://<workspace>.slack.com/api/<method>` with `token=<xoxc>` and `Cookie: d=<URL-encoded xoxd>`. Slack answers `invalid_auth` to an unencoded `d`; `Session.XOXD` holds the decoded value.
+- One `slackapi.Client` per login; its pace clock (1.25 s) and 429 push are shared by every caller of that login. A second client for the same login splits the budget.
+- Declare each method `slackapi.Read` or `slackapi.Mutation`. Mutations are sent once: `AmbiguousError` means the write may have landed, so check Slack before retrying; `TransportError` from a mutation means it was never sent.
+- `errors.Is(err, slackapi.ErrSessionInvalid)` marks a dead login. Error strings and package logs are redacted; never log or quote a reply body.
+- Integration tests run against `fakeslack.New(xoxc, xoxd)` with `Options.BaseURL`; add fixtures under `test/fixtures/slack/` with invented ids and text.
 
 ## Testing contract
 

@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "user": "U0000000001",
+      "type": "message",
+      "ts": "1790000100.000100",
+      "client_msg_id": "00000000-0000-4000-8000-000100000100",
+      "text": "Synthetic first message, edited",
+      "team": "T0000000001",
+      "blocks": [
+        {
+          "type": "rich_text",
+          "block_id": "blk100",
+          "elements": [
+            {
+              "type": "rich_text_section",
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "Synthetic first message, edited"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "edited": {
+        "user": "U0000000001",
+        "ts": "1790000110.000000"
+      },
+      "files": [
+        {
+          "id": "F0000000001",
+          "name": "fixture.txt",
+          "mimetype": "text/plain",
+          "url_private": "https://files.slack.com/files-pri/T0000000001-F0000000001/fixture.txt",
+          "url_private_download": "https://files.slack.com/files-pri/T0000000001-F0000000001/download/fixture.txt"
+        }
+      ],
+      "upload": false
+    }
+  ],
+  "has_more": false,
+  "pin_count": 0,
+  "channel_actions_ts": null,
+  "channel_actions_count": 0
+}

@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "url": "https://acme-fixture.slack.com/",
+  "team": "Acme Fixture",
+  "user": "alice",
+  "team_id": "T0000000001",
+  "user_id": "U0000000001",
+  "is_enterprise_install": false
+}

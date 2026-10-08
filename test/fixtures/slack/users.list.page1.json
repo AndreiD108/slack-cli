@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "members": [
+    {
+      "id": "U0000000001",
+      "team_id": "T0000000001",
+      "name": "alice",
+      "deleted": false,
+      "color": "9f69e7",
+      "real_name": "Alice Example",
+      "tz": "Europe/Bucharest",
+      "tz_label": "Eastern European Summer Time",
+      "tz_offset": 10800,
+      "profile": {
+        "real_name": "Alice Example",
+        "display_name": "alice",
+        "avatar_hash": "g000000000aa",
+        "image_72": "https://example.invalid/avatar.png",
+        "first_name": "Alice",
+        "team": "T0000000001"
+      },
+      "is_admin": false,
+      "is_owner": false,
+      "is_primary_owner": false,
+      "is_restricted": false,
+      "is_ultra_restricted": false,
+      "is_bot": false,
+      "is_app_user": false,
+      "updated": 1790000000,
+      "is_email_confirmed": true,
+      "who_can_share_contact_card": "EVERYONE"
+    }
+  ],
+  "cache_ts": 1790000000,
+  "response_metadata": {
+    "next_cursor": "dXNlcjpVMDAy"
+  }
+}
