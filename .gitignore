@@ -1,0 +1,4 @@
+/bin/
+/slack-cli
+*.env
+.env*
