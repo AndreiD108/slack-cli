@@ -30,15 +30,41 @@ internal/                application packages
     daemon.go            `daemon` command: foreground service loop
     help.go              help rendering with terminal escapes stripped
     help_audit_test.go   every command's help is inert; output mode + consent flag audit
+    paths.go             hidden `paths` document: socket, data, config dirs for scripts
+    paths_test.go        paths document and resolution failure
     root.go              NewRoot, Execute, Dependencies, Options, root help text
     root_test.go         contract tests: documents, streams, usage errors, panics, daemon
     version.go           `version` document
-  daemon/                long-running process; Run(ctx) stub until IPC lands
-    daemon.go            Run blocks until context cancel
-    daemon_test.go       Run returns on cancel
+  config/                the one owner of path resolution and daemon settings
+    paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
+    paths_test.go        resolution table per platform, rejected values
+    service.go           StartStep/RestartStep next-step text for an absent or stale daemon
+  consent/               consent seam for mutation routes
+    consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
+    consent_test.go      missing, wrong, verified code
+  daemon/                long-running process
+    daemon.go            Run: resolve paths, listen, register routes, serve until cancel
+    daemon_test.go       Run lifecycle on a temp socket
+    integration_test.go  (integration) health/reload via client, flush per NDJSON line, shutdown drain
+    server.go            Serve: http.Server on the listener; streams end at shutdown, finite requests drain
+    httpapi/             routes and middleware; route types live in ipc/wire
+      daemon.go          Lifecycle: GET /v1/health, POST /v1/reload
+      httpapi_test.go    protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
+      middleware.go      Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
+      stream.go          Streaming wrapper (ends on shutdown), NDJSON flushed writer
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
+  ipc/                   CLI↔daemon transport over the Unix socket
+    ipc.go               Protocol constant + header, Listen (private dir, lock, stale socket), Dial
+    ipc_test.go          permissions, stale replacement, live/locked/non-socket/shared-dir refusals
+    client/              CLI side: Do (30 s), Stream (NDJSON, no timeout), Health, Reload
+      client.go          requests, headers, reply decoding, NDJSON line reader
+      client_test.go     absent daemon, mismatch, pass-through, malformed replies, timeout, streams
+      errors.go          transport/reply failures → daemon class with start/restart next step
+    wire/                every type that crosses the socket; one file per endpoint group
+      daemon.go          health and reload paths and replies
+      error.go           error envelope, class → HTTP status, WriteJSON/WriteError
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
@@ -78,6 +104,14 @@ tools.go                 build-tag import pins for vendored deps
 - Mutations register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
 - Help is plain text, exit 0, and never authenticates, starts the daemon, creates state, or touches the network. `cli.Dependencies` fields must be functions called only inside command bodies; the help audit fails otherwise.
 - No color, spinners, tables, or decorative prose; human text only in the `auth` group.
+
+## Daemon IPC contract
+
+- HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 1.
+- Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
+- New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
+- Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
 
 ## Testing contract
 

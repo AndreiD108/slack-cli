@@ -26,6 +26,6 @@ func run(args []string) int {
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 		Version: version,
-		Deps:    newDependencies(),
+		Deps:    newDependencies(version),
 	})
 }

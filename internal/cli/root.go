@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
+	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/output"
 )
@@ -21,6 +22,8 @@ import (
 type Dependencies struct {
 	// RunDaemon serves the daemon until the context ends.
 	RunDaemon func(context.Context) error
+	// Paths resolves socket, data, and configuration locations.
+	Paths func() (config.Paths, error)
 }
 
 // Options configure one invocation.
@@ -71,6 +74,7 @@ func NewRoot(opts Options) *cobra.Command {
 	root.AddCommand(
 		newVersionCmd(opts.Version),
 		newDaemonCmd(opts.Deps),
+		newPathsCmd(opts.Deps),
 	)
 	return root
 }
