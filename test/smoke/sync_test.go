@@ -19,18 +19,7 @@ import (
 // channel and every DM have their window stored.
 func TestCrawlHydratesMemberConversations(t *testing.T) {
 	l := harness.NewLane(t)
-	login := l.Doc("auth", "status")["name"].(string)
-
-	var status wire.SyncLogin
-	require.Eventually(t, func() bool {
-		raw, err := json.Marshal(l.Doc("sync", "status", "--login", login))
-		require.NoError(t, err)
-		var doc wire.SyncStatus
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		require.Len(t, doc.Logins, 1)
-		status = doc.Logins[0]
-		return status.State == wire.SyncIdle
-	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle", login)
+	status := waitSyncIdle(t, l)
 	assert.Equal(t, harness.TeamID, status.TeamID)
 	assert.Zero(t, status.Tiers.Window.Remaining)
 	assert.Positive(t, status.Tiers.Window.Done)
@@ -71,4 +60,21 @@ func TestCrawlHydratesMemberConversations(t *testing.T) {
 		assert.Contains(t, []string{"stale", "current"}, dm.state, "DM %s", dm.id)
 		assert.NotEmpty(t, dm.oldest, "DM %s", dm.id)
 	}
+}
+
+// waitSyncIdle waits for the crawl of the lane's login to finish.
+func waitSyncIdle(t *testing.T, l *harness.Lane) wire.SyncLogin {
+	t.Helper()
+	login := l.Doc("auth", "status")["name"].(string)
+	var status wire.SyncLogin
+	require.Eventually(t, func() bool {
+		raw, err := json.Marshal(l.Doc("sync", "status", "--login", login))
+		require.NoError(t, err)
+		var doc wire.SyncStatus
+		require.NoError(t, json.Unmarshal(raw, &doc))
+		require.Len(t, doc.Logins, 1)
+		status = doc.Logins[0]
+		return status.State == wire.SyncIdle
+	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle", login)
+	return status
 }

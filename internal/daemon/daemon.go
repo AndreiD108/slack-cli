@@ -20,6 +20,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/mutate"
 	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/reads"
+	"github.com/AndreiD108/slack-cli/internal/search/index"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -74,6 +75,13 @@ func Run(ctx context.Context, opts Options) error {
 	}); err != nil {
 		return err
 	}
+	indexCtx, stopIndex := context.WithCancel(ctx)
+	indexDone := make(chan struct{})
+	go func() {
+		defer close(indexDone)
+		index.New(db, opts.Log).Run(indexCtx)
+	}()
+	defer func() { stopIndex(); <-indexDone }()
 
 	sessions := session.New(ctx, session.Options{
 		Auth:      auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),

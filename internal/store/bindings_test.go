@@ -96,8 +96,22 @@ func fill(t *testing.T, s *Store, team string) {
 		if err := tx.AddSectionChannels("S1", []string{"C1"}); err != nil {
 			return err
 		}
-		_, err := tx.SQL().ExecContext(tx.Context(), "INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)", team)
-		return err
+		for _, q := range []string{
+			"INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)",
+			`INSERT INTO chunks (team_id, conversation_id, container, container_key, ordinal, conversation_kind, tier,
+				ts_min, ts_max, text, token_count, hash) VALUES (?, 'C1', 'timeline', '1.000001', 0, 'channel', 'joined',
+				'1.000001', '1.000001', 'needle', 1, 'h')`,
+			`INSERT INTO chunk_messages (chunk_id, team_id, conversation_id, ts, revision)
+				SELECT id, team_id, 'C1', '1.000001', 1 FROM chunks WHERE team_id = ?1`,
+			"INSERT INTO chunk_users (chunk_id, team_id, user_id) SELECT id, team_id, 'U1' FROM chunks WHERE team_id = ?1",
+			"INSERT INTO embed_backlog (team_id, chunk_id, hash, op, enqueued_at) VALUES (?, 1, 'h', 'add', 0)",
+			"INSERT INTO chunker_versions (team_id, version) VALUES (?, 1)",
+		} {
+			if _, err := tx.SQL().ExecContext(tx.Context(), q, team); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -105,7 +119,9 @@ func TestEveryTableHasTeamID(t *testing.T) {
 	s := openTest(t)
 	rows, err := s.Reader().QueryContext(t.Context(), `SELECT m.name FROM sqlite_schema m
 		WHERE m.type = 'table' AND m.name NOT IN ('schema_migrations', 'sqlite_sequence')
-		AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'team_id')`)
+		AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'team_id')
+		AND NOT EXISTS (SELECT 1 FROM sqlite_schema v WHERE v.sql LIKE 'CREATE VIRTUAL TABLE%'
+			AND (m.name = v.name OR m.name LIKE v.name || '\_%' ESCAPE '\'))`)
 	require.NoError(t, err)
 	defer func() { _ = rows.Close() }()
 	var missing []string
@@ -138,9 +154,16 @@ func TestPurgeRemovesOneTeamOnly(t *testing.T) {
 	assert.Equal(t, int64(1), deleted["login_bindings"])
 	assert.Len(t, deleted, len(tables))
 	for _, table := range tables {
-		assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T1'"), table)
+		if table != "embed_backlog" {
+			assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T1'"), table)
+		}
 		assert.Positive(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T2'"), table)
 	}
+	assert.Equal(t, 1, count(t, s, "SELECT COUNT(*) FROM embed_backlog WHERE team_id = 'T1' AND op = 'reset'"),
+		"the purge leaves one reset so the vector copy drops the team")
+	assert.Equal(t, 1, count(t, s, "SELECT COUNT(*) FROM embed_backlog WHERE team_id = 'T1'"))
+	assert.Equal(t, 1, count(t, s, "SELECT COUNT(*) FROM chunks_fts_joined WHERE chunks_fts_joined MATCH 'needle'"),
+		"T2's chunk is the only one left in the full-text index")
 	err = s.WriteTeam(t.Context(), Scope{TeamID: "T1", Generation: 1}, func(*TeamTx) error { return nil })
 	require.ErrorIs(t, err, ErrUnbound)
 

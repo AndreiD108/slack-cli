@@ -14,7 +14,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-daemon.go                     Run: paths, listen, store, bus + applier, sync service, sessions, routes (reads, watch, smoke gated), serve
+daemon.go                     Run: paths, listen, store, search indexer, bus + applier, sync service, sessions, routes, serve
 daemon_test.go                Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
 integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
 server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain

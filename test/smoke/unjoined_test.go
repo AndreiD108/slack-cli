@@ -31,7 +31,8 @@ type channelState struct {
 // of a public channel the member is not in. With sync off, the lane creates
 // a channel, posts a probe message, and leaves; sync then starts with the
 // channel already unjoined, so only an unjoined read can store the probe.
-// Rejoining then moves the channel back to the joined tier, history kept.
+// Rejoining then moves the channel back to the joined tier, history kept,
+// and the probe's chunk from the unjoined to the joined full-text table.
 func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
@@ -96,6 +97,7 @@ func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
 	require.True(t, left.probe, "the unjoined read stored the probe message: %+v", left)
 	assert.True(t, left.rescanned, "the unjoined read stamps its rescan time")
 	assert.Equal(t, store.TierUnjoined, store.TierOf(store.Kind(left.kind), left.joined))
+	requireProbeIndexed(t, db, id, msg.TS, store.TierUnjoined)
 
 	_, err = l.SlackCall(t.Context(), "conversations.join", map[string]string{"channel": id})
 	require.NoError(t, err)
@@ -109,7 +111,7 @@ func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
 	assert.True(t, joined.probe, "message rows stay through the join")
 	assert.NotEmpty(t, joined.oldest)
 	assert.LessOrEqual(t, joined.oldest, msg.TS, "the unjoined coverage is kept")
-	assert.Positive(t, tierChanges(t, db, id), "the join queued a tier change for the search index")
+	requireProbeIndexed(t, db, id, msg.TS, store.TierJoined)
 }
 
 // restartSync disables and re-enables the login's sync, so the next crawl
@@ -121,13 +123,23 @@ func restartSync(l *harness.Lane, login string) {
 	l.Doc("sync", "enable", "--login", login)
 }
 
-func tierChanges(t *testing.T, db *sql.DB, id string) int {
+// requireProbeIndexed waits until the probe message's chunk is in tier's
+// full-text table and in no other.
+func requireProbeIndexed(t *testing.T, db *sql.DB, id, ts string, tier store.Tier) {
 	t.Helper()
-	var n int
-	require.NoError(t, db.QueryRowContext(t.Context(),
-		`SELECT COUNT(*) FROM pending_changes WHERE team_id = ? AND conversation_id = ? AND op = 'tier'`,
-		harness.TeamID, id).Scan(&n))
-	return n
+	var joined, unjoined int
+	require.Eventually(t, func() bool {
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+				(SELECT COUNT(*) FROM chunk_messages m JOIN chunks_fts_joined_docsize d ON d.id = m.chunk_id
+					WHERE m.team_id = ?1 AND m.conversation_id = ?2 AND m.ts = ?3),
+				(SELECT COUNT(*) FROM chunk_messages m JOIN chunks_fts_unjoined_docsize d ON d.id = m.chunk_id
+					WHERE m.team_id = ?1 AND m.conversation_id = ?2 AND m.ts = ?3)`,
+			harness.TeamID, id, ts).Scan(&joined, &unjoined))
+		if tier == store.TierJoined {
+			return joined > 0 && unjoined == 0
+		}
+		return unjoined > 0 && joined == 0
+	}, time.Minute, time.Second, "probe never indexed in the %s full-text table alone", tier)
 }
 
 // openArchive opens the daemon's archive read-only.

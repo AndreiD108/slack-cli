@@ -122,3 +122,36 @@ func TestDrainOnStartAfterCrash(t *testing.T) {
 	assert.Equal(t, OpInsert, changes[0].Op)
 	assert.Equal(t, "1700000000.000100", changes[0].TS)
 }
+
+func TestUserNameChangesQueueOneUserChange(t *testing.T) {
+	s := openTest(t)
+	sc := bind(t, s, "T1", 1)
+	upsert := func(u User) {
+		write(t, s, sc, func(tx *TeamTx) error { return tx.UpsertUser(u) })
+	}
+	queued := func() []Change {
+		changes, err := s.PendingChanges(t.Context(), 10)
+		require.NoError(t, err)
+		return changes
+	}
+	u := User{ID: "U1", Name: "ana", RealName: "Ana P", DisplayName: "Ana"}
+	upsert(u)
+	changes := queued()
+	require.Len(t, changes, 1, "a new user")
+	assert.Equal(t, OpUser, changes[0].Op)
+	assert.Equal(t, "U1", changes[0].UserID)
+	assert.Empty(t, changes[0].ConversationID)
+
+	u.Deleted = true
+	upsert(u)
+	assert.Len(t, queued(), 1, "a change that renders no differently")
+	u.DisplayName = "Anna"
+	upsert(u)
+	upsert(User{ID: "U2", Name: "bob"})
+	changes = queued()
+	require.Len(t, changes, 3)
+	passes := Collapse(changes)
+	require.Len(t, passes, 1, "one pass for the team's user changes")
+	assert.Equal(t, []string{"U1", "U2"}, passes[0].Users)
+	assert.Equal(t, []Op{OpUser}, passes[0].Ops)
+}

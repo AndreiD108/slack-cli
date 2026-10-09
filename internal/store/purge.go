@@ -35,6 +35,11 @@ func (s *Store) Purge(ctx context.Context, team string) (map[string]int64, error
 				return fmt.Errorf("purge %s: %w", table, err)
 			}
 		}
+		// The vector copy outlives the chunks; a reset with no chunks left drops it.
+		if _, err := t.exec("INSERT INTO embed_backlog (team_id, op, enqueued_at) VALUES (?, 'reset', ?)",
+			team, t.now.UnixMilli()); err != nil {
+			return fmt.Errorf("purge: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

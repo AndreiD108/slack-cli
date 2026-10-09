@@ -8,7 +8,7 @@ of command output; humans only authenticate and manage the daemon.
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
 `internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`,
-`internal/reads/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
+`internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
 `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
@@ -85,6 +85,7 @@ internal/                application packages
     refresh.go           steppable Refreshers (restart when an event raced the commit): saved, markers (counts + thread view), sections
     refresh_test.go      refresh over fakeslack: every filter read, vanished removed, raced restart, markers, sidebar replaced
   reads/                 read commands from the store: rows → wire records, cursors, freshness per scope, resolvers — see internal/reads/CLAUDE.md
+  search/                search subsystem: chunker (messages → chunks), index (chunk tables, FTS per tier, embed backlog) — see internal/search/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services

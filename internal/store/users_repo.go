@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -18,8 +20,17 @@ type User struct {
 	Raw         json.RawMessage
 }
 
-// UpsertUser stores Slack's view of a user.
+// UpsertUser stores Slack's view of a user. A new user or a changed name
+// queues a user change: search chunks render names.
 func (t *TeamTx) UpsertUser(u User) error {
+	var name, realName, displayName string
+	err := t.queryRow("SELECT name, real_name, display_name FROM users WHERE team_id = ? AND id = ?", t.team, u.ID).
+		Scan(&name, &realName, &displayName)
+	renamed := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !renamed {
+		return fmt.Errorf("read user %s: %w", u.ID, err)
+	}
+	renamed = renamed || name != u.Name || realName != u.RealName || displayName != u.DisplayName
 	if _, err := t.exec(`INSERT INTO users (team_id, id, name, real_name, display_name, deleted, is_bot, raw, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (team_id, id) DO UPDATE SET name = excluded.name, real_name = excluded.real_name,
@@ -28,6 +39,9 @@ func (t *TeamTx) UpsertUser(u User) error {
 		t.team, u.ID, u.Name, u.RealName, u.DisplayName, boolInt(u.Deleted), boolInt(u.Bot), rawJSON(u.Raw),
 		t.now.UnixMilli()); err != nil {
 		return fmt.Errorf("upsert user %s: %w", u.ID, err)
+	}
+	if renamed {
+		return t.enqueueUser(t.team, u.ID)
 	}
 	return nil
 }
