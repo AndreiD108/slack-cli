@@ -78,25 +78,6 @@ type noFeed struct{}
 func (noFeed) DropFeed(*session.Runtime) bool                { return false }
 func (noFeed) FeedFrames(*session.Runtime) []json.RawMessage { return nil }
 
-func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
-	srv := fakeslack.New(smokeXOXC, smokeXOXD)
-	t.Cleanup(srv.Close)
-	srv.ServeFixtures()
-	mux := smokeMux(t, srv)
-
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, wire.PathSmokeBootstrap, nil))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-	var reply wire.SmokeBootstrap
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
-	assert.JSONEq(t, string(fakeslack.Fixture("auth.test.json")), string(reply.AuthTest))
-	require.Len(t, reply.Conversations, 1)
-	assert.JSONEq(t, string(fakeslack.Fixture("conversations.list.json")), string(reply.Conversations[0]))
-	require.Len(t, reply.Users, 2, "both users.list pages")
-	assert.JSONEq(t, string(fakeslack.Fixture("users.list.page2.json")), string(reply.Users[1]))
-}
-
 func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
 	srv := fakeslack.New(smokeXOXC, smokeXOXD)
 	t.Cleanup(srv.Close)

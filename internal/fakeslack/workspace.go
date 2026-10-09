@@ -27,9 +27,10 @@ type Workspace struct {
 type SimConversation struct {
 	ID      string
 	Name    string
-	Kind    string // channel, private, im, mpim
-	Member  bool   // ignored for im and mpim, which Slack lists only for members
-	Peer    string // im: the other user
+	Kind    string   // channel, private, im, mpim
+	Member  bool     // ignored for im and mpim, which Slack lists only for members
+	Peer    string   // im: the other user
+	Members []string // mpim: answered by conversations.members
 	Created int64
 	// HiddenBefore hides older messages, as a plan limit does; "" hides none.
 	HiddenBefore string
@@ -177,7 +178,7 @@ func (w *Workspace) conv(id string) *simConv {
 
 // ServeWorkspace answers auth.test, client.userBoot, client.counts,
 // conversations.list, conversations.history, conversations.replies,
-// users.list, and users.info from w.
+// conversations.members, users.list, and users.info from w.
 func (s *Server) ServeWorkspace(w *Workspace) {
 	s.Handle("auth.test", w.locked(func(Request) any {
 		return map[string]any{"ok": true, "team_id": w.TeamID, "user_id": w.UserID, "team": "Sim", "user": "sim"}
@@ -189,6 +190,14 @@ func (s *Server) ServeWorkspace(w *Workspace) {
 	s.Handle("conversations.list", w.locked(w.list))
 	s.Handle("conversations.history", w.locked(w.history))
 	s.Handle("conversations.replies", w.locked(w.replies))
+	s.Handle("conversations.members", w.locked(func(r Request) any {
+		for _, c := range w.convs {
+			if c.ID == r.Form.Get("channel") {
+				return map[string]any{"ok": true, "members": c.Members, "response_metadata": map[string]any{"next_cursor": ""}}
+			}
+		}
+		return map[string]any{"ok": false, "error": "channel_not_found"}
+	}))
 	s.Handle("users.list", w.locked(w.usersList))
 	s.Handle("users.info", w.locked(func(r Request) any {
 		id := r.Form.Get("user")

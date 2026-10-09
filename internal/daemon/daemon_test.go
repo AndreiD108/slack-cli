@@ -85,7 +85,7 @@ func TestSmokeRoutesOnlyUnderSmokeRoot(t *testing.T) {
 			t.Cleanup(func() { cancel(); <-done })
 			require.Eventually(t, func() bool { _, err := os.Stat(path); return err == nil }, 5*time.Second, 10*time.Millisecond)
 
-			err := client.New(path).Do(t.Context(), client.Call{Method: http.MethodGet, Path: wire.PathSmokeBootstrap}, nil)
+			err := client.New(path).Do(t.Context(), client.Call{Method: http.MethodPost, Path: wire.PathSmokeFeedDrop}, nil)
 			assert.Equal(t, tc.want, failure.From(err).Class, "an empty smoke registry answers auth; an unregistered route answers daemon")
 		})
 	}

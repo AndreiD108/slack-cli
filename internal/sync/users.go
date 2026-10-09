@@ -3,6 +3,8 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 
@@ -84,4 +86,47 @@ func (u *users) refill(ctx context.Context) (bool, error) {
 		}
 	}
 	return len(c.missing) > 0, nil
+}
+
+// userListing pages users.list into the store. Its last page records when
+// the listing started as the members directory's listing time.
+type userListing struct {
+	cursor  string
+	started time.Time
+}
+
+// step lists one page and reports whether the listing ended. A repeated
+// cursor would loop; the listing then fails and restarts from the top.
+func (l *userListing) step(ctx context.Context, c *crawl) (bool, error) {
+	if l.cursor == "" {
+		l.started = c.now()
+	}
+	page, err := c.login.Client().UsersList(ctx, 0, l.cursor)
+	if err != nil {
+		return false, err
+	}
+	if err := c.write(ctx, func(tx *store.TeamTx) error {
+		for i := range page.Members {
+			if err := tx.UpsertUser(apply.User(&page.Members[i])); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	next := page.Metadata.NextCursor
+	if next != "" && next == l.cursor {
+		*l = userListing{}
+		return false, fmt.Errorf("slack returned cursor %q twice; listing restarts", next)
+	}
+	l.cursor = next
+	if next != "" {
+		return false, nil
+	}
+	c.mu.Lock()
+	c.usersListedAt = l.started
+	c.mu.Unlock()
+	*l = userListing{}
+	return true, nil
 }

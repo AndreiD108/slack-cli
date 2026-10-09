@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 )
@@ -116,4 +117,128 @@ func rawJSON(b json.RawMessage) string {
 		return "{}"
 	}
 	return string(b)
+}
+
+// ConversationFilter selects conversations; zero fields do not filter. Rows
+// come sorted by name, then id, starting after (AfterName, AfterID).
+type ConversationFilter struct {
+	IDs          []string
+	Kinds        []Kind
+	Joined       *bool
+	Archived     *bool
+	NameContains string // case-insensitive for ASCII
+	Name         string // exact, case-insensitive for ASCII
+	DMUsers      []string
+	AfterName    string
+	AfterID      string
+	Limit        int // 0: no limit
+}
+
+// Conversations lists the team's conversations that match f.
+func (s *Store) Conversations(ctx context.Context, team string, f ConversationFilter) ([]Conversation, error) {
+	q := `SELECT id, kind, name, topic, purpose, dm_user_id, joined, archived, is_ext_shared, created, raw
+		FROM conversations WHERE team_id = ?`
+	args := []any{team}
+	q, args = inList(q, args, "id", f.IDs)
+	kinds := make([]string, len(f.Kinds))
+	for i, k := range f.Kinds {
+		kinds[i] = string(k)
+	}
+	q, args = inList(q, args, "kind", kinds)
+	q, args = inList(q, args, "dm_user_id", f.DMUsers)
+	if f.Joined != nil {
+		q, args = q+" AND joined = ?", append(args, boolInt(*f.Joined))
+	}
+	if f.Archived != nil {
+		q, args = q+" AND archived = ?", append(args, boolInt(*f.Archived))
+	}
+	if f.NameContains != "" {
+		q, args = q+" AND instr(lower(name), lower(?)) > 0", append(args, f.NameContains)
+	}
+	if f.Name != "" {
+		q, args = q+" AND lower(name) = lower(?)", append(args, f.Name)
+	}
+	if f.AfterName != "" || f.AfterID != "" {
+		q, args = q+" AND (name > ? OR (name = ? AND id > ?))", append(args, f.AfterName, f.AfterName, f.AfterID)
+	}
+	q += " ORDER BY name, id"
+	if f.Limit > 0 {
+		q, args = q+" LIMIT ?", append(args, f.Limit)
+	}
+	rows, err := s.reader.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list conversations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Conversation
+	for rows.Next() {
+		var c Conversation
+		var dmUser sql.NullString
+		var joined, archived, shared int
+		var raw string
+		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared,
+			&c.Created, &raw); err != nil {
+			return nil, fmt.Errorf("list conversations: %w", err)
+		}
+		c.DMUserID, c.Joined, c.Archived, c.ExtShared = dmUser.String, joined == 1, archived == 1, shared == 1
+		c.Raw = json.RawMessage(raw)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ConversationMembers returns the stored member ids of each conversation;
+// only DMs have stored members today.
+func (s *Store) ConversationMembers(ctx context.Context, team string, conversations []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(conversations) == 0 {
+		return out, nil
+	}
+	q, args := inList(`SELECT conversation_id, user_id FROM conversation_members WHERE team_id = ?`,
+		[]any{team}, "conversation_id", conversations)
+	rows, err := s.reader.QueryContext(ctx, q+" ORDER BY conversation_id, user_id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("read conversation members: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c, u string
+		if err := rows.Scan(&c, &u); err != nil {
+			return nil, fmt.Errorf("read conversation members: %w", err)
+		}
+		out[c] = append(out[c], u)
+	}
+	return out, rows.Err()
+}
+
+// inList appends "AND column IN (...)" for a non-empty values.
+func inList(q string, args []any, column string, values []string) (string, []any) {
+	if len(values) == 0 {
+		return q, args
+	}
+	q += " AND " + column + " IN (?" + strings.Repeat(", ?", len(values)-1) + ")"
+	for _, v := range values {
+		args = append(args, v)
+	}
+	return q, args
+}
+
+// GroupDMsWithoutMembers returns the group DMs with no stored members.
+func (s *Store) GroupDMsWithoutMembers(ctx context.Context, team string) ([]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id FROM conversations c WHERE team_id = ? AND kind = ?
+		AND NOT EXISTS (SELECT 1 FROM conversation_members m WHERE m.team_id = c.team_id AND m.conversation_id = c.id)
+		ORDER BY id`, team, KindGroupDM)
+	if err != nil {
+		return nil, fmt.Errorf("read group DMs without members: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read group DMs without members: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

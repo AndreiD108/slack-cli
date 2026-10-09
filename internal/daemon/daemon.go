@@ -17,6 +17,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -101,6 +102,14 @@ func Run(ctx context.Context, opts Options) error {
 		return syncer.Status(ctx, logins)
 	}}
 	syncRoutes.Routes(mux)
+	content := &httpapi.Content{Route: sessions.Route, Reads: &reads.Reader{Store: db}, Scope: func(rt *session.Runtime) reads.Scope {
+		st := syncer.ReadState(rt)
+		return reads.Scope{
+			TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
+			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt,
+		}
+	}}
+	content.Routes(mux)
 	if smoke {
 		httpapi.SmokeRoutes(mux, sessions, syncer)
 		opts.Log.Info("smoke endpoints enabled")

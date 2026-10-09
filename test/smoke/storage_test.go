@@ -3,7 +3,6 @@
 package smoke
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,8 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AndreiD108/slack-cli/internal/ipc/client"
-	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
@@ -46,8 +43,7 @@ func TestArchiveFileAndPurge(t *testing.T) {
 
 	// The login still serves through the daemon, and the daemon bound the
 	// team again: a second purge finds the new binding.
-	var reply wire.SmokeBootstrap
-	require.NoError(t, l.Daemon().Do(t.Context(), client.Call{Method: http.MethodGet, Path: wire.PathSmokeBootstrap}, &reply))
+	assert.Equal(t, "conversations", l.Doc("conversations", "list", "--limit", "1")["kind"])
 	assert.InDelta(t, 1, purge()["login_bindings"], 0)
 	assert.Equal(t, login, l.Doc("auth", "status")["name"], "purge keeps the login")
 }

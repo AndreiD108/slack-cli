@@ -1,0 +1,107 @@
+package content
+
+import (
+	"net/url"
+
+	"github.com/spf13/cobra"
+
+	"github.com/AndreiD108/slack-cli/internal/cli/command"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+)
+
+const messageFields = `
+
+Message fields: conversation, ts (with conversation, input to messages get),
+thread_ts (on thread parents and replies; input to threads replies),
+reply_count, latest_reply, author {id, name} (id feeds members get; B...
+ids are bots), subtype, text (Slack mrkdwn), deleted, edited_ts, mentions
+[{type: user|channel|usergroup|broadcast, id, name}], links [{url, label}],
+files [{id, name, mimetype, size}] (metadata only), reactions [{name,
+count, members: [member ids]}], blocks and attachments (Slack's raw
+structures), permalink.`
+
+func messagesGroup(deps Deps) *cobra.Command {
+	g := command.Group("messages", "Read stored messages",
+		`Read messages from the archive by conversation id (from `+"`conversations resolve`"+`).
+Thread replies are read with `+"`threads replies`"+`.`)
+	g.AddCommand(historyCmd(deps), messageGetCmd(deps))
+	return g
+}
+
+func historyCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "history <conversation-id>",
+		Short: "List a conversation's messages, newest first",
+		Long: `List a conversation's top-level messages, newest first: plain messages,
+thread parents (reply_count > 0; read replies with threads replies), and
+replies also sent to the channel. Deleted messages are left out.
+  --since, --until   inclusive bounds: a Slack ts, RFC 3339, or a date
+                     (YYYY-MM-DD, UTC; --until covers the whole day)
+Reply: items, next_cursor (older messages remain; pass it as --cursor with
+the same arguments), freshness of the conversation's history. An empty or
+short page in a scope that is not current, or with older_remaining true
+and --since before oldest_ts, may mean "not stored yet", not "none".` + messageFields + readsHelp,
+		Args: cobra.ExactArgs(1),
+	}
+	var q wire.HistoryQuery
+	var since, until string
+	cmd.Flags().StringVar(&since, "since", "", "oldest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
+	cmd.Flags().StringVar(&until, "until", "", "newest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
+	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
+	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
+		var err error
+		q.Conversation = args[0]
+		if q.Since, err = parseTime(cmd, "since", since, false); err != nil {
+			return nil, err
+		}
+		if q.Until, err = parseTime(cmd, "until", until, true); err != nil {
+			return nil, err
+		}
+		return fetch[wire.MessageList](cmd, deps, wire.PathMessagesHistory, q.Values())
+	})
+	return cmd
+}
+
+func messageGetCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "get <conversation-id> <ts>",
+		Short: "Show one message or reply",
+		Long: `Show one message or thread reply by conversation id and ts. A deleted message
+comes back with deleted true and no content. Reply: message, freshness of the
+conversation's history. An unknown ts fails not_found.` + messageFields + readsHelp,
+		Args: cobra.ExactArgs(2),
+	}
+	command.Finite(cmd, "message", func(cmd *cobra.Command, args []string) (any, error) {
+		return fetch[wire.MessageReply](cmd, deps, wire.PathMessageGet, url.Values{"conversation": {args[0]}, "ts": {args[1]}})
+	})
+	return cmd
+}
+
+func threadsGroup(deps Deps) *cobra.Command {
+	g := command.Group("threads", "Read stored threads",
+		`Read a thread's replies from the archive by conversation id and the parent's
+thread_ts (from messages history).`)
+	g.AddCommand(repliesCmd(deps))
+	return g
+}
+
+func repliesCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "replies <conversation-id> <thread_ts>",
+		Short: "List a thread: parent first, then replies oldest first",
+		Long: `List a thread: the parent message first, then its replies oldest first.
+thread_ts is the parent's ts; a reply's ts selects its whole thread. Later
+pages (--cursor) hold replies only. Deleted replies are left out; a deleted
+parent comes back with deleted true. Reply: items, next_cursor (newer
+replies remain), freshness of the thread (replies_pending: Slack has replies
+not stored yet).` + messageFields + readsHelp,
+		Args: cobra.ExactArgs(2),
+	}
+	var q wire.RepliesQuery
+	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultRepliesLimit)
+	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
+		q.Conversation, q.ThreadTS = args[0], args[1]
+		return fetch[wire.MessageList](cmd, deps, wire.PathThreadReplies, q.Values())
+	})
+	return cmd
+}

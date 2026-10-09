@@ -7,7 +7,8 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/ipc/CLAUDE.md`,
+`internal/slackapi/CLAUDE.md`,
 `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
@@ -37,7 +38,7 @@ internal/                application packages
   bus/                   in-daemon event bus for watchers
     bus.go               Event (kind, login, workspace, conversation, thread, ts, payload), Subscribe, Publish
     bus_test.go          fan-out, cancel, nil bus
-  cli/                   command tree, global flags, output modes, `auth` group — see internal/cli/CLAUDE.md
+  cli/                   command tree, global flags, output modes, `auth`/`sync`/read groups — see internal/cli/CLAUDE.md
   config/                path resolution, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
     paths_test.go        resolution table per platform, rejected values
@@ -50,7 +51,7 @@ internal/                application packages
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
     coverage.go          State, Row, Ensure, OnMembership (hydrating / stale / partial left_private; newest kept), Get
     coverage_test.go     missing row, gap close keeps the first close time
-    gaps.go              gap reasons; OpenGap (turns current/stale → gap), CloseGap, OpenGaps, GapFence, Reconciled (id fence)
+    gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapOpen, GapFence, Reconciled (id fence)
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
     progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Rescanned, Freeze (not_member)
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
@@ -61,28 +62,29 @@ internal/                application packages
     testdata/            synthetic Slack replies per method, paged where Slack pages; events/: sanitized live websocket events
     socket.go            websocket side: getWebSocketURL, credential check, hello, pongs; Push, Drop, Silence, WaitConnected
     webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
-    workspace.go         Workspace simulator: conversations, membership flips, members-only refusal, history paging, threads, edit/delete, plan cutoff
+    workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, plan cutoff
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
-  ipc/                   CLI↔daemon transport over the Unix socket
-    ipc.go               Protocol constant + header, Listen (private dir, lock, stale socket), Dial
-    ipc_test.go          permissions, stale replacement, live/locked/non-socket/shared-dir refusals
-    client/              CLI side: Do (30 s), Stream (NDJSON, no timeout), Health, Reload
-      client.go          requests, headers, reply decoding, NDJSON line reader
-      client_test.go     absent daemon, mismatch, pass-through, malformed replies, timeout, streams
-      errors.go          transport/reply failures → daemon class with start/restart next step
-    wire/                every type that crosses the socket; one file per endpoint group
-      daemon.go          health and reload paths and replies, login header
-      error.go           error envelope, class → HTTP status, WriteJSON/WriteError
-      smoke.go           smoke bootstrap reply (raw Slack pages), raw call body (method, params), feed drop and frames replies
-      sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
-      workspaces.go      workspace purge path, request, reply (deleted rows per table)
+  ipc/                   CLI↔daemon transport: socket, client, wire types — see internal/ipc/CLAUDE.md
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
     output_test.go       byte-exact document/stream shapes, flush per line
     stream.go            StreamWriter: flushed NDJSON {"kind",...} records
+  reads/                 read commands from the store: rows → wire records, ts cursors, freshness per scope; never Slack
+    conversations.go     list (name order, DMs first), get (+ history freshness), resolve; DM/group DM members (stored, else name)
+    directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
+    freshness.go         freshness blocks: conversation (stale without live feed), directory (current if listed since feed live)
+    freshness_test.go    block per state, feed off, gap_before when current, unjoined partial by design, directory
+    helpers_test.go      seeded bound store: users, channels, DM, group DM, messages
+    members.go           list, get, resolve; member record (profile email/title/tz); id → name lookup
+    messages.go          history (top-level, newest first), get (tombstone shown), thread replies (parent first)
+    messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering
+    reads.go             Reader, Scope (team, workspace, feed live since, listing starts), conversation freshness, paging
+    render.go            message records: reactions, files, mentions/links from text and blocks (rich text, mrkdwn), authors, permalink
+  resolve/               exact name → identity resolvers; every candidate, never a silent pick
+    resolve.go           Members (id/handle/display/real/email), Conversations (id, #name, @member DMs), ProfileOf
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
@@ -130,6 +132,15 @@ tools.go                 build-tag import pins for vendored deps
 - Finite command: one JSON document on stdout, `{"schema":"slack-cli/v1","kind":<kind>,...payload}`, written only on success. Declare with `command.Finite`.
 - Stream command: NDJSON on stdout, one `{"kind":...}` object per line, flushed. Declare with `command.Stream`.
 - Failure: stdout empty (a stream keeps its records so far), one `{"error":{"class","message","next_step","details"?}}` line on stderr. `failure.New` panics on an empty next step; next_step names the command or action that resolves it.
+- Reads answer from the local store only, never Slack, and never wait for sync. Every reply that relies on local state
+  carries `freshness`: an array with one `wire.Freshness` block per scope (`conversation`, `thread`, `conversations`,
+  `members`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
+  (current|hydrating|stale|gap|partial), `reason` (partial: left_private|not_member|plan_limit), `oldest_ts`,
+  `older_remaining`, `newest_ts`, `reconciled_at`, `gap_pending`, `gap_before` {from,to}, `partial_by_design`,
+  `rescanned_at`, `replies_pending`, `listed_at`. Build blocks in `internal/reads`; agent-facing meanings live in
+  `content.readsHelp`.
+- List pages carry `next_cursor`: an opaque `wire.Cursor` (base64url JSON: command, scope, boundary ts, direction),
+  refused as usage by any other command or scope.
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
 - `--format json|prose` is global, default json; a command opts into prose with `output.ProseAnnotation`, others reject it as usage.
 - Mutations and `auth remove` register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
@@ -140,7 +151,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 6 (sync status feed block).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 7 (read routes; smoke bootstrap route removed).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

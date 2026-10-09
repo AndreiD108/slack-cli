@@ -64,3 +64,71 @@ func (s *Store) MissingUsers(ctx context.Context, team string, among []string, l
 	}
 	return out, rows.Err()
 }
+
+// UserFilter selects users; zero fields do not filter. Rows come sorted by
+// handle, then id, starting after (AfterName, AfterID).
+type UserFilter struct {
+	IDs          []string
+	Handles      []string
+	NameContains string // handle, display or real name; case-insensitive for ASCII
+	Deleted      *bool
+	Bot          *bool
+	AfterName    string
+	AfterID      string
+	Limit        int // 0: no limit
+}
+
+// Users lists the team's users that match f.
+func (s *Store) Users(ctx context.Context, team string, f UserFilter) ([]User, error) {
+	q := `SELECT id, name, real_name, display_name, deleted, is_bot, raw FROM users WHERE team_id = ?`
+	args := []any{team}
+	q, args = inList(q, args, "id", f.IDs)
+	q, args = inList(q, args, "name", f.Handles)
+	if f.NameContains != "" {
+		q += ` AND (instr(lower(name), lower(?)) > 0 OR instr(lower(display_name), lower(?)) > 0
+			OR instr(lower(real_name), lower(?)) > 0)`
+		args = append(args, f.NameContains, f.NameContains, f.NameContains)
+	}
+	if f.Deleted != nil {
+		q, args = q+" AND deleted = ?", append(args, boolInt(*f.Deleted))
+	}
+	if f.Bot != nil {
+		q, args = q+" AND is_bot = ?", append(args, boolInt(*f.Bot))
+	}
+	if f.AfterName != "" || f.AfterID != "" {
+		q, args = q+" AND (name > ? OR (name = ? AND id > ?))", append(args, f.AfterName, f.AfterName, f.AfterID)
+	}
+	q += " ORDER BY name, id"
+	if f.Limit > 0 {
+		q, args = q+" LIMIT ?", append(args, f.Limit)
+	}
+	rows, err := s.reader.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []User
+	for rows.Next() {
+		var u User
+		var deleted, bot int
+		var raw string
+		if err := rows.Scan(&u.ID, &u.Name, &u.RealName, &u.DisplayName, &deleted, &bot, &raw); err != nil {
+			return nil, fmt.Errorf("list users: %w", err)
+		}
+		u.Deleted, u.Bot, u.Raw = deleted == 1, bot == 1, json.RawMessage(raw)
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// User reads one user; ErrNotFound when absent.
+func (s *Store) User(ctx context.Context, team, id string) (User, error) {
+	users, err := s.Users(ctx, team, UserFilter{IDs: []string{id}})
+	if err != nil {
+		return User{}, err
+	}
+	if len(users) == 0 {
+		return User{}, fmt.Errorf("user %s: %w", id, ErrNotFound)
+	}
+	return users[0], nil
+}

@@ -1,0 +1,62 @@
+package wire
+
+// Freshness scopes: what part of the archive a block describes.
+const (
+	ScopeConversation  = "conversation"  // one conversation's history
+	ScopeThread        = "thread"        // one thread's replies
+	ScopeConversations = "conversations" // the conversation directory
+	ScopeMembers       = "members"       // the member directory
+)
+
+// Freshness states. Only the conversation and thread scopes use gap and
+// partial.
+const (
+	FreshCurrent   = "current"   // matches Slack: reconciled, and the live feed is applying changes
+	FreshHydrating = "hydrating" // history is still being fetched; older messages may be missing
+	FreshStale     = "stale"     // not refreshed since it may have changed: feed off or down, or never reconciled
+	FreshGap       = "gap"       // a known missing range is waiting for reconciliation
+	FreshPartial   = "partial"   // frozen; reason says why
+)
+
+// Freshness says how far one scope of a read can be trusted. Every read
+// reply carries one block per scope it answers from.
+type Freshness struct {
+	Scope        string `json:"scope"`
+	Conversation string `json:"conversation,omitempty"`
+	ThreadTS     string `json:"thread_ts,omitempty"`
+	State        string `json:"state"`
+	// Reason explains partial: left_private (a private channel the login
+	// left), not_member (Slack refuses an unjoined channel's history),
+	// plan_limit (the workspace plan may hide older history).
+	Reason string `json:"reason,omitempty"`
+	// OldestTS is how far back the stored history reaches; every message
+	// between it and NewestTS is stored unless a gap says otherwise.
+	OldestTS string `json:"oldest_ts,omitempty"`
+	// OlderRemaining is false once Slack returned nothing older than
+	// OldestTS; an older message absent locally then does not exist.
+	OlderRemaining *bool `json:"older_remaining,omitempty"`
+	// NewestTS is how far forward stored history is known complete: the
+	// newest ts applied from history pages or live events, or the point a
+	// reconciliation checked up to, which can be newer than any message.
+	NewestTS     string `json:"newest_ts,omitempty"`
+	ReconciledAt string `json:"reconciled_at,omitempty"` // RFC 3339; last reconciliation with Slack
+	GapPending   bool   `json:"gap_pending,omitempty"`   // a known gap is open
+	// GapBefore is a past gap reconciliation could only partly repair:
+	// edits, deletes, and reactions made in it to messages older than its
+	// start may be missing. Reported even when State is current.
+	GapBefore *TSRange `json:"gap_before,omitempty"`
+	// PartialByDesign marks an unjoined public channel: no live updates,
+	// refreshed by rescans; RescannedAt is the last one.
+	PartialByDesign bool   `json:"partial_by_design,omitempty"`
+	RescannedAt     string `json:"rescanned_at,omitempty"`
+	// RepliesPending: the thread has replies the archive has not fetched yet.
+	RepliesPending bool `json:"replies_pending,omitempty"`
+	// ListedAt is the last time the directory was read from Slack (RFC 3339).
+	ListedAt string `json:"listed_at,omitempty"`
+}
+
+// TSRange is a Slack timestamp range, From <= To.
+type TSRange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}

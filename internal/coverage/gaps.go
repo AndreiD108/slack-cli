@@ -116,3 +116,13 @@ func Reconciled(ctx context.Context, db DB, team, conversation, top string, fenc
 		WHERE team_id = ? AND conversation_id = ?`,
 		now.UnixMilli(), now.UnixMilli(), string(Gap), string(Stale), string(Current), team, conversation)
 }
+
+// GapOpen reports whether scope has an open gap.
+func GapOpen(ctx context.Context, db DB, team, scope string) (bool, error) {
+	var open bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM gaps
+		WHERE team_id = ? AND scope = ? AND closed_at IS NULL)`, team, scope).Scan(&open); err != nil {
+		return false, fmt.Errorf("read gaps: %w", err)
+	}
+	return open, nil
+}

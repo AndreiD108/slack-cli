@@ -40,7 +40,6 @@ type SmokeFeed interface {
 // SmokeRoutes registers the smoke-only endpoints. The daemon calls it only
 // under a smoke root.
 func SmokeRoutes(mux *http.ServeMux, sessions *session.Manager, feed SmokeFeed) {
-	mux.Handle("GET "+wire.PathSmokeBootstrap, sessions.Route(smokeBootstrap))
 	mux.Handle("POST "+wire.PathSmokeCall, consent.Require(sessions, session.LoginOf, sessions.Route(smokeCall)))
 	mux.Handle("POST "+wire.PathSmokeFeedDrop, sessions.Route(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
 		wire.WriteJSON(w, http.StatusOK, wire.SmokeFeedDrop{Dropped: feed.DropFeed(rt)})
@@ -48,33 +47,6 @@ func SmokeRoutes(mux *http.ServeMux, sessions *session.Manager, feed SmokeFeed) 
 	mux.Handle("GET "+wire.PathSmokeFeedFrames, sessions.Route(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
 		wire.WriteJSON(w, http.StatusOK, wire.SmokeFeedFrames{Frames: feed.FeedFrames(rt)})
 	}))
-}
-
-func smokeBootstrap(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
-	ctx := r.Context()
-	c := rt.Client()
-	var reply wire.SmokeBootstrap
-	at, err := c.AuthTest(ctx)
-	if err != nil {
-		wire.WriteError(w, err)
-		return
-	}
-	reply.AuthTest = at.Raw
-	for page, err := range c.ConversationsListPages(ctx, slackapi.ConversationsParams{}) {
-		if err != nil {
-			wire.WriteError(w, err)
-			return
-		}
-		reply.Conversations = append(reply.Conversations, page.Raw)
-	}
-	for page, err := range c.UsersListPages(ctx, 0, "") {
-		if err != nil {
-			wire.WriteError(w, err)
-			return
-		}
-		reply.Users = append(reply.Users, page.Raw)
-	}
-	wire.WriteJSON(w, http.StatusOK, reply)
 }
 
 func smokeCall(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {

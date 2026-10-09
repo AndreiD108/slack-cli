@@ -1,0 +1,111 @@
+package wire
+
+import "net/url"
+
+// Conversation read routes; every one acts for the X-Slack-CLI-Login login.
+const (
+	PathConversations       = "/v1/conversations"         // list; ConversationsQuery
+	PathConversationGet     = "/v1/conversations/get"     // ?id=
+	PathConversationResolve = "/v1/conversations/resolve" // ?q=
+)
+
+// Conversation kinds.
+const (
+	KindChannel = "channel"
+	KindPrivate = "private"
+	KindDM      = "dm"
+	KindGroupDM = "group_dm"
+)
+
+// ConversationsQuery filters `conversations list`. Nil booleans do not filter.
+type ConversationsQuery struct {
+	Kinds        []string
+	Joined       *bool
+	Archived     *bool
+	NameContains string
+	Limit        int
+	Cursor       string
+}
+
+// Values encodes q as query parameters.
+func (q ConversationsQuery) Values() url.Values {
+	v := url.Values{}
+	for _, k := range q.Kinds {
+		v.Add("kind", k)
+	}
+	setBool(v, "joined", q.Joined)
+	setBool(v, "archived", q.Archived)
+	setNonEmpty(v, "name_contains", q.NameContains)
+	setLimit(v, q.Limit)
+	setNonEmpty(v, "cursor", q.Cursor)
+	return v
+}
+
+// ParseConversationsQuery decodes Values; a bad value is a usage failure.
+func ParseConversationsQuery(v url.Values) (ConversationsQuery, error) {
+	q := ConversationsQuery{Kinds: v["kind"], NameContains: v.Get("name_contains"), Cursor: v.Get("cursor")}
+	for _, k := range q.Kinds {
+		if k != KindChannel && k != KindPrivate && k != KindDM && k != KindGroupDM {
+			return q, queryError("kind", k)
+		}
+	}
+	var err error
+	if q.Joined, err = parseBool(v, "joined"); err != nil {
+		return q, err
+	}
+	if q.Archived, err = parseBool(v, "archived"); err != nil {
+		return q, err
+	}
+	q.Limit, err = parseLimit(v, DefaultDirectoryLimit)
+	return q, err
+}
+
+// Conversation is a channel, private channel, DM, or group DM.
+type Conversation struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"` // empty for DMs; see members
+	Kind        string `json:"kind"`
+	Joined      bool   `json:"joined"`
+	Archived    bool   `json:"archived"`
+	Topic       string `json:"topic,omitempty"`
+	Purpose     string `json:"purpose,omitempty"`
+	MemberCount *int   `json:"member_count,omitempty"` // channels; as Slack last reported it
+	External    bool   `json:"external"`               // shared with another organization (Slack Connect)
+	Created     string `json:"created,omitempty"`      // RFC 3339
+	// Members are the participants of a DM or group DM.
+	Members []MemberRef `json:"members,omitempty"`
+}
+
+// MemberRef names a member inside another record.
+type MemberRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"` // display name, else real name, else handle
+}
+
+// ConversationList is the `conversations list` reply.
+type ConversationList struct {
+	Items      []Conversation `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	Freshness  []Freshness    `json:"freshness"`
+}
+
+// ConversationReply is the `conversations get` reply: the conversation and
+// the freshness of its history.
+type ConversationReply struct {
+	Conversation Conversation `json:"conversation"`
+	Freshness    []Freshness  `json:"freshness"`
+}
+
+// ConversationMatches is the `conversations resolve` reply: every exact match.
+type ConversationMatches struct {
+	Query     string              `json:"query"`
+	Matches   []ConversationMatch `json:"matches"`
+	Freshness []Freshness         `json:"freshness"`
+}
+
+// ConversationMatch is one candidate and the field it matched: name, id, or
+// dm (a DM with the member the query named).
+type ConversationMatch struct {
+	Conversation
+	MatchedOn string `json:"matched_on"`
+}

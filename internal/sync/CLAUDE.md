@@ -14,8 +14,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-bootstrap.go                  auth.test, userBoot plan, client.counts, conversations.list (membership), users.list
-crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, history and reconcile planners, live flag
+bootstrap.go                  auth.test, userBoot plan, client.counts, conversations listing (membership), users listing
+crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, history and reconcile planners, live flag + since
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
@@ -28,18 +28,19 @@ live/                         per-login feed: slackws connection, frames applied
   fixtures_test.go            replays every testdata/events capture in order: handled, no gaps, end state
   gaps.go                     OpenDisconnectGaps (every member conversation, one tx), apply_failed gap
 live_integration_test.go      (integration) fake socket: live events, drop, Slack changed while down, reconciled back to current
-membership.go                 conversations listing (bootstrap + hourly refresh, relist on unknown), absent private/group left
+membership.go                 conversations listing (start time); refresh: hourly, unknown id, feed live after listing; group DM members
+membership_test.go            relist after the feed goes live, group DM members read once
 reconcile.go                  reconcile unit: history from gap start, absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop
-service.go                    Syncer: crawl + feed per login, Status (state, tiers, feed, messages, oldest, last error), DropFeed, FeedFrames
+service.go                    Syncer: crawl + feed per login, Status, ReadState (feed live since, listing starts), DropFeed, FeedFrames
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner
 unjoined_integration_test.go  (integration) join, public leave, private leave observed by later runs; nothing refetched
 unjoined_test.go              join keeps coverage, leave→rescans, private freeze, rescan period, gating, preemption, flip fence, thread refusal
-users.go                      users.info for message authors missing locally, one per step
+users.go                      users.info for message authors missing locally, one per step; users.list listing (start time)
 ```
 <!-- END FILE TREE -->
 

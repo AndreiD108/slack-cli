@@ -27,6 +27,15 @@ auth/                         `auth` group: login (human), list, status, use, re
   terminal_linux_test.go      PTY: line read, echo restored after cancel before and during the read
   termios_darwin.go           termios ioctl constants (macOS)
   termios_linux.go            termios ioctl constants (Linux)
+content/                      read groups: conversations, members, messages, threads (daemon GETs, freshness help)
+  content.go                  Deps, NewGroups, shared reads/freshness help, fetch, tri-state flags, --since/--until parsing
+  content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
+  content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
+  conversations.go            conversations list (filters, cursor), get, resolve
+  helpers_test.go             CLI env over a temp registry, run and failure helpers
+  members.go                  members list (filters, cursor), get, resolve
+  messages.go                 messages history (--since/--until), messages get, threads replies
+  time_test.go                --since/--until: Slack ts, RFC 3339, date (end of day for --until)
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code

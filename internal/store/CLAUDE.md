@@ -22,7 +22,8 @@ bindings.go                 Bind: one user per team, generation update, BindingC
 bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
-conversations_repo.go       Conversation, UpsertConversation (joined via SetMembership, kind→tier change), SetMembers
+conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
+history_repo.go             History (top-level, newest first), Replies (after ts), Reactions, MessageFiles per message
 membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
@@ -34,7 +35,7 @@ open_test.go                migrate, permissions, URI chars in path, second owne
 pending.go                  Op, enqueue in the change's tx, Changed signal, PendingChanges, AckChanges, Collapse
 pending_test.go             per-container collapse, consumer writing during drain, drain on start after a crash
 purge.go                    Purge: delete a team from every table with team_id, counts per table
-users_repo.go               UpsertUser, MissingUsers (message authors without a users row)
+users_repo.go               UpsertUser, Users (filters, handle/id paging), User, MissingUsers (authors without a users row)
 wal_integration_test.go     (integration) readers see whole batches during a write burst
 writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope
 ```

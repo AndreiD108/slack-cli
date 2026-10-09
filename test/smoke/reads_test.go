@@ -1,0 +1,117 @@
+//go:build smoke
+
+package smoke
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/test/smoke/harness"
+)
+
+// TestReadCommands posts a thread to the general channel and reads it back
+// with the read commands once the feed stored it: conversations, members,
+// history, the message, and the thread, each with freshness.
+func TestReadCommands(t *testing.T) {
+	l := harness.NewLane(t)
+	login := l.Doc("auth", "status")["name"].(string)
+	waitFeedLive(t, l, login)
+
+	var general string
+	require.NoError(t, openArchive(t, l).QueryRowContext(t.Context(), `SELECT id FROM conversations
+		WHERE team_id = ? AND json_extract(raw, '$.is_general') = 1`, harness.TeamID).Scan(&general))
+
+	var conversations wire.ConversationList
+	decodeDoc(t, l, &conversations, "conversations", "list", "--kind", "channel", "--joined", "--limit", "200")
+	ids := make([]string, len(conversations.Items))
+	for i, c := range conversations.Items {
+		ids[i] = c.ID
+	}
+	assert.Contains(t, ids, general)
+	require.Len(t, conversations.Freshness, 1)
+	assert.Equal(t, wire.ScopeConversations, conversations.Freshness[0].Scope)
+
+	var conv wire.ConversationReply
+	decodeDoc(t, l, &conv, "conversations", "get", general)
+	assert.True(t, conv.Conversation.Joined)
+	var matches wire.ConversationMatches
+	decodeDoc(t, l, &matches, "conversations", "resolve", "#"+conv.Conversation.Name)
+	assert.Contains(t, matchIDs(matches), general)
+
+	post := func(params map[string]string) string {
+		t.Helper()
+		raw, err := l.SlackCall(t.Context(), "chat.postMessage", params)
+		require.NoError(t, err)
+		var msg struct {
+			TS string `json:"ts"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &msg))
+		require.NotEmpty(t, msg.TS)
+		l.Cleanup("delete read probe "+msg.TS, func(ctx context.Context) error {
+			_, err := l.SlackCall(ctx, "chat.delete", map[string]string{"channel": general, "ts": msg.TS})
+			return err
+		})
+		return msg.TS
+	}
+	parent := post(map[string]string{"channel": general, "text": "smoke reads " + l.RunID.Name("parent")})
+	reply := post(map[string]string{"channel": general, "thread_ts": parent, "text": "smoke reads " + l.RunID.Name("reply")})
+
+	var thread wire.MessageList
+	require.Eventually(t, func() bool {
+		decodeDoc(t, l, &thread, "threads", "replies", general, parent)
+		return len(thread.Items) == 2
+	}, time.Minute, time.Second, "the posted thread never reached the archive")
+	assert.Equal(t, []string{parent, reply}, []string{thread.Items[0].TS, thread.Items[1].TS}, "parent first")
+	require.Len(t, thread.Freshness, 1)
+	assert.Equal(t, wire.ScopeThread, thread.Freshness[0].Scope)
+	assert.Equal(t, parent, thread.Freshness[0].ThreadTS)
+
+	var history wire.MessageList
+	decodeDoc(t, l, &history, "messages", "history", general, "--since", parent, "--limit", "5")
+	i := slices.IndexFunc(history.Items, func(m wire.Message) bool { return m.TS == parent })
+	require.GreaterOrEqual(t, i, 0, "the parent is in history")
+	assert.Equal(t, 1, history.Items[i].ReplyCount)
+	assert.False(t, slices.ContainsFunc(history.Items, func(m wire.Message) bool { return m.TS == reply }), "replies stay in the thread")
+	require.Len(t, history.Freshness, 1)
+	assert.Contains(t, []string{wire.FreshCurrent, wire.FreshStale, wire.FreshGap}, history.Freshness[0].State)
+
+	var got wire.MessageReply
+	decodeDoc(t, l, &got, "messages", "get", general, reply)
+	assert.Equal(t, "smoke reads "+l.RunID.Name("reply"), got.Message.Text)
+	assert.Contains(t, got.Message.Permalink, "thread_ts="+parent)
+
+	author := got.Message.Author.ID
+	require.NotEmpty(t, author)
+	var member wire.MemberReply
+	decodeDoc(t, l, &member, "members", "get", author)
+	require.NotEmpty(t, member.Member.Handle)
+	var members wire.MemberMatches
+	decodeDoc(t, l, &members, "members", "resolve", member.Member.Handle)
+	assert.True(t, slices.ContainsFunc(members.Matches, func(m wire.MemberMatch) bool { return m.ID == author }))
+	var list wire.MemberList
+	decodeDoc(t, l, &list, "members", "list", "--name-contains", member.Member.Handle)
+	assert.True(t, slices.ContainsFunc(list.Items, func(m wire.Member) bool { return m.ID == author }))
+}
+
+// decodeDoc runs a finite command and decodes its document into out.
+func decodeDoc(t *testing.T, l *harness.Lane, out any, args ...string) {
+	t.Helper()
+	raw, err := json.Marshal(l.Doc(args...))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, out))
+}
+
+func matchIDs(m wire.ConversationMatches) []string {
+	out := make([]string, len(m.Matches))
+	for i, x := range m.Matches {
+		out[i] = x.ID
+	}
+	return out
+}

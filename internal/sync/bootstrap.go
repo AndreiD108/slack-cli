@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/AndreiD108/slack-cli/internal/apply"
-
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // conversationTypes lists every conversation kind. client.userBoot is not
@@ -32,10 +29,10 @@ const (
 // and every user, one Slack call per step. It runs once per scheduler start.
 // Pages are idempotent upserts, so a restart simply lists again.
 type bootstrap struct {
-	c      *crawl
-	phase  bootstrapPhase
-	list   listing
-	cursor string // users.list
+	c     *crawl
+	phase bootstrapPhase
+	list  listing
+	users userListing
 }
 
 func (b *bootstrap) Key() string  { return "bootstrap" }
@@ -96,21 +93,7 @@ func (b *bootstrap) Step(ctx context.Context) (bool, error) {
 			b.phase = phaseUsers
 		}
 	case phaseUsers:
-		page, err := client.UsersList(ctx, 0, b.cursor)
-		if err != nil {
-			return false, err
-		}
-		if err := c.write(ctx, func(tx *store.TeamTx) error {
-			for i := range page.Members {
-				if err := tx.UpsertUser(apply.User(&page.Members[i])); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			return false, err
-		}
-		ended, err := b.next(page.Metadata.NextCursor)
+		ended, err := b.users.step(ctx, c)
 		if err != nil {
 			return false, err
 		}
@@ -129,17 +112,6 @@ func (b *bootstrap) Step(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	return false, nil
-}
-
-// next moves to cursor and reports whether the listing ended. A repeated
-// cursor would loop; the unit fails and lists again after its backoff.
-func (b *bootstrap) next(cursor string) (bool, error) {
-	if cursor != "" && cursor == b.cursor {
-		b.cursor = ""
-		return false, fmt.Errorf("slack returned cursor %q twice; listing restarts", cursor)
-	}
-	b.cursor = cursor
-	return cursor == "", nil
 }
 
 // optional passes on failures that must stop bootstrap and drops a Slack

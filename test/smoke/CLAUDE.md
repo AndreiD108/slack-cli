@@ -24,11 +24,11 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   runid.go          RunID per run; Name prefixes fixture names
   team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
-bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner; task 010 replaces it
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        feed lane: post seen from the feed, client-side drop, edit while down, gap closed by reconcile
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
-storage_test.go     archive lane: private data dir and db files, live --purge-workspace rebinds the login
+reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
+storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read without membership (probe stored), rejoin → joined tier
 ```

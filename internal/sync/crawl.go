@@ -42,21 +42,24 @@ type crawl struct {
 	now   func() time.Time
 	sched *Scheduler
 
-	mu           stdsync.Mutex
-	verified     bool // auth.test answered the login's team and user
-	live         bool // the feed is connected; reconciliation waits for it
-	bootstrapped bool
-	plan         *string           // workspace plan; nil until bootstrap reads it
-	activity     map[string]string // conversation → Slack's latest message ts
-	missing      map[string]bool   // authors to fetch with users.info
-	tried        map[string]bool   // authors users.info could not resolve this run
-	listedAt     time.Time         // last complete conversations listing
-	relisted     map[string]bool   // unknown conversations that brought a listing forward
-	wake         *time.Timer       // re-plans when the next refresh or rescan comes due
+	mu            stdsync.Mutex
+	verified      bool // auth.test answered the login's team and user
+	live          bool // the feed is connected; reconciliation waits for it
+	bootstrapped  bool
+	plan          *string           // workspace plan; nil until bootstrap reads it
+	activity      map[string]string // conversation → Slack's latest message ts
+	missing       map[string]bool   // authors to fetch with users.info
+	tried         map[string]bool   // authors users.info could not resolve this run
+	listedAt      time.Time         // start of the last complete conversations listing
+	usersListedAt time.Time         // start of the last complete users listing
+	liveSince     time.Time         // when the feed last went live
+	relisted      map[string]bool   // unknown conversations that brought a listing forward
+	groupsTried   map[string]bool   // group DMs whose members Slack refused this run
+	wake          *time.Timer       // re-plans when the next refresh or rescan comes due
 }
 
 func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
-	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}, relisted: map[string]bool{}}
+	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}, relisted: map[string]bool{}, groupsTried: map[string]bool{}}
 	c.sched = NewScheduler(Options{
 		Planners: []Planner{c.planAll},
 		Workers:  workers,
@@ -97,6 +100,11 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 		return nil, err
 	}
 	units = append(units, c.planHistory(rows)...)
+	if group, err := c.nextGroup(ctx); err != nil {
+		return nil, err
+	} else if group != "" {
+		units = append(units, &groupMembers{c: c})
+	}
 	if c.isLive() {
 		gaps, err := coverage.OpenGaps(ctx, c.store.Reader(), c.login.TeamID())
 		if err != nil {
@@ -193,6 +201,9 @@ func (c *crawl) setLive(live bool) {
 	c.mu.Lock()
 	changed := c.live != live
 	c.live = live
+	if changed && live {
+		c.liveSince = c.now()
+	}
 	c.mu.Unlock()
 	if changed {
 		c.sched.Replan()

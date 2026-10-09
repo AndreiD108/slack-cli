@@ -20,7 +20,7 @@ errors.go                     SlackError, SessionInvalidError (ErrSessionInvalid
 helpers_test.go               fake clock, scripted RoundTripper, test client
 integration_test.go           (integration) wrappers over fakeslack fixtures, shared 429 backoff, resets, mutations
 methods_boot.go               auth.test, client.userBoot, client.counts
-methods_conversations.go      conversations.list/history/replies, page iterators, HistoryLimit=999
+methods_conversations.go      conversations.list/history/replies/members, page iterators, HistoryLimit=999
 methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3xx = cookie_rejected
 methods_users.go              users.list (paged), users.info
 methods_ws.go                 client.getWebSocketURL → dial URL (token, gateway_server); handshake: wss://*.slack.com only, d cookie

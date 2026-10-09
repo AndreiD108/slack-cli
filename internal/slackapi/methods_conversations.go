@@ -125,6 +125,30 @@ func (c *Client) ConversationsListPages(ctx context.Context, p ConversationsPara
 	})
 }
 
+// ConversationsMembers lists every member id of conversation id, all pages.
+func (c *Client) ConversationsMembers(ctx context.Context, id string) ([]string, error) {
+	type membersPage struct {
+		Members  []string         `json:"members"`
+		Metadata ResponseMetadata `json:"response_metadata"`
+	}
+	var out []string
+	for page, err := range Pages(ctx, "", func(ctx context.Context, cursor string) (*membersPage, string, error) {
+		v := url.Values{"channel": {id}, "limit": {strconv.Itoa(ListLimit)}}
+		setIf(v, "cursor", cursor)
+		var p membersPage
+		if _, err := c.callInto(ctx, "conversations.members", v, &p); err != nil {
+			return nil, "", err
+		}
+		return &p, p.Metadata.NextCursor, nil
+	}) {
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.Members...)
+	}
+	return out, nil
+}
+
 // HistoryParams select a conversations.history or conversations.replies
 // window. TS is the thread parent and is used only by replies.
 type HistoryParams struct {

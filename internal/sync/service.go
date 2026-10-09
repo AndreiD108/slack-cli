@@ -264,3 +264,27 @@ func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, rescanned *time.Time) {
 		*rescanned = at
 	}
 }
+
+// ReadState is what read freshness needs from a login's sync.
+type ReadState struct {
+	FeedLive bool // the feed is connected and applying changes
+	// LiveSince is when the feed last went live. ListedAt and UsersListedAt
+	// are when the last complete conversations and users listings started;
+	// zero before one.
+	LiveSince     time.Time
+	ListedAt      time.Time
+	UsersListedAt time.Time
+}
+
+// ReadState reports rt's feed and directory listing; zero when rt does not sync.
+func (s *Syncer) ReadState(rt *session.Runtime) ReadState {
+	s.mu.Lock()
+	c := s.crawls[rt.Name()]
+	s.mu.Unlock()
+	if c == nil || c.login != Login(rt) || !c.sched.Snapshot().Running {
+		return ReadState{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return ReadState{FeedLive: c.live, LiveSince: c.liveSince, ListedAt: c.listedAt, UsersListedAt: c.usersListedAt}
+}

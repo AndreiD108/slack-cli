@@ -1,0 +1,43 @@
+# ipc
+
+The CLI↔daemon transport: the Unix socket and protocol header, the CLI-side client, and `wire`, every type that
+crosses the socket. The rules are in the Daemon IPC contract of `../../CLAUDE.md`.
+
+## Scope
+
+Everything under `internal/ipc/`. No nested CLAUDE.md.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+ipc.go               Protocol constant + header, Listen (private dir, lock, stale socket), Dial
+ipc_test.go          permissions, stale replacement, live/locked/non-socket/shared-dir refusals
+client/              CLI side: Do (30 s), Stream (NDJSON, no timeout), Health, Reload
+  client.go          requests, headers, reply decoding, NDJSON line reader
+  client_test.go     absent daemon, mismatch, pass-through, malformed replies, timeout, streams
+  errors.go          transport/reply failures → daemon class with start/restart next step
+wire/                every type that crosses the socket; one file per endpoint group
+  daemon.go          health and reload paths and replies, login header
+  error.go           error envelope, class → HTTP status, WriteJSON/WriteError
+  content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
+  conversations.go   conversation read paths, ConversationsQuery, Conversation, list/get/resolve replies
+  cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor
+  freshness.go       Freshness block per scope (fields pinned), scope and state names, TSRange
+  members.go         member read paths, MembersQuery, Member, list/get/resolve replies
+  messages.go        history/get/replies paths and queries, Message (mentions, links, files, reactions), cursor commands
+  query.go           limits and defaults, tri-state booleans, usage failures for bad query values
+  smoke.go           smoke raw call body (method, params), feed drop and frames replies
+  sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
+  workspaces.go      workspace purge path, request, reply (deleted rows per table)
+```
+<!-- END FILE TREE -->
+
+## Wire conventions
+
+- Read routes are GETs; each query type has a `Values()` encoder and a `Parse*` decoder that turns bad values into
+  usage failures, so the CLI and daemon never hand-build query strings.
+- Booleans that filter are `*bool`: nil does not filter.
+- A `Cursor` names its command and scope; `DecodeCursor` refuses one from another command or scope.
