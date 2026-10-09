@@ -27,6 +27,7 @@ type testLogin struct {
 	client     *slackapi.Client
 	generation uint64
 	rescan     time.Duration
+	floor      time.Time
 }
 
 func (l *testLogin) Name() string             { return "sim" }
@@ -40,6 +41,8 @@ func (l *testLogin) UnjoinedRescan() time.Duration {
 	}
 	return l.rescan
 }
+
+func (l *testLogin) HistoryFloor() time.Time { return l.floor }
 
 func (l *testLogin) Scope() store.Scope {
 	return store.Scope{TeamID: testTeam, Generation: l.generation}

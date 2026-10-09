@@ -1,6 +1,7 @@
 package reads
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
@@ -14,13 +15,16 @@ type blockView struct {
 	FeedLive bool // the login's live feed is applying changes now
 	// NewestTS is the newer of the row's newest_ts and the live checkpoint
 	// (newest ts the feed applied or reconciliation proved).
-	NewestTS string
-	GapOpen  bool
+	NewestTS       string
+	GapOpen        bool
+	HistoryFloorTS string // the login's history floor; "" without one
 }
 
 // conversationBlock builds a conversation's freshness block. A conversation without a
 // coverage row (ok false) is stale. A joined conversation is current only
-// while the feed is live: without it nothing applies Slack's changes.
+// while the feed is live: without it nothing applies Slack's changes. A
+// history stopped by the login's history cap keeps older_remaining true and
+// names the floor.
 func conversationBlock(row coverage.Row, ok bool, v blockView) wire.Freshness {
 	f := wire.Freshness{Scope: wire.ScopeConversation, Conversation: row.ConversationID, State: wire.FreshStale}
 	if !ok {
@@ -30,8 +34,11 @@ func conversationBlock(row coverage.Row, ok bool, v blockView) wire.Freshness {
 	if row.State == coverage.Current && v.Joined && !v.FeedLive {
 		f.State = wire.FreshStale
 	}
-	older := !row.HistoryExhausted
+	older := !row.HistoryExhausted || row.HistoryCapped
 	f.OlderRemaining = &older
+	if row.HistoryCapped {
+		f.HistoryFloorTS = v.HistoryFloorTS
+	}
 	f.NewestTS = v.NewestTS
 	f.ReconciledAt = rfc3339(row.LastReconciledAt)
 	f.GapPending = v.GapOpen || row.State == coverage.Gap
@@ -54,6 +61,14 @@ func directoryBlock(scope string, listedAt, liveSince time.Time, feedLive bool) 
 		f.State = wire.FreshCurrent
 	}
 	return f
+}
+
+// slackTS is t as a Slack timestamp at second precision; "" for the zero time.
+func slackTS(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("%010d.000000", t.Unix())
 }
 
 func rfc3339(t time.Time) string {

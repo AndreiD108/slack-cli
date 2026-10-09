@@ -134,3 +134,65 @@ func TestSyncStatusThroughDaemon(t *testing.T) {
 	r := e.run("sync", "status", "--login", "nope")
 	assert.Equal(t, "not_found", r.failure(t)["class"])
 }
+
+func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
+	ws := fakeslack.NewWorkspace("T0CAP", "U0CAP")
+	ws.Plan = "std"
+	now := time.Now()
+	ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true, Created: now.Add(-400 * 24 * time.Hour).Unix()})
+	post := func(n int, back, until time.Duration) {
+		for i := range n {
+			at := now.Add(-back + (back-until)/time.Duration(n)*time.Duration(i))
+			ws.Post("C1", fakeslack.SimMessage{TS: fmt.Sprintf("%d.%06d", at.Unix(), i), User: "U0CAP"})
+		}
+	}
+	post(5, time.Hour, 0)
+	post(50, 59*24*time.Hour, 31*24*time.Hour)
+	post(50, 119*24*time.Hour, 61*24*time.Hour)
+	post(50, 400*24*time.Hour, 121*24*time.Hour)
+	srv := fakeslack.New(fakeXOXC, fakeXOXD)
+	t.Cleanup(srv.Close)
+	srv.ServeWorkspace(ws)
+
+	e := newEnv(t)
+	startDaemon(t, e, srv.URL)
+	e.put("sim", "T0CAP", "U0CAP", fakeXOXC, fakeXOXD)
+	require.Equal(t, 0, e.run("sync", "enable", "--login", "sim").code, "loads the login into the daemon")
+	idle := func() wire.SyncLogin {
+		var sim wire.SyncLogin
+		require.Eventually(t, func() bool {
+			sim = e.status(t, "--login", "sim").Logins[0]
+			return sim.State == wire.SyncIdle
+		}, 10*time.Second, 20*time.Millisecond)
+		return sim
+	}
+	sim := idle()
+	assert.Equal(t, int64(55), sim.Messages, "nothing below the 60-day floor is stored")
+	assert.Equal(t, int64(60), sim.HistoryDays)
+	assert.InDelta(t, float64(now.Add(-60*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
+	assert.Equal(t, sim.HistoryFloorTS, sim.OldestTS, "coverage reaches the floor")
+	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Full, "a capped conversation counts as done")
+
+	page := e.run("messages", "history", "C1", "--limit", "1").doc(t)
+	blocks := page["freshness"].([]any)
+	require.NotEmpty(t, blocks)
+	block := blocks[0].(map[string]any)
+	assert.Equal(t, true, block["older_remaining"], "older messages exist on Slack")
+	assert.Equal(t, sim.HistoryFloorTS, block["history_floor_ts"])
+
+	doc := e.run("sync", "enable", "--history-days", "120").doc(t)
+	assert.Equal(t, true, doc["daemon"].(map[string]any)["reloaded"])
+	require.Eventually(t, func() bool {
+		return e.status(t, "--login", "sim").Logins[0].Messages == 105
+	}, 10*time.Second, 20*time.Millisecond, "raising the cap fetches down to the new floor")
+	sim = idle()
+	assert.Equal(t, int64(120), sim.HistoryDays)
+	assert.InDelta(t, float64(now.Add(-120*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
+	block = e.run("messages", "history", "C1", "--limit", "1").doc(t)["freshness"].([]any)[0].(map[string]any)
+	assert.Equal(t, sim.HistoryFloorTS, block["history_floor_ts"], "the floor moved with the setting")
+
+	e.run("sync", "enable", "--history-days", "60").doc(t)
+	sim = idle()
+	assert.Equal(t, int64(105), sim.Messages, "lowering deletes nothing")
+	assert.Equal(t, int64(60), sim.HistoryDays)
+}

@@ -42,6 +42,10 @@ freshness: one block per scope the reply answers from.
   older_remaining  false once Slack returns nothing older than oldest_ts;
                    with reason plan_limit, older history may still exist
                    but is out of reach
+  history_floor_ts set when the login's history cap stopped the history at
+                   oldest_ts: older messages exist on Slack but are outside
+                   the configured history days; a human raises it with
+                   sync enable --history-days
   newest_ts        stored history is complete up to here (history, live
                    events, or reconciliation; may be newer than any message)
   reconciled_at    last reconciliation with Slack

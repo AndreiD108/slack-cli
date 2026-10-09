@@ -60,6 +60,11 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
 
 - `older_remaining: false` means Slack returns nothing older than `oldest_ts`. With `reason:
   plan_limit`, older messages may exist but are out of reach.
+- `history_floor_ts` with `older_remaining: true` means the crawl stopped at the login's history
+  cap (default 60 days before the login; `sync status` shows `history_days` and the floor). Slack
+  holds messages older than `oldest_ts` that were never fetched; tell the user, and that a human
+  can raise the cap with `slack-cli sync enable --history-days <N>` (fetches only the difference;
+  lowering deletes nothing, so `oldest_ts` can be older than the floor).
 - `gap_before {from, to}` can appear even on a `current` scope: a past outage, so edits, deletes,
   and reactions on messages in that range may be missing.
 - A thread block with `replies_pending: true` is missing replies that Slack has.

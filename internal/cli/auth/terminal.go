@@ -75,6 +75,33 @@ func (t *terminal) Secret(ctx context.Context, prompt string) (string, error) {
 	}
 }
 
+// Line reads one echoed line; a cancel abandons the read.
+func (t *terminal) Line(ctx context.Context, prompt string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprint(t.out, prompt)
+	type result struct {
+		line string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		line, err := readLine(t.in)
+		done <- result{line, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return "", failure.Wrap(failure.Usage, "cannot read from the terminal", "rerun in a regular terminal", r.err)
+		}
+		return r.line, nil
+	case <-ctx.Done():
+		_, _ = fmt.Fprintln(t.out)
+		return "", ctx.Err()
+	}
+}
+
 // readLine reads up to a newline one byte at a time, so nothing past the line
 // is consumed.
 func readLine(in io.Reader) (string, error) {

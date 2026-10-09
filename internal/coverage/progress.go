@@ -13,8 +13,8 @@ const ReasonPlanLimit = "plan_limit"
 // BeginPass restarts coverage for a history pass that walks back from
 // newest: nothing older is claimed until the pass reaches it.
 func BeginPass(ctx context.Context, db DB, team, conversation, newest string, now time.Time) error {
-	return update(ctx, db, `UPDATE coverage SET newest_ts = ?, oldest_ts = NULL, history_exhausted = 0, updated_at = ?
-		WHERE team_id = ? AND conversation_id = ?`, newest, now.UnixMilli(), team, conversation)
+	return update(ctx, db, `UPDATE coverage SET newest_ts = ?, oldest_ts = NULL, history_exhausted = 0, history_capped = 0,
+		updated_at = ? WHERE team_id = ? AND conversation_id = ?`, newest, now.UnixMilli(), team, conversation)
 }
 
 // Reach extends coverage back to oldest: every message from oldest to
@@ -41,11 +41,29 @@ func FinishWindow(ctx context.Context, db DB, team, conversation, oldest string,
 // partial: older history may exist but is out of reach.
 func Exhaust(ctx context.Context, db DB, team, conversation, reason string, now time.Time) error {
 	if reason == "" {
-		return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, updated_at = ?
+		return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, history_capped = 0, updated_at = ?
 			WHERE team_id = ? AND conversation_id = ?`, now.UnixMilli(), team, conversation)
 	}
-	return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, state = ?, reason = ?, updated_at = ?
+	return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, history_capped = 0, state = ?, reason = ?, updated_at = ?
 		WHERE team_id = ? AND conversation_id = ?`, string(Partial), reason, now.UnixMilli(), team, conversation)
+}
+
+// Cap stops the history pass at the login's history floor: coverage reaches
+// the floor (a boundary, like a window's end) and the history is exhausted
+// as capped. The state is untouched; older messages exist on Slack.
+func Cap(ctx context.Context, db DB, team, conversation, floor string, now time.Time) error {
+	if err := Reach(ctx, db, team, conversation, floor, now); err != nil {
+		return err
+	}
+	return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, history_capped = 1, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ?`, now.UnixMilli(), team, conversation)
+}
+
+// Reopen resumes the history pass of a capped conversation whose floor
+// moved older: the pass continues from oldest_ts.
+func Reopen(ctx context.Context, db DB, team, conversation string, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET history_exhausted = 0, history_capped = 0, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ? AND history_capped = 1`, now.UnixMilli(), team, conversation)
 }
 
 // Rescanned moves the newest end of coverage to newest, read from Slack at

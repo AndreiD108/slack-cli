@@ -63,11 +63,11 @@ internal/                application packages
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
-    coverage.go          State, Row, Ensure, OnMembership (hydrating / stale / partial left_private; newest kept), Get
+    coverage.go          State, Row (HistoryExhausted, HistoryCapped), Ensure, OnMembership (hydrating / stale / partial), Get
     coverage_test.go     missing row, gap close keeps the first close time
     gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapOpen, GapFence, Reconciled (id fence)
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
-    progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Rescanned, Freeze (not_member)
+    progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Cap/Reopen (history floor), Rescanned, Freeze
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
   fakeslack/             fake Slack HTTP + websocket server and workspace simulator for tests — see internal/fakeslack/CLAUDE.md
   failure/               structured error, classes, exit codes, stderr writer
@@ -180,7 +180,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 13 (vector addon: health vector block, semantic footers).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 14 (history cap: freshness history_floor_ts, sync status history_days and history_floor_ts).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

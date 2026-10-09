@@ -43,6 +43,10 @@ func (p *prompter) Secret(_ context.Context, prompt string) (string, error) {
 	return a, nil
 }
 
+func (p *prompter) Line(ctx context.Context, prompt string) (string, error) {
+	return p.Secret(ctx, prompt)
+}
+
 func (p *prompter) Say(text string) { p.said.WriteString(text) }
 
 type testMachine struct{}
@@ -71,7 +75,7 @@ func setup(t *testing.T) (*fakeslack.Server, *auth.Manager, ceremony.Options) {
 
 func TestLoginStoresValidatedSession(t *testing.T) {
 	srv, m, opts := setup(t)
-	p := &prompter{answers: []string{"xoxd-Cere%2Fmony%2BCookie%3D%3D", "code 1", "code 1"}}
+	p := &prompter{answers: []string{"xoxd-Cere%2Fmony%2BCookie%3D%3D", "abc", "365", "code 1", "code 1"}}
 	opts.Prompt = p
 
 	res, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
@@ -80,7 +84,9 @@ func TestLoginStoresValidatedSession(t *testing.T) {
 	assert.Equal(t, "T0000000001", res.Login.TeamID)
 	assert.Equal(t, "U0000000001", res.Login.UserID)
 	assert.Equal(t, uint64(1), res.Login.Generation)
+	assert.Equal(t, int64(365), res.Login.HistoryDays, "the history prompt repeats until a number in bounds")
 	assert.Contains(t, p.said.String(), "https://"+host)
+	assert.Contains(t, p.said.String(), "Type a whole number from 60 to 9999")
 
 	reg, err := m.Load(t.Context())
 	require.NoError(t, err)
@@ -88,6 +94,8 @@ func TestLoginStoresValidatedSession(t *testing.T) {
 	assert.Equal(t, xoxc, l.XOXC)
 	assert.Equal(t, xoxd, l.XOXD, "stored decoded")
 	require.NoError(t, auth.VerifyConsent(l, "code 1"))
+	anchor := l.HistoryAnchorAt
+	assert.False(t, anchor.IsZero())
 
 	require.Len(t, srv.RequestsFor("ssb/redirect"), 1)
 	at := srv.RequestsFor("auth.test")
@@ -99,6 +107,9 @@ func TestLoginStoresValidatedSession(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.Replaced)
 	assert.Equal(t, uint64(2), res.Login.Generation)
+	assert.Equal(t, int64(365), res.Login.HistoryDays, "a re-login asks no history question and keeps the value")
+	assert.Equal(t, anchor, res.Login.HistoryFloorAt.Add(365*24*time.Hour), "the anchor survives re-login")
+	assert.Empty(t, p.answers)
 }
 
 func TestLoginFailuresStoreNothing(t *testing.T) {
@@ -117,8 +128,8 @@ func TestLoginFailuresStoreNothing(t *testing.T) {
 		"auth.test rejects token": {[]string{xoxd}, func(s *fakeslack.Server) {
 			s.Inject("auth.test", fakeslack.SlackError("invalid_auth"))
 		}, failure.Auth, "rejected"},
-		"codes differ": {[]string{xoxd, "one", "two"}, nil, failure.Usage, "differ"},
-		"empty code":   {[]string{xoxd, " ", " "}, nil, failure.Usage, "empty"},
+		"codes differ": {[]string{xoxd, "", "one", "two"}, nil, failure.Usage, "differ"},
+		"empty code":   {[]string{xoxd, "", " ", " "}, nil, failure.Usage, "empty"},
 		"slack down": {[]string{xoxd}, func(s *fakeslack.Server) {
 			s.Inject("ssb/redirect", fakeslack.Status(503))
 		}, failure.Remote, "cannot complete"},
@@ -143,7 +154,7 @@ func TestLoginFailuresStoreNothing(t *testing.T) {
 
 func TestLoginRejectsSecondUserBeforeConsentPrompt(t *testing.T) {
 	srv, m, opts := setup(t)
-	opts.Prompt = &prompter{answers: []string{xoxd, "c", "c"}}
+	opts.Prompt = &prompter{answers: []string{xoxd, "", "c", "c"}}
 	_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 	require.NoError(t, err)
 
@@ -168,4 +179,23 @@ func TestPresetSkipsPrompts(t *testing.T) {
 	reg, _ := m.Load(t.Context())
 	require.NoError(t, auth.VerifyConsent(reg.Find("smoke"), "smoke-code"), "preset code is still hashed and verified")
 	require.Error(t, auth.VerifyConsent(reg.Find("smoke"), "other"))
+	assert.Equal(t, auth.DefaultHistoryDays, reg.Find("smoke").HistoryDays, "no history prompt with a preset")
+}
+
+func TestHistoryDaysFlagSkipsThePrompt(t *testing.T) {
+	_, m, opts := setup(t)
+	p := &prompter{answers: []string{xoxd, "c", "c"}}
+	opts.Prompt, opts.HistoryDays = p, 90
+	_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
+	require.NoError(t, err)
+	reg, _ := m.Load(t.Context())
+	assert.Equal(t, int64(90), reg.Find("acme-fixture").HistoryDays)
+	assert.NotContains(t, p.said.String(), "history days")
+
+	opts.HistoryDays = 400
+	p.answers = []string{xoxd, "c", "c"}
+	_, err = ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
+	require.NoError(t, err)
+	reg, _ = m.Load(t.Context())
+	assert.Equal(t, int64(400), reg.Find("acme-fixture").HistoryDays, "the flag on a re-login changes the value")
 }

@@ -260,15 +260,15 @@ type ThreadTarget struct {
 	Fetched     string // latest_reply of the last completed fetch; "" when never
 }
 
-// ThreadTargets returns up to limit parents in conversation, newest first,
-// whose replies need a fetch.
-func (s *Store) ThreadTargets(ctx context.Context, team, conversation string, limit int) ([]ThreadTarget, error) {
+// ThreadTargets returns up to limit parents in conversation at or after
+// floor ("" for all), newest first, whose replies need a fetch.
+func (s *Store) ThreadTargets(ctx context.Context, team, conversation, floor string, limit int) ([]ThreadTarget, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT p.ts, p.latest_reply, COALESCE(k.cursor, '')
 		FROM messages p LEFT JOIN checkpoints k ON k.team_id = p.team_id AND k.conversation_id = p.conversation_id
 			AND k.kind = 'replies:' || p.ts
 		WHERE p.team_id = ? AND p.conversation_id = ? AND p.thread_ts = p.ts AND p.reply_count > 0
-			AND p.deleted = 0 AND p.latest_reply > COALESCE(k.cursor, '')
-		ORDER BY p.ts DESC LIMIT ?`, team, conversation, limit)
+			AND p.deleted = 0 AND p.latest_reply > COALESCE(k.cursor, '') AND p.ts >= ?
+		ORDER BY p.ts DESC LIMIT ?`, team, conversation, floor, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read thread targets: %w", err)
 	}
@@ -285,13 +285,13 @@ func (s *Store) ThreadTargets(ctx context.Context, team, conversation string, li
 }
 
 // ThreadTargetConversations lists the team's conversations holding at least
-// one thread target.
-func (s *Store) ThreadTargetConversations(ctx context.Context, team string) (map[string]bool, error) {
+// one thread target at or after floor ("" for all).
+func (s *Store) ThreadTargetConversations(ctx context.Context, team, floor string) (map[string]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT p.conversation_id
 		FROM messages p LEFT JOIN checkpoints k ON k.team_id = p.team_id AND k.conversation_id = p.conversation_id
 			AND k.kind = 'replies:' || p.ts
 		WHERE p.team_id = ? AND p.thread_ts = p.ts AND p.reply_count > 0 AND p.deleted = 0
-			AND p.latest_reply > COALESCE(k.cursor, '')`, team)
+			AND p.latest_reply > COALESCE(k.cursor, '') AND p.ts >= ?`, team, floor)
 	if err != nil {
 		return nil, fmt.Errorf("read thread targets: %w", err)
 	}

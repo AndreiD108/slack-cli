@@ -33,7 +33,12 @@ type SyncLogin struct {
 	Messages int64     `json:"messages"`
 	// OldestTS is the oldest Slack timestamp any member conversation's
 	// coverage reaches.
-	OldestTS       string         `json:"oldest_ts,omitempty"`
+	OldestTS string `json:"oldest_ts,omitempty"`
+	// HistoryDays and HistoryFloorTS bound the first crawl: history passes
+	// stop at the floor (a Slack timestamp), fixed at the first login minus
+	// HistoryDays. Conversations stopped there count as full done.
+	HistoryDays    int64          `json:"history_days"`
+	HistoryFloorTS string         `json:"history_floor_ts,omitempty"`
 	PaceIntervalMS int64          `json:"pace_interval_ms"`
 	LastError      *SyncLastError `json:"last_error,omitempty"`
 }

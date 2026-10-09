@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -62,29 +61,42 @@ keeps what it has, and commands still read it; nothing new arrives until
 ` + "`slack-cli sync enable`" + `. A local setting: no --consent-code.`,
 		Args: cobra.NoArgs,
 	}
-	var rescan time.Duration
+	var set authreg.SyncSettings
 	if enable {
 		cmd.Use, cmd.Short = "enable", "Synchronize a login"
 		cmd.Long = `Synchronize the login (--login, else the active login): the daemon resumes
 from the archive's checkpoints. Logins sync by default; this undoes
-` + "`slack-cli sync disable`" + `. --unjoined-rescan sets how often unjoined public
-channels, which get no live updates, are read again (default 24h, between
-1h and 720h; the setting is kept until changed). A local setting: no
---consent-code.`
-		cmd.Flags().DurationVar(&rescan, "unjoined-rescan", 0, "how often to re-read unjoined public channels, e.g. 12h")
+` + "`slack-cli sync disable`" + `. Settings are kept until changed. A local setting:
+no --consent-code.
+
+--unjoined-rescan sets how often unjoined public channels, which get no live
+updates, are read again (default 24h, between 1h and 720h).
+
+--history-days sets how far back history is fetched, counted from the login's
+first login (default 60, between 60 and 9999; the floor is fixed, not
+rolling). Raising it fetches the older messages down to the new floor;
+lowering it only moves the floor, nothing stored is deleted. Replies with
+older_remaining true and history_floor_ts are below this setting.`
+		cmd.Flags().DurationVar(&set.UnjoinedRescan, "unjoined-rescan", 0, "how often to re-read unjoined public channels, e.g. 12h")
+		cmd.Flags().Int64Var(&set.HistoryDays, "history-days", 0, "days of history before the first login to fetch, e.g. 365")
 	}
 	command.Finite(cmd, "sync_setting", func(cmd *cobra.Command, _ []string) (any, error) {
-		if cmd.Flags().Changed("unjoined-rescan") && !authreg.ValidUnjoinedRescan(rescan) {
+		if cmd.Flags().Changed("unjoined-rescan") && !authreg.ValidUnjoinedRescan(set.UnjoinedRescan) {
 			return nil, failure.New(failure.Usage,
-				fmt.Sprintf("--unjoined-rescan %s is out of bounds", rescan),
+				fmt.Sprintf("--unjoined-rescan %s is out of bounds", set.UnjoinedRescan),
 				fmt.Sprintf("pass a period from %s to %s", authreg.FormatPeriod(authreg.MinUnjoinedRescan),
 					authreg.FormatPeriod(authreg.MaxUnjoinedRescan)))
+		}
+		if cmd.Flags().Changed("history-days") && !authreg.ValidHistoryDays(set.HistoryDays) {
+			return nil, failure.New(failure.Usage,
+				fmt.Sprintf("--history-days %d is out of bounds", set.HistoryDays),
+				fmt.Sprintf("pass a number of days from %d to %d", authreg.MinHistoryDays, authreg.MaxHistoryDays))
 		}
 		reg, err := deps.Registry()
 		if err != nil {
 			return nil, err
 		}
-		sum, _, err := reg.SetSync(cmd.Context(), command.Login(cmd), enable, rescan)
+		sum, _, err := reg.SetSync(cmd.Context(), command.Login(cmd), enable, set)
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +126,11 @@ func newStatusCmd(deps Deps) *cobra.Command {
               --unjoined-rescan)
   messages    messages stored for the workspace
   oldest_ts   oldest Slack timestamp member coverage reaches
+  history_days, history_floor_ts
+              how far back history is fetched, counted from the first login;
+              conversations stopped at the floor count as full done and
+              their replies carry history_floor_ts (raise with sync enable
+              --history-days)
   last_error  most recent failure; units retry on their own with backoff
 Needs the daemon running.`,
 		Args: cobra.NoArgs,

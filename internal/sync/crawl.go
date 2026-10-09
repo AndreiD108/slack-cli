@@ -24,6 +24,9 @@ type Login interface {
 	// UnjoinedRescan is how often unjoined public channels are re-read. It
 	// is read at every plan, so a change applies at the next re-plan.
 	UnjoinedRescan() time.Duration
+	// HistoryFloor is the oldest time history passes fetch; zero means no
+	// floor. Read at every plan and page, so a change applies at once.
+	HistoryFloor() time.Time
 }
 
 // Window is how far back the window class reaches.
@@ -119,7 +122,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 		if err != nil {
 			return nil, err
 		}
-		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID())
+		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID(), c.historyFloor())
 		if err != nil {
 			return nil, err
 		}
@@ -160,8 +163,9 @@ func (c *crawl) arm(at time.Time) {
 }
 
 // planHistory gives every member conversation that is not frozen and not
-// exhausted a history unit: window while hydrating, full afterwards. Within
-// a class, the most recently active conversation comes first.
+// exhausted a history unit: window while hydrating, full afterwards. A
+// conversation capped at a floor since raised counts as not exhausted.
+// Within a class, the most recently active conversation comes first.
 func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 	c.mu.Lock()
 	type planned struct {
@@ -176,7 +180,7 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		}
 		class := ClassWindow
 		if r.State != coverage.Hydrating {
-			if r.HistoryExhausted {
+			if r.HistoryExhausted && !c.capRaised(&r.Row) {
 				continue
 			}
 			class = ClassFull
@@ -258,6 +262,23 @@ func (c *crawl) addMissing(ids []string) {
 	if added {
 		c.sched.Replan()
 	}
+}
+
+// historyFloor is the login's history floor as a Slack timestamp; "" when
+// the login has none.
+func (c *crawl) historyFloor() string {
+	floor := c.login.HistoryFloor()
+	if floor.IsZero() {
+		return ""
+	}
+	return slackTS(floor)
+}
+
+// capRaised reports whether a capped conversation's floor moved older than
+// where it stopped, so its history pass has more to fetch.
+func (c *crawl) capRaised(r *coverage.Row) bool {
+	floor := c.historyFloor()
+	return r.HistoryCapped && floor != "" && r.OldestTS > floor
 }
 
 // planLimitReason is coverage.ReasonPlanLimit when exhausted history may be

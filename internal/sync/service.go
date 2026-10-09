@@ -112,6 +112,16 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	return err
 }
 
+// Replan asks every running crawl to plan again, so a changed login setting
+// read at plan time (the history floor, the rescan period) applies now.
+func (s *Syncer) Replan() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.crawls {
+		c.sched.Replan()
+	}
+}
+
 // DropFeed ends rt's live feed connection as a network failure would.
 // Reports false when the login has no live feed.
 func (s *Syncer) DropFeed(rt *session.Runtime) bool {
@@ -198,6 +208,10 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 	l.Tiers, l.OldestTS = tiers(rows)
 	l.Feed.Current, l.Feed.Reconciling = freshness(rows)
 	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
+	l.HistoryDays = rt.HistoryDays()
+	if floor := rt.HistoryFloor(); !floor.IsZero() {
+		l.HistoryFloorTS = slackTS(floor)
+	}
 	if l.Messages, err = s.opts.Store.MessageCount(ctx, rt.TeamID()); err != nil {
 		return l, err
 	}

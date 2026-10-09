@@ -45,6 +45,7 @@ type kept struct {
 	Newest    string `json:"newest"`
 	Oldest    string `json:"oldest"`
 	Exhausted bool   `json:"exhausted,omitempty"`
+	Capped    bool   `json:"capped,omitempty"` // Exhausted by the history floor, which was Oldest
 }
 
 // errMoved means the membership revision changed after the step read it:
@@ -108,7 +109,13 @@ func (h *history) step(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	h.joined = conv.Joined
-	targets, err := h.c.store.ThreadTargets(ctx, team, h.conversation, 1)
+	if h.c.capRaised(&row) {
+		return false, h.commit(ctx, nil, func(tx *store.TeamTx) error {
+			tx.MarkCoverage()
+			return coverage.Reopen(ctx, tx.SQL(), team, h.conversation, tx.Now())
+		})
+	}
+	targets, err := h.c.store.ThreadTargets(ctx, team, h.conversation, h.c.historyFloor(), 1)
 	if err != nil {
 		return false, err
 	}
@@ -164,19 +171,24 @@ func (h *history) newWindow(row coverage.Row) cursor {
 	now := h.c.now()
 	cur := cursor{Pass: passWindow, Top: slackTS(now), Bottom: slackTS(now.Add(-Window))}
 	if row.NewestTS != "" && row.OldestTS != "" {
-		cur.Keep = &kept{Newest: row.NewestTS, Oldest: row.OldestTS, Exhausted: row.HistoryExhausted}
+		cur.Keep = &kept{Newest: row.NewestTS, Oldest: row.OldestTS, Exhausted: row.HistoryExhausted, Capped: row.HistoryCapped}
 		cur.Bottom = max(cur.Bottom, min(row.NewestTS, slackTS(now.Add(-ThreadLookback))))
 	}
 	return cur
 }
 
 // fullStep pages the full pass back from cur.Floor. Reaching kept coverage
-// jumps to its oldest end; nothing older left records the history exhausted.
+// jumps to its oldest end (capped there again when the cap stopped it);
+// nothing older left records the history exhausted.
 func (h *history) fullStep(ctx context.Context, row coverage.Row, cur cursor) (bool, error) {
 	team := h.c.login.TeamID()
 	if k := cur.Keep; k != nil && cur.Floor != "" && cur.Floor <= k.Newest {
-		next := cursor{Pass: passFull, Floor: k.Oldest, Paged: k.Exhausted}
+		next := cursor{Pass: passFull, Floor: k.Oldest, Paged: k.Exhausted && !k.Capped}
 		return false, h.commit(ctx, &next, func(tx *store.TeamTx) error {
+			if k.Capped {
+				tx.MarkCoverage()
+				return coverage.Cap(ctx, tx.SQL(), team, h.conversation, k.Oldest, tx.Now())
+			}
 			return coverage.Reach(ctx, tx.SQL(), team, h.conversation, k.Oldest, tx.Now())
 		})
 	}
@@ -194,16 +206,26 @@ func (h *history) fullStep(ctx context.Context, row coverage.Row, cur cursor) (b
 }
 
 // page fetches one history page below cur.Floor and commits its messages,
-// the moved floor, and the coverage it proves in one transaction.
+// the moved floor, and the coverage it proves in one transaction. A full
+// pass stops at the login's history floor: messages older than it are
+// dropped and the history is exhausted as capped, so the floor is compared
+// with message timestamps, never with the clock.
 func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams) error {
 	p.Channel = h.conversation
 	page, err := h.c.login.Client().History(ctx, p)
 	if err != nil {
 		return err
 	}
+	messages, capped := page.Messages, false
+	if cap := h.c.historyFloor(); cur.Pass == passFull && cap != "" {
+		messages, capped = atOrAfter(messages, cap)
+		if capped {
+			return h.capPage(ctx, cur, messages, cap)
+		}
+	}
 	floor := cur.Floor
-	for i := range page.Messages {
-		if ts := page.Messages[i].TS; floor == "" || ts < floor {
+	for i := range messages {
+		if ts := messages[i].TS; floor == "" || ts < floor {
 			floor = ts
 		}
 	}
@@ -211,8 +233,8 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 	next.Paged = !page.HasMore || floor == cur.Floor
 	next.Floor = floor
 	if err := h.commit(ctx, &next, func(tx *store.TeamTx) error {
-		for i := range page.Messages {
-			if err := writeMsg(tx, h.conversation, &page.Messages[i]); err != nil {
+		for i := range messages {
+			if err := writeMsg(tx, h.conversation, &messages[i]); err != nil {
 				return err
 			}
 		}
@@ -223,7 +245,38 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 	}); err != nil {
 		return err
 	}
-	return h.c.noteAuthors(ctx, authors(page.Messages))
+	return h.c.noteAuthors(ctx, authors(messages))
+}
+
+// capPage commits the messages of a page that crossed the history floor and
+// caps the conversation there; the cursor stays at the floor so a raised
+// floor resumes from it.
+func (h *history) capPage(ctx context.Context, cur cursor, messages []slackapi.Message, floor string) error {
+	next := cursor{Pass: passFull, Floor: floor, Keep: cur.Keep}
+	if err := h.commit(ctx, &next, func(tx *store.TeamTx) error {
+		for i := range messages {
+			if err := writeMsg(tx, h.conversation, &messages[i]); err != nil {
+				return err
+			}
+		}
+		tx.MarkCoverage()
+		return coverage.Cap(ctx, tx.SQL(), tx.Team(), h.conversation, floor, tx.Now())
+	}); err != nil {
+		return err
+	}
+	return h.c.noteAuthors(ctx, authors(messages))
+}
+
+// atOrAfter keeps the messages at or after floor and reports whether any
+// was older.
+func atOrAfter(messages []slackapi.Message, floor string) ([]slackapi.Message, bool) {
+	kept := messages[:0:0]
+	for i := range messages {
+		if messages[i].TS >= floor {
+			kept = append(kept, messages[i])
+		}
+	}
+	return kept, len(kept) < len(messages)
 }
 
 // finishWindow ends the window pass once its threads are fetched: coverage

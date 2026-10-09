@@ -99,13 +99,13 @@ func TestFreshnessFieldNamesArePinned(t *testing.T) {
 	older := true
 	b, err := json.Marshal(Freshness{
 		Scope: ScopeThread, Conversation: "C1", ThreadTS: "1.0", State: FreshPartial, Reason: "plan_limit",
-		OldestTS: "1.0", OlderRemaining: &older, NewestTS: "2.0", ReconciledAt: "2026-01-01T00:00:00Z",
+		OldestTS: "1.0", OlderRemaining: &older, HistoryFloorTS: "1.0", NewestTS: "2.0", ReconciledAt: "2026-01-01T00:00:00Z",
 		GapPending: true, GapBefore: &TSRange{From: "1.5", To: "1.9"}, PartialByDesign: true,
 		RescannedAt: "2026-01-02T00:00:00Z", RepliesPending: true, ListedAt: "2026-01-03T00:00:00Z",
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"scope":"thread","conversation":"C1","thread_ts":"1.0","state":"partial","reason":"plan_limit",
-		"oldest_ts":"1.0","older_remaining":true,"newest_ts":"2.0","reconciled_at":"2026-01-01T00:00:00Z",
+		"oldest_ts":"1.0","older_remaining":true,"history_floor_ts":"1.0","newest_ts":"2.0","reconciled_at":"2026-01-01T00:00:00Z",
 		"gap_pending":true,"gap_before":{"from":"1.5","to":"1.9"},"partial_by_design":true,
 		"rescanned_at":"2026-01-02T00:00:00Z","replies_pending":true,"listed_at":"2026-01-03T00:00:00Z"}`, string(b))
 }

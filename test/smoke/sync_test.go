@@ -3,6 +3,7 @@
 package smoke
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -77,4 +78,34 @@ func waitSyncIdle(t *testing.T, l *harness.Lane) wire.SyncLogin {
 		return status.State == wire.SyncIdle
 	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle", login)
 	return status
+}
+
+// TestHistoryDaysRoundTrip checks the history cap settings on the live
+// login: the harness logged in with --history-days 9999, sync status shows
+// it with its floor, and sync enable --history-days changes both, lowering
+// without deleting anything.
+func TestHistoryDaysRoundTrip(t *testing.T) {
+	l := harness.NewLane(t)
+	status := waitSyncIdle(t, l)
+	login := status.Login
+	assert.Equal(t, int64(9999), status.HistoryDays, "the login's --history-days")
+	assert.NotEmpty(t, status.HistoryFloorTS)
+	assert.Less(t, status.HistoryFloorTS, status.OldestTS, "the floor is far below the oldest message")
+	auth := l.Doc("auth", "status")
+	assert.InDelta(t, 9999, auth["history_days"], 0)
+	assert.NotEmpty(t, auth["history_floor_at"])
+	messages := status.Messages
+
+	l.Cleanup("restore history days", func(ctx context.Context) error {
+		_, err := l.Exec(ctx, "sync", "enable", "--login", login, "--history-days", harness.SmokeHistoryDays)
+		return err
+	})
+	doc := l.Doc("sync", "enable", "--login", login, "--history-days", "60")
+	assert.InDelta(t, 60, doc["login"].(map[string]any)["history_days"], 0)
+	assert.Equal(t, true, doc["daemon"].(map[string]any)["reloaded"])
+	lowered := waitSyncIdle(t, l)
+	assert.Equal(t, int64(60), lowered.HistoryDays)
+	assert.Greater(t, lowered.HistoryFloorTS, status.HistoryFloorTS, "the floor moved up, from the same anchor")
+	assert.Equal(t, status.OldestTS, lowered.OldestTS, "stored history keeps its reach")
+	assert.GreaterOrEqual(t, lowered.Messages, messages, "lowering deletes nothing")
 }

@@ -142,7 +142,7 @@ func (h *Harness) start(ctx context.Context) error {
 		return err
 	}
 
-	h.Login, err = runCLI(ctx, bin, h.cliEnv, "auth", "login", h.Workspace)
+	h.Login, err = runCLI(ctx, bin, h.cliEnv, "auth", "login", h.Workspace, "--history-days", SmokeHistoryDays)
 	if err != nil || h.Login.Exit != 0 {
 		return fmt.Errorf("auth login %s: %s", h.Workspace, h.describe(h.Login, err))
 	}

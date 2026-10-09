@@ -17,7 +17,7 @@ auth/                         `auth` group: login (human), list, status, use, re
   auth.go                     Deps, NewGroup, daemon reload result after registry writes
   export_test.go              test hook: consent failure delay
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
-  login.go                    `auth login` human command, smoke preset under a smoke root
+  login.go                    `auth login` human command, --history-days, smoke preset under a smoke root
   login_integration_test.go   (integration) smoke login over fakeslack reaches a running daemon; re-login; remove
   manage.go                   list, status, use, remove (consent under the registry lock), remove --purge-workspace
   manage_test.go              documents, login selection, consent on remove, reads reject the code, smoke rules
@@ -81,7 +81,7 @@ search/                       `search`: keyword (+ semantic, with the vector add
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
 sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
-  sync.go                     NewGroup, sync_setting and sync_status documents
+  sync.go                     NewGroup, enable --unjoined-rescan/--history-days, sync_setting and sync_status documents
   sync_integration_test.go    (integration) real daemon over a fakeslack workspace: idle status, tiers, disable
   sync_test.go                enable/disable without daemon (note), failures: unknown login, consent flag, prose, daemon
 version.go                    `version` document

@@ -40,9 +40,15 @@ type Login struct {
 	SyncEnabled bool            `json:"sync_enabled"`
 	// UnjoinedRescanSeconds is how often unjoined public channels are re-read;
 	// 0 means DefaultUnjoinedRescan.
-	UnjoinedRescanSeconds int64     `json:"unjoined_rescan_seconds,omitempty"`
-	Expired               *Expiry   `json:"expired,omitempty"`
-	LoggedInAt            time.Time `json:"logged_in_at"`
+	UnjoinedRescanSeconds int64 `json:"unjoined_rescan_seconds,omitempty"`
+	// HistoryDays bounds the first crawl: nothing older than HistoryAnchorAt
+	// minus HistoryDays is fetched. The anchor is the first login time and
+	// survives re-login, so the floor is fixed, not rolling. A registry
+	// written before the fields existed adopts the defaults at load.
+	HistoryDays     int64     `json:"history_days"`
+	HistoryAnchorAt time.Time `json:"history_anchor_at"`
+	Expired         *Expiry   `json:"expired,omitempty"`
+	LoggedInAt      time.Time `json:"logged_in_at"`
 }
 
 // Bounds and default of a login's unjoined rescan period.
@@ -51,6 +57,36 @@ const (
 	MinUnjoinedRescan     = time.Hour
 	MaxUnjoinedRescan     = 30 * 24 * time.Hour
 )
+
+// Bounds and default of a login's history days.
+const (
+	DefaultHistoryDays int64 = 60
+	MinHistoryDays     int64 = 60
+	MaxHistoryDays     int64 = 9999
+)
+
+// HistoryFloor is the oldest time the login's crawl reaches; zero without an
+// anchor, which means no floor.
+func (l *Login) HistoryFloor() time.Time {
+	if l.HistoryAnchorAt.IsZero() {
+		return time.Time{}
+	}
+	return l.HistoryAnchorAt.Add(-time.Duration(l.HistoryDays) * 24 * time.Hour)
+}
+
+// ValidHistoryDays reports whether days is within the history bounds.
+func ValidHistoryDays(days int64) bool { return days >= MinHistoryDays && days <= MaxHistoryDays }
+
+// adoptHistory fills the history fields of a login stored before they
+// existed: the default days, anchored at its login time.
+func (l *Login) adoptHistory() {
+	if l.HistoryDays == 0 {
+		l.HistoryDays = DefaultHistoryDays
+	}
+	if l.HistoryAnchorAt.IsZero() {
+		l.HistoryAnchorAt = l.LoggedInAt
+	}
+}
 
 // UnjoinedRescan is the login's effective unjoined rescan period.
 func (l *Login) UnjoinedRescan() time.Duration {
@@ -93,7 +129,11 @@ type Summary struct {
 	ExpiredReason string     `json:"expired_reason,omitempty"`
 	SyncEnabled   bool       `json:"sync_enabled"`
 	// UnjoinedRescan is how often unjoined public channels are re-read, e.g. "24h".
-	UnjoinedRescan string    `json:"unjoined_rescan"`
+	UnjoinedRescan string `json:"unjoined_rescan"`
+	// HistoryDays and HistoryFloorAt bound the first crawl: nothing older
+	// than HistoryFloorAt (RFC 3339) is fetched.
+	HistoryDays    int64     `json:"history_days"`
+	HistoryFloorAt time.Time `json:"history_floor_at"`
 	Generation     uint64    `json:"generation"`
 	LoggedInAt     time.Time `json:"logged_in_at"`
 }
@@ -103,7 +143,8 @@ func (l *Login) Summary(active bool) Summary {
 	s := Summary{
 		Name: l.Name, Workspace: l.Workspace, TeamID: l.TeamID, TeamName: l.TeamName,
 		UserID: l.UserID, UserName: l.UserName, Active: active, SyncEnabled: l.SyncEnabled,
-		UnjoinedRescan: FormatPeriod(l.UnjoinedRescan()), Generation: l.Generation, LoggedInAt: l.LoggedInAt,
+		UnjoinedRescan: FormatPeriod(l.UnjoinedRescan()), HistoryDays: l.HistoryDays, HistoryFloorAt: l.HistoryFloor(),
+		Generation: l.Generation, LoggedInAt: l.LoggedInAt,
 	}
 	if l.Expired != nil {
 		at := l.Expired.At
@@ -173,6 +214,9 @@ func encodeRegistry(r *Registry) ([]byte, error) {
 		r.Logins = []Login{}
 	}
 	slices.SortFunc(r.Logins, func(a, b Login) int { return strings.Compare(a.Name, b.Name) })
+	for i := range r.Logins {
+		r.Logins[i].adoptHistory()
+	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
@@ -191,6 +235,9 @@ func decodeRegistry(data []byte) (*Registry, error) {
 	}
 	if r.Version != registryVersion {
 		return nil, fmt.Errorf("%w: unsupported registry version %d", errMalformed, r.Version)
+	}
+	for i := range r.Logins {
+		r.Logins[i].adoptHistory()
 	}
 	if err := r.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", errMalformed, err)
@@ -215,6 +262,8 @@ func (r *Registry) validate() error {
 			return fmt.Errorf("login %q has generation 0", l.Name)
 		case l.UnjoinedRescanSeconds != 0 && !ValidUnjoinedRescan(l.UnjoinedRescan()):
 			return fmt.Errorf("login %q has an unjoined rescan period out of bounds", l.Name)
+		case !ValidHistoryDays(l.HistoryDays):
+			return fmt.Errorf("login %q has history days out of bounds", l.Name)
 		}
 		if _, _, err := l.Consent.decode(); err != nil {
 			return fmt.Errorf("login %q: %w", l.Name, err)

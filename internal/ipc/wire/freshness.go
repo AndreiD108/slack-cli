@@ -38,6 +38,11 @@ type Freshness struct {
 	// OlderRemaining is false once Slack returned nothing older than
 	// OldestTS; an older message absent locally then does not exist.
 	OlderRemaining *bool `json:"older_remaining,omitempty"`
+	// HistoryFloorTS is set when the login's history cap stopped the history
+	// at OldestTS: older messages exist on Slack but are outside the
+	// configured history days; a human raises them with sync enable
+	// --history-days.
+	HistoryFloorTS string `json:"history_floor_ts,omitempty"`
 	// NewestTS is how far forward stored history is known complete: the
 	// newest ts applied from history pages or live events, or the point a
 	// reconciliation checked up to, which can be newer than any message.

@@ -14,6 +14,10 @@ const TeamID = "T0SMOKE0000"
 // workspace before sending anything to Slack.
 const Workspace = "smokeworkspace.slack.com"
 
+// SmokeHistoryDays is the --history-days the harness logs in with: the
+// maximum, so the lanes see the workspace's whole history.
+const SmokeHistoryDays = "9999"
+
 // CheckWorkspace normalizes arg like `auth login` and fails unless it is
 // the pinned workspace.
 func CheckWorkspace(arg string) (string, error) {

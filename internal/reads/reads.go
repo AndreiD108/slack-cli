@@ -34,6 +34,9 @@ type Scope struct {
 	// Refreshed is when the last complete refresh of each organization
 	// resource started, keyed by its freshness scope; absent before one.
 	Refreshed map[string]time.Time
+	// HistoryFloor is the oldest time the login's history passes fetch; zero
+	// means no floor.
+	HistoryFloor time.Time
 }
 
 // conversation reads one conversation; a missing id is not_found naming
@@ -69,6 +72,7 @@ func (r *Reader) ConversationFreshness(ctx context.Context, s Scope, c store.Con
 	}
 	return conversationBlock(row, ok, blockView{
 		Joined: c.Joined, Public: c.Kind == store.KindChannel, FeedLive: s.FeedLive, NewestTS: newest, GapOpen: open,
+		HistoryFloorTS: slackTS(s.HistoryFloor),
 	}), nil
 }
 

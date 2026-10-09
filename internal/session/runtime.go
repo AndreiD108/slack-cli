@@ -29,8 +29,10 @@ type Runtime struct {
 	consent  auth.ConsentVerifier
 	sync     bool
 	rescan   time.Duration
-	expired  string // Slack's rejection code; "" while the session works
-	blocked  error  // why the team's archive refuses this login; nil when bound
+	days     int64     // registry history days
+	floor    time.Time // registry history floor; zero without an anchor
+	expired  string    // Slack's rejection code; "" while the session works
+	blocked  error     // why the team's archive refuses this login; nil when bound
 	running  bool
 	stop     context.CancelFunc
 	done     chan struct{}
@@ -100,6 +102,21 @@ func (r *Runtime) UnjoinedRescan() time.Duration {
 	return r.rescan
 }
 
+// HistoryFloor is the oldest time this login's history passes fetch, from
+// the registry's history days and anchor.
+func (r *Runtime) HistoryFloor() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.floor
+}
+
+// HistoryDays is the registry's history days for this login.
+func (r *Runtime) HistoryDays() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.days
+}
+
 // apply copies a registry login and its binding outcome into the runtime.
 // It reports whether its services should run, and whether the login holds a
 // new session: running services then restart so they work under its
@@ -116,6 +133,7 @@ func (r *Runtime) apply(l *auth.Login, blocked error) (run, renewed bool) {
 	r.session = slackapi.Session{Workspace: l.Workspace, XOXC: l.XOXC, XOXD: l.XOXD, Generation: l.Generation}
 	r.consent = l.Consent
 	r.sync, r.rescan = l.SyncEnabled, l.UnjoinedRescan()
+	r.days, r.floor = l.HistoryDays, l.HistoryFloor()
 	if l.Expired != nil && l.Expired.Generation == l.Generation {
 		r.expired = l.Expired.Reason
 		if r.expired == "" {

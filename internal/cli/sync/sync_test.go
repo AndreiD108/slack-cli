@@ -46,6 +46,24 @@ func TestEnableSetsUnjoinedRescan(t *testing.T) {
 	assert.Equal(t, int64(5400), reg.Find("acme").UnjoinedRescanSeconds)
 }
 
+func TestEnableSetsHistoryDays(t *testing.T) {
+	e := newEnv(t)
+	e.put("acme", "T1", "U1", "xoxc-a", "xoxd-a")
+
+	doc := e.run("sync", "enable", "--history-days", "365").doc(t)
+	login := doc["login"].(map[string]any)
+	assert.InDelta(t, 365, login["history_days"], 0)
+	assert.NotEmpty(t, login["history_floor_at"])
+	doc = e.run("sync", "disable").doc(t)
+	assert.InDelta(t, 365, doc["login"].(map[string]any)["history_days"], 0, "disable keeps the days")
+
+	reg, err := e.manager.Load(t.Context())
+	require.NoError(t, err)
+	l := reg.Find("acme")
+	assert.Equal(t, int64(365), l.HistoryDays)
+	assert.Equal(t, l.LoggedInAt, l.HistoryAnchorAt, "the anchor is the first login")
+}
+
 func TestSyncFailures(t *testing.T) {
 	e := newEnv(t)
 	e.put("acme", "T1", "U1", "xoxc-a", "xoxd-a")
@@ -59,6 +77,9 @@ func TestSyncFailures(t *testing.T) {
 		{args: []string{"sync", "enable", "--unjoined-rescan", "30m"}, class: "usage", code: 2},
 		{args: []string{"sync", "enable", "--unjoined-rescan", "721h"}, class: "usage", code: 2},
 		{args: []string{"sync", "disable", "--unjoined-rescan", "2h"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--history-days", "59"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--history-days", "10000"}, class: "usage", code: 2},
+		{args: []string{"sync", "disable", "--history-days", "90"}, class: "usage", code: 2},
 		{args: []string{"sync", "status", "--format", "prose"}, class: "usage", code: 2},
 		{args: []string{"sync", "status"}, class: "daemon", code: 8},
 	} {

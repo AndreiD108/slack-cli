@@ -27,7 +27,7 @@ func TestPutNewThenRelogin(t *testing.T) {
 	assert.True(t, first.Login.Active)
 	assert.True(t, first.Login.SyncEnabled)
 
-	_, _, err = m.SetSync(ctx, "acme", false, 0)
+	_, _, err = m.SetSync(ctx, "acme", false, SyncSettings{})
 	require.NoError(t, err)
 	marked, err := m.MarkExpired(ctx, "acme", 1, "invalid_auth")
 	require.NoError(t, err)

@@ -22,6 +22,7 @@ migrations/                 numbered schema steps, embedded; append only
   0004_personal.sql         saved_items (+ saved_deleted fences), read_markers, sections (+ sections_deleted), personal_changes
   0005_index.sql            chunks (+ messages, users), FTS5 per tier, embed_backlog, chunker_versions; pending user op
   0006_archive.sql          archive: one random id per archive (keys its rows in the shared vector database)
+  0007_history_cap.sql      coverage.history_capped: the pass stopped at the login's history floor, not at Slack's end
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError

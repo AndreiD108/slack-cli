@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
@@ -20,6 +21,8 @@ import (
 type Prompter interface {
 	// Secret reads one line without echo; it returns when ctx ends.
 	Secret(ctx context.Context, prompt string) (string, error)
+	// Line reads one echoed line; it returns when ctx ends.
+	Line(ctx context.Context, prompt string) (string, error)
 	// Say writes instructions for the human.
 	Say(text string)
 }
@@ -35,6 +38,9 @@ type Options struct {
 	Manager *auth.Manager
 	Prompt  Prompter
 	Preset  *Preset // nil: prompt
+	// HistoryDays skips the history prompt; 0 prompts on a first login and
+	// keeps the stored value on a re-login. The caller checks the bounds.
+	HistoryDays int64
 	// NewClient builds the Slack client for the ceremony; tests point it at a
 	// fake server. Default slackapi.New.
 	NewClient func(slackapi.Options) *slackapi.Client
@@ -110,6 +116,9 @@ func Run(ctx context.Context, opts Options, req Request) (auth.PutResult, error)
 	if err := auth.CheckPut(reg, in); err != nil {
 		return auth.PutResult{}, err
 	}
+	if in.HistoryDays, err = historyDays(ctx, opts, reg.FindTeam(who.TeamID) == nil); err != nil {
+		return auth.PutResult{}, err
+	}
 
 	code, err := consentCode(ctx, opts, in.Name)
 	if err != nil {
@@ -169,6 +178,38 @@ func checkIdentity(host string, tok *slackapi.WebToken, who *slackapi.AuthTest) 
 			WithDetails(map[string]any{"workspace": host, "session_workspace": whoHost, "session_team": who.TeamID, "page_team": tok.TeamID})
 	}
 	return nil
+}
+
+// historyDays is the login's history days: the flag when given; else, on a
+// first login, the prompted value or the default; else 0, which keeps the
+// stored value.
+func historyDays(ctx context.Context, opts Options, first bool) (int64, error) {
+	if opts.HistoryDays != 0 || !first || opts.Preset != nil {
+		return opts.HistoryDays, nil
+	}
+	opts.Prompt.Say(fmt.Sprintf(`
+How many days of history before today should the archive hold? The daemon
+fetches that much once, then keeps everything new. A larger value costs disk
+and crawl time now (a busy workspace runs to gigabytes and days per year);
+raising it later with `+"`slack-cli sync enable --history-days N`"+` is one command
+and fetches only the difference. Lowering it later deletes nothing.
+Default %d, at most %d.
+`, auth.DefaultHistoryDays, auth.MaxHistoryDays))
+	for {
+		line, err := opts.Prompt.Line(ctx, fmt.Sprintf("history days [%d]: ", auth.DefaultHistoryDays))
+		if err != nil {
+			return 0, err
+		}
+		if strings.TrimSpace(line) == "" {
+			return auth.DefaultHistoryDays, nil
+		}
+		days, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64)
+		if err == nil && auth.ValidHistoryDays(days) {
+			return days, nil
+		}
+		opts.Prompt.Say(fmt.Sprintf("Type a whole number from %d to %d, or press Enter for %d.",
+			auth.MinHistoryDays, auth.MaxHistoryDays, auth.DefaultHistoryDays))
+	}
 }
 
 func consentCode(ctx context.Context, opts Options, name string) (string, error) {

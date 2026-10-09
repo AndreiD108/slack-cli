@@ -17,9 +17,13 @@ const loginLong = `Log in to a Slack workspace with the browser session of a sig
 A human runs this in a terminal; agents cannot.
 
 The command asks for the value of the browser's "d" cookie (input hidden),
-derives the workspace token from it, checks the identity with Slack, then asks
-twice for a consent code: agents must present that code for every command that
-changes Slack. Logging in again to a stored workspace replaces its session.
+derives the workspace token from it, checks the identity with Slack, asks on a
+first login how many days of history to fetch (--history-days skips the
+question; default 60, between 60 and 9999, counted from this login and
+changed later with ` + "`slack-cli sync enable --history-days`" + `), then asks twice
+for a consent code: agents must present that code for every command that
+changes Slack. Logging in again to a stored workspace replaces its session
+and keeps its settings.
 
 <workspace> is the subdomain, host, or URL: acme, acme.slack.com, or
 https://acme.slack.com. The login name defaults to the stored name for that
@@ -29,6 +33,7 @@ Output is plain text for the human; failures are JSON on stderr.`
 
 func newLoginCmd(deps Deps) *cobra.Command {
 	var name string
+	var historyDays int64
 	cmd := &cobra.Command{
 		Use:   "login <workspace>",
 		Short: "Log in to a workspace (human, in a terminal)",
@@ -36,6 +41,7 @@ func newLoginCmd(deps Deps) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "login name; default: the stored name for the workspace, else its subdomain")
+	cmd.Flags().Int64Var(&historyDays, "history-days", 0, "days of history before this login to fetch; default: ask, 60")
 	command.Human(cmd, func(cmd *cobra.Command, args []string) error {
 		host, err := authreg.NormalizeWorkspace(args[0])
 		if err != nil {
@@ -46,11 +52,16 @@ func newLoginCmd(deps Deps) *cobra.Command {
 				fmt.Sprintf("login name %q is invalid: use lowercase letters, digits, '.', '_', or '-', at most 63", name),
 				"rerun with a valid --name")
 		}
+		if cmd.Flags().Changed("history-days") && !authreg.ValidHistoryDays(historyDays) {
+			return failure.New(failure.Usage,
+				fmt.Sprintf("--history-days %d is out of bounds", historyDays),
+				fmt.Sprintf("pass a number of days from %d to %d", authreg.MinHistoryDays, authreg.MaxHistoryDays))
+		}
 		reg, err := deps.Registry()
 		if err != nil {
 			return err
 		}
-		opts := ceremony.Options{Manager: reg, NewClient: deps.SlackClient}
+		opts := ceremony.Options{Manager: reg, NewClient: deps.SlackClient, HistoryDays: historyDays}
 		if opts.Preset, err = smokePreset(deps); err != nil {
 			return err
 		}

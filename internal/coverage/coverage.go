@@ -50,7 +50,8 @@ type Row struct {
 	ConversationID   string
 	OldestTS         string // oldest message timestamp covered; "" when none
 	NewestTS         string
-	HistoryExhausted bool // Slack returned nothing older than OldestTS
+	HistoryExhausted bool // nothing older than OldestTS is fetched: Slack has none, or the history cap
+	HistoryCapped    bool // the exhaustion is the login's history cap; OldestTS is the floor it stopped at
 	State            State
 	Reason           string
 	LastReconciledAt time.Time // zero when never
@@ -96,11 +97,11 @@ func OnMembership(ctx context.Context, db DB, team, conversation string, joined,
 func Get(ctx context.Context, db DB, team, conversation string) (row Row, ok bool, err error) {
 	var oldest, newest, reason, gapFrom, gapTo sql.NullString
 	var reconciled, rescan sql.NullInt64
-	var exhausted int
-	err = db.QueryRowContext(ctx, `SELECT oldest_ts, newest_ts, history_exhausted, state, reason,
+	var exhausted, capped int
+	err = db.QueryRowContext(ctx, `SELECT oldest_ts, newest_ts, history_exhausted, history_capped, state, reason,
 		last_reconciled_at, last_rescan_at, gap_before_from, gap_before_to
 		FROM coverage WHERE team_id = ? AND conversation_id = ?`, team, conversation).
-		Scan(&oldest, &newest, &exhausted, &row.State, &reason, &reconciled, &rescan, &gapFrom, &gapTo)
+		Scan(&oldest, &newest, &exhausted, &capped, &row.State, &reason, &reconciled, &rescan, &gapFrom, &gapTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Row{}, false, nil
 	}
@@ -109,7 +110,7 @@ func Get(ctx context.Context, db DB, team, conversation string) (row Row, ok boo
 	}
 	row.TeamID, row.ConversationID = team, conversation
 	row.OldestTS, row.NewestTS, row.Reason = oldest.String, newest.String, reason.String
-	row.HistoryExhausted = exhausted == 1
+	row.HistoryExhausted, row.HistoryCapped = exhausted == 1, capped == 1
 	row.LastReconciledAt, row.LastRescanAt = millis(reconciled), millis(rescan)
 	if gapFrom.Valid {
 		row.GapBefore = &Range{From: gapFrom.String, To: gapTo.String}

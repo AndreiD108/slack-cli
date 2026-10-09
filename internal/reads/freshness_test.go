@@ -61,6 +61,16 @@ func TestConversationBlockPerState(t *testing.T) {
 	assert.False(t, *f.OlderRemaining)
 	assert.Equal(t, &wire.TSRange{From: "150.000000", To: "180.000000"}, f.GapBefore, "gap_before shows even when current")
 
+	r = row(coverage.Current)
+	r.HistoryExhausted, r.HistoryCapped = true, true
+	f = conversationBlock(r, true, blockView{Joined: true, FeedLive: true, HistoryFloorTS: "100.000000"})
+	assert.Equal(t, wire.FreshCurrent, f.State, "a capped conversation stays current")
+	assert.True(t, *f.OlderRemaining, "older messages exist on Slack beyond the cap")
+	assert.Equal(t, "100.000000", f.HistoryFloorTS)
+	r.HistoryCapped = false
+	f = conversationBlock(r, true, blockView{Joined: true, FeedLive: true, HistoryFloorTS: "100.000000"})
+	assert.Empty(t, f.HistoryFloorTS, "the floor is named only when it stopped the history")
+
 	r = row(coverage.Stale)
 	r.LastRescanAt = at
 	f = conversationBlock(r, true, blockView{Public: true})

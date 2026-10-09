@@ -32,6 +32,9 @@ type NewLogin struct {
 	Name, Workspace, TeamID, TeamName, UserID, UserName string
 	XOXC, XOXD                                          string
 	Consent                                             ConsentVerifier
+	// HistoryDays bounds the first crawl; 0 keeps a replaced login's value
+	// and gives a new login DefaultHistoryDays. The caller checks the bounds.
+	HistoryDays int64
 }
 
 // PutResult reports a stored login.
@@ -69,20 +72,28 @@ func CheckPut(r *Registry, in NewLogin) error {
 // name and team, and makes it active. Every stored session gets the revision
 // this write installs as its generation, so a generation is never reused,
 // even by a login removed and created again. A replaced session clears any
-// expiry; the sync flag is kept.
+// expiry; the sync settings and the history anchor are kept.
 func (m *Manager) Put(ctx context.Context, in NewLogin) (PutResult, error) {
 	var res PutResult
 	reg, err := m.store.Update(ctx, func(r *Registry) error {
 		if err := CheckPut(r, in); err != nil {
 			return err
 		}
+		now := m.now().UTC()
 		l := Login{
 			Name: in.Name, Workspace: in.Workspace, TeamID: in.TeamID, TeamName: in.TeamName,
 			UserID: in.UserID, UserName: in.UserName, XOXC: in.XOXC, XOXD: in.XOXD,
-			Consent: in.Consent, Generation: r.Revision + 1, SyncEnabled: true, LoggedInAt: m.now().UTC(),
+			Consent: in.Consent, Generation: r.Revision + 1, SyncEnabled: true, LoggedInAt: now,
+			HistoryDays: in.HistoryDays, HistoryAnchorAt: now,
+		}
+		if l.HistoryDays == 0 {
+			l.HistoryDays = DefaultHistoryDays
 		}
 		if old := r.Find(in.Name); old != nil {
-			l.SyncEnabled, l.UnjoinedRescanSeconds = old.SyncEnabled, old.UnjoinedRescanSeconds
+			l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryAnchorAt = old.SyncEnabled, old.UnjoinedRescanSeconds, old.HistoryAnchorAt
+			if in.HistoryDays == 0 {
+				l.HistoryDays = old.HistoryDays
+			}
 			*old = l
 			res.Replaced = true
 		} else {
@@ -109,18 +120,28 @@ func (m *Manager) Use(ctx context.Context, name string) (Summary, uint64, error)
 	})
 }
 
-// SetSync turns synchronization of one login on or off and, when rescan is
-// non-zero, sets its unjoined rescan period (the caller checks the bounds).
-func (m *Manager) SetSync(ctx context.Context, name string, enabled bool, rescan time.Duration) (Summary, uint64, error) {
+// SyncSettings are the per-login sync settings SetSync changes; a zero field
+// keeps the stored value. The caller checks the bounds.
+type SyncSettings struct {
+	UnjoinedRescan time.Duration
+	HistoryDays    int64
+}
+
+// SetSync turns synchronization of one login on or off and applies the
+// non-zero settings.
+func (m *Manager) SetSync(ctx context.Context, name string, enabled bool, set SyncSettings) (Summary, uint64, error) {
 	return m.change(ctx, name, func(_ *Registry, l *Login) error {
-		seconds := l.UnjoinedRescanSeconds
-		if rescan != 0 {
-			seconds = int64(rescan / time.Second)
+		seconds, days := l.UnjoinedRescanSeconds, l.HistoryDays
+		if set.UnjoinedRescan != 0 {
+			seconds = int64(set.UnjoinedRescan / time.Second)
 		}
-		if l.SyncEnabled == enabled && l.UnjoinedRescanSeconds == seconds {
+		if set.HistoryDays != 0 {
+			days = set.HistoryDays
+		}
+		if l.SyncEnabled == enabled && l.UnjoinedRescanSeconds == seconds && l.HistoryDays == days {
 			return ErrNoChange
 		}
-		l.SyncEnabled, l.UnjoinedRescanSeconds = enabled, seconds
+		l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryDays = enabled, seconds, days
 		return nil
 	})
 }

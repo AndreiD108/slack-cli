@@ -278,7 +278,7 @@ func TestEmptyRepliesFetchProvesOnlyQueuedLatest(t *testing.T) {
 	fetched, _, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.RepliesCheckpoint(msgs[0]))
 	require.NoError(t, err)
 	assert.Equal(t, queued, fetched, "the fetch proves the latest reply known when it was queued")
-	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", 10)
+	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", "", 10)
 	require.NoError(t, err)
 	require.Len(t, targets, 1, "the reply announced during the fetch is still to fetch")
 }
@@ -292,7 +292,7 @@ func TestThreadNotFoundRetiresTarget(t *testing.T) {
 	})
 	e.srv.Reply("conversations.replies", []byte(`{"ok":false,"error":"thread_not_found"}`))
 	steps(t, toThreadFetch(t, e))
-	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", 10)
+	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", "", 10)
 	require.NoError(t, err)
 	assert.Empty(t, targets, "a thread Slack does not hold is not retried")
 }
@@ -320,7 +320,7 @@ func TestThreadNotFoundKeepsReplyAnnouncedDuringRequest(t *testing.T) {
 	fetched, _, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.RepliesCheckpoint(msgs[0]))
 	require.NoError(t, err)
 	assert.Equal(t, queued, fetched, "only the reply known when queued is retired")
-	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", 10)
+	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", "", 10)
 	require.NoError(t, err)
 	assert.Len(t, targets, 1)
 }
@@ -355,7 +355,7 @@ func TestFetchCheckpointsOnlyProvenReplies(t *testing.T) {
 	fetched, _, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.RepliesCheckpoint(msgs[3]))
 	require.NoError(t, err)
 	assert.Equal(t, r4, fetched, "the fetch proves replies up to Slack's latest_reply, not the unseen one")
-	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", 10)
+	targets, err := e.store.ThreadTargets(t.Context(), testTeam, "C1", "", 10)
 	require.NoError(t, err)
 	require.Len(t, targets, 1)
 	assert.Equal(t, msgs[3], targets[0].TS)

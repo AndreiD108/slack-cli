@@ -122,8 +122,17 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	mux := http.NewServeMux()
+	// A reload re-plans every running crawl: a changed sync setting (the
+	// history floor, the rescan period) applies at once, not at the next event.
+	reload := func(ctx context.Context) (uint64, error) {
+		revision, err := sessions.Reload(ctx)
+		if err == nil {
+			syncer.Replan()
+		}
+		return revision, err
+	}
 	lifecycle := &httpapi.Lifecycle{
-		Version: opts.Version, Started: time.Now(), Reload: sessions.Reload, Vector: addon.Health,
+		Version: opts.Version, Started: time.Now(), Reload: reload, Vector: addon.Health,
 	}
 	lifecycle.Routes(mux)
 	workspaces := &httpapi.Workspaces{Purge: func(ctx context.Context, login string) (wire.WorkspacePurge, error) {
@@ -153,6 +162,7 @@ func Run(ctx context.Context, opts Options) error {
 		return reads.Scope{
 			TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
+			HistoryFloor: rt.HistoryFloor(),
 		}
 	}
 	searcher := &search.Searcher{Reads: reader}
