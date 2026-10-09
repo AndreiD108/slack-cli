@@ -7,7 +7,8 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `test/smoke/CLAUDE.md`.
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`,
+`test/smoke/CLAUDE.md`.
 
 ## File tree
 
@@ -35,9 +36,13 @@ internal/                application packages
   consent/               consent seam for mutation routes
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
+  coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
+    coverage.go          State, Row, Ensure, OnMembership (hydrating / stale / partial left_private), Get
+    coverage_test.go     missing row, gap close keeps the first close time
+    gaps.go              OpenGap, CloseGap
   daemon/                long-running process
-    daemon.go            Run: resolve paths, listen, load sessions, register routes (smoke routes only on a smoke root), serve
-    daemon_test.go       Run lifecycle on a temp socket; smoke routes gated by the smoke root
+    daemon.go            Run: paths, listen, open store, load sessions, routes (smoke only on a smoke root), serve
+    daemon_test.go       Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
     integration_test.go  (integration) health/reload via client, flush per NDJSON line, shutdown drain
     server.go            Serve: http.Server on the listener; streams end at shutdown, finite requests drain
     httpapi/             routes and middleware; route types live in ipc/wire
@@ -47,6 +52,7 @@ internal/                application packages
       smoke.go           SmokeRoutes: GET /v1/smoke/bootstrap, raw auth.test + every conversations/users page
       smoke_integration_test.go  (integration) bootstrap over fakeslack returns every raw page
       stream.go          Streaming wrapper (ends on shutdown), NDJSON flushed writer
+      workspaces.go      POST /v1/workspaces/purge: delete a login's workspace archive (local, no consent)
   fakeslack/             fake Slack HTTP server for integration tests (any package)
     fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
     fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
@@ -67,19 +73,23 @@ internal/                application packages
       daemon.go          health and reload paths and replies, login header
       error.go           error envelope, class → HTTP status, WriteJSON/WriteError
       smoke.go           smoke bootstrap path and reply (raw Slack pages)
+      workspaces.go      workspace purge path, request, reply (deleted rows per table)
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
     output_test.go       byte-exact document/stream shapes, flush per line
     stream.go            StreamWriter: flushed NDJSON {"kind",...} records
-  session/               daemon's per-login runtimes: credentials, client, services, expiry
+  session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
+    archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
+    archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
     expiry_integration_test.go  (integration) invalid_auth from fakeslack expires login, Route answers auth
     http.go              LoginOf header, consent Verify (1 s failure delay), Route for login-scoped endpoints
-    runtime.go           Runtime: Credentials, client, service start/halt (runs never overlap), expiry stops services
+    runtime.go           Runtime: Credentials, client, Scope, service start/halt (no overlap), expiry/blocked stop services
     runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
     session.go           Manager: Register services, Reload from registry, expire (one place), Login, Close
     session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
+  store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
@@ -122,7 +132,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 2 (reload reply `revision`, login header).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 3 (workspace purge route).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
@@ -140,3 +150,4 @@ tools.go                 build-tag import pins for vendored deps
 - unit: `make test` (`gotestsum --format pkgname-and-test-fails ./...`). Go toolchain only, offline.
 - integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden.
 - smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through `test/smoke/harness` (lane rules in `test/smoke/CLAUDE.md`); credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.
+- A test that runs `daemon.Run` sets `SLACK_CLI_SOCKET`, `SLACK_CLI_CONFIG_DIR`, and `SLACK_CLI_DATA_DIR` to temp dirs; otherwise it opens the developer's real archive and registry.

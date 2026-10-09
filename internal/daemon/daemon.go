@@ -13,7 +13,9 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Options configure one daemon process.
@@ -35,9 +37,18 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer func() { _ = ln.Release() }()
 
+	// Opened under the socket lock, so only one daemon ever writes it. A stop
+	// during the open lets it finish; Serve then returns at once.
+	db, err := store.Open(context.WithoutCancel(ctx), store.Options{Dir: paths.DataDir})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+
 	sessions := session.New(ctx, session.Options{
-		Auth: auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
-		Log:  opts.Log,
+		Auth:  auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
+		Store: db,
+		Log:   opts.Log,
 	})
 	defer sessions.Close()
 	if _, err := sessions.Reload(ctx); err != nil {
@@ -49,6 +60,13 @@ func Run(ctx context.Context, opts Options) error {
 	mux := http.NewServeMux()
 	lifecycle := &httpapi.Lifecycle{Version: opts.Version, Started: time.Now(), Reload: sessions.Reload}
 	lifecycle.Routes(mux)
+	workspaces := &httpapi.Workspaces{Purge: func(ctx context.Context, login string) (wire.WorkspacePurge, error) {
+		p, err := sessions.PurgeWorkspace(ctx, login)
+		return wire.WorkspacePurge{
+			Login: p.Login, TeamID: p.TeamID, Workspace: p.Workspace, Deleted: p.Deleted, Revision: p.Revision,
+		}, err
+	}}
+	workspaces.Routes(mux)
 	if config.SmokeRoot(paths, os.Getenv) {
 		httpapi.SmokeRoutes(mux, sessions)
 		opts.Log.Info("smoke endpoints enabled")

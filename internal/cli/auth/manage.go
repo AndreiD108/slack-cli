@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -9,6 +10,8 @@ import (
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
 	"github.com/AndreiD108/slack-cli/internal/failure"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
 // consentFailureDelay slows guessing of a login's consent code.
@@ -102,15 +105,31 @@ change when it starts.`,
 func newRemoveCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <login>",
-		Short: "Remove a login and stop its sync",
+		Short: "Remove a login and stop its sync, or purge its workspace archive",
 		Long: `Remove <login> from the registry and ask the daemon to stop its sync. Only a
 human can log in again, so this needs that login's --consent-code. Archived
-messages of the workspace stay on disk.`,
+messages of the workspace stay on disk.
+
+With --purge-workspace, the login stays and the daemon deletes the local
+archive of its workspace instead: every stored row of the team, which the
+login then syncs again from scratch. This is the fix when commands report that
+the archive belongs to another user. It never contacts Slack, takes no
+--consent-code, and needs the daemon running. The workspace_purged document
+counts the deleted rows per table.`,
 		Args: cobra.ExactArgs(1),
 	}
 	command.RequireConsent(cmd)
+	cmd.Flags().Bool(purgeFlag, false, "keep the login; delete its workspace's local archive instead (no --consent-code)")
 	command.Finite(cmd, "login_removed", func(cmd *cobra.Command, args []string) (any, error) {
 		name, code := args[0], command.ConsentCode(cmd)
+		if purge, _ := cmd.Flags().GetBool(purgeFlag); purge {
+			if code != "" {
+				return nil, failure.New(failure.Usage,
+					"--purge-workspace keeps the login and takes no --consent-code",
+					fmt.Sprintf("rerun `slack-cli auth remove %s --purge-workspace` without --consent-code; remove the login separately if wanted", name))
+			}
+			return purgeWorkspace(cmd, deps, name)
+		}
 		if code == "" {
 			return nil, failure.New(failure.Consent,
 				fmt.Sprintf("removing login %q needs its --consent-code", name),
@@ -133,6 +152,31 @@ messages of the workspace stay on disk.`,
 		return LoginChange{Login: sum, Daemon: reload(cmd.Context(), deps)}, nil
 	})
 	return cmd
+}
+
+const purgeFlag = "purge-workspace"
+
+// WorkspacePurged is the `auth remove --purge-workspace` document.
+type WorkspacePurged struct {
+	wire.WorkspacePurge
+}
+
+// DocumentKind implements command.Kinded.
+func (WorkspacePurged) DocumentKind() string { return "workspace_purged" }
+
+func purgeWorkspace(cmd *cobra.Command, deps Deps, name string) (any, error) {
+	c, err := deps.Daemon()
+	if err != nil {
+		return nil, err
+	}
+	var reply wire.WorkspacePurge
+	if err := c.Do(cmd.Context(), client.Call{
+		Method: http.MethodPost, Path: wire.PathWorkspacePurge,
+		Body: wire.WorkspacePurgeRequest{Login: name},
+	}, &reply); err != nil {
+		return nil, err
+	}
+	return WorkspacePurged{reply}, nil
 }
 
 func load(cmd *cobra.Command, deps Deps) (*authreg.Registry, error) {

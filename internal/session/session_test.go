@@ -16,6 +16,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 type machine struct{}
@@ -61,8 +62,11 @@ func (tr *tracker) count(name string) (running, starts int) {
 func setup(t *testing.T) (*Manager, *auth.Manager, *tracker) {
 	t.Helper()
 	am := auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: filepath.Join(t.TempDir(), "c"), Machines: machine{}}))
+	db, err := store.Open(t.Context(), store.Options{Dir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
-	m := New(ctx, Options{Auth: am, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	m := New(ctx, Options{Auth: am, Store: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	t.Cleanup(func() {
 		cancel()
 		m.Close()

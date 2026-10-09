@@ -1,0 +1,73 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/AndreiD108/slack-cli/internal/coverage"
+)
+
+// Kind is a conversation kind.
+type Kind string
+
+// Conversation kinds.
+const (
+	KindChannel Kind = "channel"  // public channel
+	KindPrivate Kind = "private"  // private channel
+	KindDM      Kind = "dm"       // direct message
+	KindGroupDM Kind = "group_dm" // multi-person direct message
+)
+
+// Tier is the search index a conversation's chunks belong to.
+type Tier string
+
+// Search tiers.
+const (
+	TierJoined   Tier = "joined"
+	TierUnjoined Tier = "unjoined"
+)
+
+// TierOf is the only tier derivation: a public channel the member is not in
+// is unjoined; everything else, including a private channel the member has
+// left, is joined.
+func TierOf(kind Kind, joined bool) Tier {
+	if kind == KindChannel && !joined {
+		return TierUnjoined
+	}
+	return TierJoined
+}
+
+// SetMembership is the only writer of conversations.joined. A repeat
+// observation is a no-op. A flip sets the coverage state in the same
+// transaction (hydrating on join, stale on leaving a public channel,
+// partial/left_private otherwise) and queues a tier change for the search
+// index when the derived tier moved. It reports whether the flag flipped.
+func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
+	var kind Kind
+	var stored int
+	err := t.queryRow("SELECT kind, joined FROM conversations WHERE team_id = ? AND id = ?", t.team, conversation).
+		Scan(&kind, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("set membership of %s: %w", conversation, ErrNotFound)
+	}
+	if err != nil {
+		return false, fmt.Errorf("set membership of %s: %w", conversation, err)
+	}
+	if (stored == 1) == joined {
+		return false, nil
+	}
+	if _, err := t.exec("UPDATE conversations SET joined = ?, updated_at = ? WHERE team_id = ? AND id = ?",
+		boolInt(joined), t.now.UnixMilli(), t.team, conversation); err != nil {
+		return false, fmt.Errorf("set membership of %s: %w", conversation, err)
+	}
+	if err := coverage.OnMembership(t.ctx, t.tx, t.team, conversation, joined, kind == KindChannel, t.now); err != nil {
+		return false, err
+	}
+	if TierOf(kind, joined) != TierOf(kind, !joined) {
+		if err := t.enqueue(t.team, conversation, "", "", OpTier); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}

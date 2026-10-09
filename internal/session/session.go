@@ -12,12 +12,16 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Options configure a Manager.
 type Options struct {
 	Auth *auth.Manager
-	Log  *slog.Logger
+	// Store holds each team's login binding; a login whose team is bound to
+	// another user is not started.
+	Store *store.Store
+	Log   *slog.Logger
 	// NewClient builds a login's Slack client; tests point it at a fake.
 	// Default slackapi.New.
 	NewClient func(slackapi.Options) *slackapi.Client
@@ -62,11 +66,24 @@ func (m *Manager) Register(name string, s Service) {
 
 // Reload reads the registry and reconciles the runtimes with it: new logins
 // get a runtime, removed ones stop, and services run exactly for logins that
-// have sync enabled and a working session. Returns the registry revision.
+// have sync enabled, a working session, and their team's binding. Returns
+// the registry revision.
 func (m *Manager) Reload(ctx context.Context) (uint64, error) {
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
+	return m.reloadLocked(ctx)
+}
+
+func (m *Manager) reloadLocked(ctx context.Context) (uint64, error) {
 	reg, err := m.opts.Auth.Load(ctx)
+	blocked := map[string]error{}
+	if err == nil {
+		for i := range reg.Logins {
+			if berr := m.bind(ctx, &reg.Logins[i]); berr != nil {
+				blocked[reg.Logins[i].Name] = berr
+			}
+		}
+	}
 	m.mu.Lock()
 	m.loadErr = err
 	if err != nil {
@@ -80,14 +97,15 @@ func (m *Manager) Reload(ctx context.Context) (uint64, error) {
 		l := &reg.Logins[i]
 		seen[l.Name] = true
 		rt := m.runtimes[l.Name]
-		if rt == nil || rt.teamID != l.TeamID {
+		// Identity is fixed per runtime: another team or user is a new one.
+		if rt == nil || rt.teamID != l.TeamID || rt.userID != l.UserID {
 			if rt != nil {
 				halting = append(halting, rt.halt())
 			}
 			rt = m.newRuntime(l)
 			m.runtimes[l.Name] = rt
 		}
-		if rt.apply(l) {
+		if rt.apply(l, blocked[l.Name]) {
 			rt.start(m.base, services, m.serviceExit(rt))
 		} else {
 			halting = append(halting, rt.halt())
@@ -145,7 +163,7 @@ func (m *Manager) serviceExit(rt *Runtime) func(string, error) {
 
 // Login returns the runtime a request acts on: name, or the active login when
 // name is empty. An unknown login is not_found; no active login, an expired
-// session, or an unreadable registry is class auth.
+// session, a team bound to another user, or an unreadable registry is class auth.
 func (m *Manager) Login(name string) (*Runtime, error) {
 	m.mu.Lock()
 	if m.loadErr != nil {
@@ -169,6 +187,9 @@ func (m *Manager) Login(name string) (*Runtime, error) {
 	if err := rt.Expired(); err != nil {
 		return nil, err
 	}
+	if err := rt.Blocked(); err != nil {
+		return nil, err
+	}
 	return rt, nil
 }
 
@@ -180,8 +201,11 @@ func (m *Manager) Revision() uint64 {
 }
 
 // Close stops every login's services and waits for them and for pending
-// registry writes.
+// registry writes. It waits for a running reload or purge first, so neither
+// touches the store after Close.
 func (m *Manager) Close() {
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
 	m.mu.Lock()
 	var halting []<-chan struct{}
 	for _, rt := range m.runtimes {

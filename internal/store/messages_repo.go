@@ -1,0 +1,228 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Message is one message row. Deleted and Revision are store-assigned and
+// ignored by UpsertMessage; deletes go through DeleteMessage.
+type Message struct {
+	Conversation string
+	TS           string
+	ThreadTS     string // parent ts for replies and for a parent with replies
+	User         string // author: user id, or bot id when there is no user
+	Subtype      string
+	Text         string
+	Blocks       json.RawMessage
+	Files        json.RawMessage
+	EditedTS     string
+	Deleted      bool
+	ReplyCount   int
+	LatestReply  string
+	Raw          json.RawMessage
+	Revision     int64
+}
+
+// sameContent reports whether a write of m onto stored changes nothing.
+func (m *Message) sameContent(stored *Message) bool {
+	return m.ThreadTS == stored.ThreadTS && m.User == stored.User && m.Subtype == stored.Subtype &&
+		m.Text == stored.Text && bytes.Equal(m.Blocks, stored.Blocks) && bytes.Equal(m.Files, stored.Files) &&
+		m.EditedTS == stored.EditedTS && m.ReplyCount == stored.ReplyCount &&
+		m.LatestReply == stored.LatestReply && rawJSON(m.Raw) == rawJSON(stored.Raw)
+}
+
+// UpsertMessage stores Slack's view of a message and reports whether the row
+// changed. It is a no-op on an identical replay, on a tombstone, and when m
+// carries an older edit than the stored row. A change bumps the revision and
+// queues an insert or edit for the search index in the same transaction.
+func (t *TeamTx) UpsertMessage(m Message) (bool, error) {
+	stored, err := t.message(m.Conversation, m.TS)
+	isNew := errors.Is(err, ErrNotFound)
+	if err != nil && !isNew {
+		return false, err
+	}
+	op := OpInsert
+	if !isNew {
+		if stored.Deleted || compareTS(m.EditedTS, stored.EditedTS) < 0 || m.sameContent(&stored) {
+			return false, nil
+		}
+		op = OpEdit
+	}
+	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, user_id, subtype, text,
+			blocks, files, edited_ts, reply_count, latest_reply, raw, revision, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET thread_ts = excluded.thread_ts,
+			user_id = excluded.user_id, subtype = excluded.subtype, text = excluded.text, blocks = excluded.blocks,
+			files = excluded.files, edited_ts = excluded.edited_ts, reply_count = excluded.reply_count,
+			latest_reply = excluded.latest_reply, raw = excluded.raw, revision = messages.revision + 1,
+			updated_at = excluded.updated_at`,
+		t.team, m.Conversation, m.TS, nullable(m.ThreadTS), nullable(m.User), nullable(m.Subtype), m.Text,
+		nullableJSON(m.Blocks), nullableJSON(m.Files), nullable(m.EditedTS), m.ReplyCount, nullable(m.LatestReply),
+		rawJSON(m.Raw), t.now.UnixMilli()); err != nil {
+		return false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
+	}
+	return true, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
+}
+
+// DeleteMessage turns a message into a tombstone: deleted set, body, blocks,
+// files, raw JSON, reactions, and file rows cleared, revision bumped, delete
+// queued.
+// A delete for an unseen message stores a tombstone so a late replay of the
+// original cannot resurrect it. Reports whether anything changed.
+func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) {
+	stored, err := t.message(conversation, ts)
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return false, err
+	case stored.Deleted:
+		return false, nil
+	default:
+		threadTS = stored.ThreadTS
+	}
+	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, deleted, revision, updated_at)
+		VALUES (?, ?, ?, ?, 1, 1, ?)
+		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET deleted = 1, text = '', blocks = NULL,
+			files = NULL, raw = '{}', revision = messages.revision + 1, updated_at = excluded.updated_at`,
+		t.team, conversation, ts, nullable(threadTS), t.now.UnixMilli()); err != nil {
+		return false, fmt.Errorf("delete message %s/%s: %w", conversation, ts, err)
+	}
+	for _, table := range []string{"reactions", "files"} {
+		if _, err := t.exec("DELETE FROM "+table+" WHERE team_id = ? AND conversation_id = ? AND ts = ?",
+			t.team, conversation, ts); err != nil {
+			return false, fmt.Errorf("delete message %s/%s: %w", conversation, ts, err)
+		}
+	}
+	return true, t.enqueue(t.team, conversation, threadTS, ts, OpDelete)
+}
+
+// Reaction is one member's reaction on a message.
+type Reaction struct {
+	Name string
+	User string
+}
+
+// SetReactions replaces a message's reactions. A tombstone keeps none.
+func (t *TeamTx) SetReactions(conversation, ts string, reactions []Reaction) error {
+	return t.replaceChildren("reactions", conversation, ts, len(reactions), func(i int) (string, []any) {
+		return "INSERT INTO reactions (team_id, conversation_id, ts, name, user_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+			[]any{t.team, conversation, ts, reactions[i].Name, reactions[i].User}
+	})
+}
+
+// File is the metadata of a file attached to a message; bodies are fetched
+// only on explicit download.
+type File struct {
+	ID         string
+	Name       string
+	Title      string
+	Mimetype   string
+	Size       int64
+	URLPrivate string
+	Permalink  string
+}
+
+// SetFiles replaces a message's file metadata. A tombstone keeps none.
+func (t *TeamTx) SetFiles(conversation, ts string, files []File) error {
+	return t.replaceChildren("files", conversation, ts, len(files), func(i int) (string, []any) {
+		f := files[i]
+		return `INSERT INTO files (team_id, conversation_id, ts, id, name, title, mimetype, size, url_private, permalink)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			[]any{t.team, conversation, ts, f.ID, f.Name, f.Title, f.Mimetype, f.Size, f.URLPrivate, f.Permalink}
+	})
+}
+
+func (t *TeamTx) replaceChildren(table, conversation, ts string, n int, row func(int) (string, []any)) error {
+	stored, err := t.message(conversation, ts)
+	if err != nil {
+		return fmt.Errorf("set %s: %w", table, err)
+	}
+	if _, err := t.exec("DELETE FROM "+table+" WHERE team_id = ? AND conversation_id = ? AND ts = ?",
+		t.team, conversation, ts); err != nil {
+		return fmt.Errorf("set %s: %w", table, err)
+	}
+	if stored.Deleted {
+		return nil
+	}
+	for i := range n {
+		q, args := row(i)
+		if _, err := t.exec(q, args...); err != nil {
+			return fmt.Errorf("set %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
+func (t *TeamTx) message(conversation, ts string) (Message, error) {
+	return scanMessage(t.queryRow(messageQuery, t.team, conversation, ts), conversation, ts)
+}
+
+// Message reads one message row, tombstones included.
+func (s *Store) Message(ctx context.Context, team, conversation, ts string) (Message, error) {
+	return scanMessage(s.reader.QueryRowContext(ctx, messageQuery, team, conversation, ts), conversation, ts)
+}
+
+const messageQuery = `SELECT COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,
+	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), raw, revision
+	FROM messages WHERE team_id = ? AND conversation_id = ? AND ts = ?`
+
+func scanMessage(row *sql.Row, conversation, ts string) (Message, error) {
+	m := Message{Conversation: conversation, TS: ts}
+	var blocks, files sql.NullString
+	var deleted int
+	var raw string
+	err := row.Scan(&m.ThreadTS, &m.User, &m.Subtype, &m.Text, &blocks, &files, &m.EditedTS, &deleted,
+		&m.ReplyCount, &m.LatestReply, &raw, &m.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Message{}, fmt.Errorf("message %s/%s: %w", conversation, ts, ErrNotFound)
+	}
+	if err != nil {
+		return Message{}, fmt.Errorf("read message %s/%s: %w", conversation, ts, err)
+	}
+	if blocks.Valid {
+		m.Blocks = json.RawMessage(blocks.String)
+	}
+	if files.Valid {
+		m.Files = json.RawMessage(files.String)
+	}
+	m.Deleted, m.Raw = deleted == 1, json.RawMessage(raw)
+	return m, nil
+}
+
+// compareTS orders Slack timestamps ("1712345678.123456") numerically; ""
+// sorts first. Malformed values compare as text.
+func compareTS(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return -1
+	}
+	if b == "" {
+		return 1
+	}
+	ai, af, _ := strings.Cut(a, ".")
+	bi, bf, _ := strings.Cut(b, ".")
+	if len(ai) != len(bi) {
+		if len(ai) < len(bi) {
+			return -1
+		}
+		return 1
+	}
+	if c := strings.Compare(ai, bi); c != 0 {
+		return c
+	}
+	for len(af) < len(bf) {
+		af += "0"
+	}
+	for len(bf) < len(af) {
+		bf += "0"
+	}
+	return strings.Compare(af, bf)
+}

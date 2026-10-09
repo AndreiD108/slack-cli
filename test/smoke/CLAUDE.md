@@ -26,6 +26,7 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner; task 010 replaces it
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
+storage_test.go     archive lane: private data dir and db files, live --purge-workspace rebinds the login
 ```
 <!-- END FILE TREE -->
 

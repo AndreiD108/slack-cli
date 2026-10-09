@@ -1,0 +1,49 @@
+# store
+
+The daemon's content database: one SQLite file (`modernc.org/sqlite`, WAL) with a single writer, a
+read-only pool, embedded forward-only migrations, typed repos, team bindings, purge, and the
+`pending_changes` queue that feeds the search index. See `../../CLAUDE.md` for the wider system.
+
+## Scope
+
+Everything under `internal/store/`. No nested CLAUDE.md. Coverage state lives in `internal/coverage`,
+which this package calls inside its transactions.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+migrations/                 numbered schema steps, embedded; append only
+  0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
+bindings.go                 Bind: one user per team, generation update, BindingConflictError
+bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
+checkpoints_repo.go         SetCheckpoint / Checkpoint: durable sync cursors ("" conversation = team-wide)
+conversations_repo.go       Conversation, UpsertConversation (joined via SetMembership, kind→tier change), SetMembers
+membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage)
+membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
+messages_repo.go            Message upsert (idempotent, edit order, revision), tombstone delete, reactions, files
+messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
+migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
+open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, start signal
+open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5
+pending.go                  Op, enqueue in the change's tx, Changed signal, PendingChanges, AckChanges, Collapse
+pending_test.go             per-container collapse, consumer writing during drain, drain on start after a crash
+purge.go                    Purge: delete a team from every table with team_id, counts per table
+users_repo.go               UpsertUser
+wal_integration_test.go     (integration) readers see whole batches during a write burst
+writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope
+```
+<!-- END FILE TREE -->
+
+## Write rules
+
+- All writes go through `Store.Write` or `Store.WriteTeam`; never call either inside the callback (the slot is
+  held, so it deadlocks). Login services write with `WriteTeam(rt.Scope())`; a replaced session gets
+  `ErrStaleGeneration`.
+- `conversations.joined` changes only in `SetMembership`; the search tier comes only from `TierOf`.
+- Every message change and tier change enqueues a `pending_changes` row in the same transaction. The one
+  consumer (task 015) acks with `Tx.AckChanges` in the transaction of its derived write.
+- Every new table needs a `team_id` column: `Purge` finds tables by that column, and a test fails otherwise.
+- Slack timestamps are TEXT; compare them with `compareTS` in Go, plain text order in SQL.

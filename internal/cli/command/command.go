@@ -40,8 +40,13 @@ func UsageError(cmd *cobra.Command, message string) *failure.Error {
 	return failure.New(failure.Usage, message, fmt.Sprintf("run `%s --help`", cmd.CommandPath()))
 }
 
+// Kinded is a payload whose document kind differs from the command's default,
+// for a flag that makes the command produce another document.
+type Kinded interface{ DocumentKind() string }
+
 // Finite makes cmd a finite command: run's payload becomes one document of
-// the given kind on stdout, written only when run succeeds.
+// the given kind (or the payload's Kinded kind) on stdout, written only when
+// run succeeds.
 func Finite(cmd *cobra.Command, kind string, run func(cmd *cobra.Command, args []string) (any, error)) {
 	annotate(cmd, ModeFinite)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -49,7 +54,11 @@ func Finite(cmd *cobra.Command, kind string, run func(cmd *cobra.Command, args [
 		if err != nil {
 			return Report(cmd, err)
 		}
-		if err := output.WriteDocument(cmd.OutOrStdout(), kind, payload); err != nil {
+		docKind := kind
+		if k, ok := payload.(Kinded); ok {
+			docKind = k.DocumentKind()
+		}
+		if err := output.WriteDocument(cmd.OutOrStdout(), docKind, payload); err != nil {
 			return Report(cmd, err)
 		}
 		return nil

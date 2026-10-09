@@ -19,14 +19,16 @@ auth/                         `auth` group: login (human), list, status, use, re
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
   login.go                    `auth login` human command, smoke preset under a smoke root
   login_integration_test.go   (integration) smoke login over fakeslack reaches a running daemon; re-login; remove
-  manage.go                   list, status, use, remove (consent verified under the registry lock, 1 s delay on mismatch)
+  manage.go                   list, status, use, remove (consent under the registry lock), remove --purge-workspace
   manage_test.go              documents, login selection, consent on remove, reads reject the code, smoke rules
+  purge_integration_test.go   (integration) second user blocked, purge through the daemon frees and rebinds the team
+  purge_test.go               --purge-workspace refuses a consent code, needs the daemon, keeps the login
   terminal.go                 NewTerminal: echo off/on in the caller (termios), line read in background, cancelable
   terminal_linux_test.go      PTY: line read, echo restored after cancel before and during the read
   termios_darwin.go           termios ioctl constants (macOS)
   termios_linux.go            termios ioctl constants (Linux)
 command/                      helpers shared by root and group packages
-  command.go                  Finite/Stream/Service/Human output modes, --login, Group, Report, UsageError
+  command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
 daemon.go                     `daemon` command: foreground service loop
 help.go                       help rendering with terminal escapes stripped

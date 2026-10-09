@@ -1,0 +1,128 @@
+package store
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWriteTeamRejectsOtherGenerations(t *testing.T) {
+	s := openTest(t)
+	err := s.WriteTeam(t.Context(), Scope{TeamID: "T1", Generation: 1}, func(*TeamTx) error { return nil })
+	require.ErrorIs(t, err, ErrUnbound)
+
+	bind(t, s, "T1", 5)
+	for _, gen := range []uint64{4, 6} {
+		err := s.WriteTeam(t.Context(), Scope{TeamID: "T1", Generation: gen}, func(tx *TeamTx) error {
+			return tx.UpsertUser(User{ID: "U9"})
+		})
+		require.ErrorIs(t, err, ErrStaleGeneration, "generation %d", gen)
+	}
+	assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM users"))
+	write(t, s, Scope{TeamID: "T1", Generation: 5}, func(tx *TeamTx) error { return tx.UpsertUser(User{ID: "U9"}) })
+
+	// A re-login of the same user moves the binding; the old generation is out.
+	bind(t, s, "T1", 7)
+	err = s.WriteTeam(t.Context(), Scope{TeamID: "T1", Generation: 5}, func(*TeamTx) error { return nil })
+	require.ErrorIs(t, err, ErrStaleGeneration)
+}
+
+func TestBindRefusesSecondUser(t *testing.T) {
+	s := openTest(t)
+	bind(t, s, "T1", 1)
+	err := s.Bind(t.Context(), Binding{TeamID: "T1", Host: "t1.slack.com", Login: "other", UserID: "U2", Generation: 9})
+	var conflict *BindingConflictError
+	require.ErrorAs(t, err, &conflict)
+	assert.Equal(t, "U1", conflict.BoundUserID)
+	assert.Equal(t, "l-T1", conflict.BoundLogin)
+	assert.Equal(t, "U2", conflict.UserID)
+	// Nothing moved: the old generation still writes.
+	write(t, s, Scope{TeamID: "T1", Generation: 1}, func(*TeamTx) error { return nil })
+
+	// The same user under a new login name takes the binding over.
+	require.NoError(t, s.Bind(t.Context(), Binding{TeamID: "T1", Host: "t1.slack.com", Login: "renamed", UserID: "U1", Generation: 2}))
+	var login string
+	require.NoError(t, s.Reader().QueryRowContext(t.Context(), "SELECT login FROM login_bindings WHERE team_id = 'T1'").Scan(&login))
+	assert.Equal(t, "renamed", login)
+}
+
+// fill stores one row in every team table for team.
+func fill(t *testing.T, s *Store, team string) {
+	t.Helper()
+	sc := bind(t, s, team, 1)
+	write(t, s, sc, func(tx *TeamTx) error {
+		if err := tx.UpsertConversation(Conversation{ID: "C1", Kind: KindChannel, Joined: true}); err != nil {
+			return err
+		}
+		if err := tx.SetMembers("C1", []string{"U1", "U2"}); err != nil {
+			return err
+		}
+		if err := tx.UpsertUser(User{ID: "U1", Name: "one"}); err != nil {
+			return err
+		}
+		for _, ts := range []string{"1.000001", "1.000002"} {
+			if _, err := tx.UpsertMessage(Message{Conversation: "C1", TS: ts, Text: "t"}); err != nil {
+				return err
+			}
+		}
+		if err := tx.SetReactions("C1", "1.000001", []Reaction{{"eyes", "U1"}}); err != nil {
+			return err
+		}
+		if err := tx.SetFiles("C1", "1.000001", []File{{ID: "F1"}}); err != nil {
+			return err
+		}
+		if err := tx.SetCheckpoint("", "users", "cursor"); err != nil {
+			return err
+		}
+		_, err := tx.SQL().ExecContext(tx.Context(), "INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)", team)
+		return err
+	})
+}
+
+func TestEveryTableHasTeamID(t *testing.T) {
+	s := openTest(t)
+	rows, err := s.Reader().QueryContext(t.Context(), `SELECT m.name FROM sqlite_schema m
+		WHERE m.type = 'table' AND m.name NOT IN ('schema_migrations', 'sqlite_sequence')
+		AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'team_id')`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var missing []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		missing = append(missing, name)
+	}
+	require.NoError(t, rows.Err())
+	assert.Empty(t, missing, "every table needs team_id so Purge covers it")
+}
+
+func TestPurgeRemovesOneTeamOnly(t *testing.T) {
+	s := openTest(t)
+	fill(t, s, "T1")
+	fill(t, s, "T2")
+	var tables []string
+	require.NoError(t, s.Write(t.Context(), func(tx *Tx) error {
+		var err error
+		tables, err = teamTables(tx)
+		return err
+	}))
+	for _, table := range tables {
+		require.Positive(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T1'"), "fill must cover %s", table)
+	}
+
+	deleted, err := s.Purge(t.Context(), "T1")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), deleted["messages"])
+	assert.Equal(t, int64(1), deleted["login_bindings"])
+	assert.Len(t, deleted, len(tables))
+	for _, table := range tables {
+		assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T1'"), table)
+		assert.Positive(t, count(t, s, "SELECT COUNT(*) FROM "+table+" WHERE team_id = 'T2'"), table)
+	}
+	err = s.WriteTeam(t.Context(), Scope{TeamID: "T1", Generation: 1}, func(*TeamTx) error { return nil })
+	require.ErrorIs(t, err, ErrUnbound)
+
+	// A purged team binds again for any user.
+	require.NoError(t, s.Bind(t.Context(), Binding{TeamID: "T1", Host: "t1.slack.com", Login: "new", UserID: "U7", Generation: 3}))
+}

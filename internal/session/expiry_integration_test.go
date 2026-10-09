@@ -22,6 +22,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 const (
@@ -50,10 +51,14 @@ func TestInvalidAuthExpiresLoginAndFailsNextCommand(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	db, err := store.Open(t.Context(), store.Options{Dir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	m := session.New(ctx, session.Options{
-		Auth: am,
-		Log:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Auth:  am,
+		Store: db,
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		NewClient: func(o slackapi.Options) *slackapi.Client {
 			o.BaseURL, o.Interval = srv.URL, time.Millisecond
 			return slackapi.New(o)

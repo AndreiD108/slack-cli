@@ -26,6 +26,9 @@ func socketEnv(t *testing.T) string {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "d.sock")
 	t.Setenv(config.EnvSocket, path)
+	// Never the developer's real registry or archive.
+	t.Setenv(config.EnvConfigDir, filepath.Join(dir, "config"))
+	t.Setenv(config.EnvDataDir, filepath.Join(dir, "data"))
 	return path
 }
 

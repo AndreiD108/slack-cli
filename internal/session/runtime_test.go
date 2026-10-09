@@ -68,7 +68,7 @@ func TestExpiryBetweenApplyAndStartKeepsServicesStopped(t *testing.T) {
 	svc := newSlow()
 	close(svc.release)
 	rt, start := startRuntime(t, svc)
-	require.True(t, rt.apply(login(1)))
+	require.True(t, rt.apply(login(1), nil))
 	require.True(t, rt.expire(1, "invalid_auth"))
 	start()
 	assert.False(t, rt.Running())
@@ -81,9 +81,9 @@ func TestRejectionOfReplacedSessionLeavesServicesRunning(t *testing.T) {
 	svc := newSlow()
 	close(svc.release)
 	rt, start := startRuntime(t, svc)
-	require.True(t, rt.apply(login(1)))
+	require.True(t, rt.apply(login(1), nil))
 	start()
-	require.True(t, rt.apply(login(2)), "re-login while running")
+	require.True(t, rt.apply(login(2), nil), "re-login while running")
 	start()
 
 	assert.False(t, rt.expire(1, "invalid_auth"))
@@ -94,7 +94,7 @@ func TestRejectionOfReplacedSessionLeavesServicesRunning(t *testing.T) {
 func TestHaltWaitsForSlowWorkersAndRestartDoesNotOverlap(t *testing.T) {
 	svc := newSlow()
 	rt, start := startRuntime(t, svc)
-	require.True(t, rt.apply(login(1)))
+	require.True(t, rt.apply(login(1), nil))
 	start()
 	require.Eventually(t, func() bool { live, _, _ := svc.stats(); return live == 1 }, time.Second, time.Millisecond)
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Service is a per-login background job. It runs until ctx ends; the
@@ -27,6 +28,7 @@ type Runtime struct {
 	consent  auth.ConsentVerifier
 	sync     bool
 	expired  string // Slack's rejection code; "" while the session works
+	blocked  error  // why the team's archive refuses this login; nil when bound
 	running  bool
 	stop     context.CancelFunc
 	done     chan struct{}
@@ -66,11 +68,28 @@ func (r *Runtime) Expired() error {
 	return auth.ExpiredError(r.name, r.workspace, r.expired)
 }
 
-// apply copies a registry login into the runtime and reports whether its
-// services should run.
-func (r *Runtime) apply(l *auth.Login) bool {
+// Blocked returns the failure when the store holds another user's archive
+// for this login's team.
+func (r *Runtime) Blocked() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.blocked
+}
+
+// Scope is the store write scope of the current session: writes fetched
+// under a replaced session fail with store.ErrStaleGeneration.
+func (r *Runtime) Scope() store.Scope {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return store.Scope{TeamID: r.teamID, Generation: r.session.Generation}
+}
+
+// apply copies a registry login and its binding outcome into the runtime
+// and reports whether its services should run.
+func (r *Runtime) apply(l *auth.Login, blocked error) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.blocked = blocked
 	// An expiry seen in memory but not yet written stays until a new session.
 	if r.session.Generation != l.Generation {
 		r.expired = ""
@@ -84,7 +103,7 @@ func (r *Runtime) apply(l *auth.Login) bool {
 			r.expired = "invalid_auth"
 		}
 	}
-	return r.sync && r.expired == ""
+	return r.sync && r.expired == "" && r.blocked == nil
 }
 
 // start runs every service under a context derived from base, once the
@@ -94,7 +113,7 @@ func (r *Runtime) apply(l *auth.Login) bool {
 func (r *Runtime) start(base context.Context, services []namedService, onExit func(string, error)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.running || !r.sync || r.expired != "" {
+	if r.running || !r.sync || r.expired != "" || r.blocked != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(base)
