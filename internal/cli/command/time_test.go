@@ -1,4 +1,4 @@
-package content
+package command
 
 import (
 	"testing"
@@ -24,12 +24,12 @@ func TestParseTime(t *testing.T) {
 		{"2024-04-05", false, "1712275200.000000"},
 		{"2024-04-05", true, "1712361599.999999"},
 	} {
-		got, err := parseTime(cmd, "since", tc.value, tc.endOfDay)
+		got, err := ParseTime(cmd, "since", tc.value, tc.endOfDay)
 		require.NoError(t, err, tc.value)
 		assert.Equal(t, tc.want, got, tc.value)
 	}
 	for _, bad := range []string{"171234567.8.9", "171234567.5", "1712345678.1234567"} {
-		_, err := parseTime(cmd, "since", bad, false)
+		_, err := ParseTime(cmd, "since", bad, false)
 		assert.Error(t, err, bad)
 	}
 }

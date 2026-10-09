@@ -7,6 +7,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/reads"
+	"github.com/AndreiD108/slack-cli/internal/search"
 	"github.com/AndreiD108/slack-cli/internal/session"
 )
 
@@ -14,8 +15,9 @@ import (
 // request's login and never calls Slack.
 type Content struct {
 	// Route resolves the request's login; session.Manager.Route.
-	Route func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
-	Reads *reads.Reader
+	Route  func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	Reads  *reads.Reader
+	Search *search.Searcher
 	// Scope gives the read scope of a login: team, workspace, sync facts.
 	Scope func(*session.Runtime) reads.Scope
 }
@@ -64,6 +66,13 @@ func (c *Content) Routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		return c.Reads.Replies(ctx, s, q)
+	}))
+	mux.Handle("GET "+wire.PathSearch, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
+		q, err := wire.ParseSearchQuery(v)
+		if err != nil {
+			return nil, err
+		}
+		return c.Search.Search(ctx, s, q)
 	}))
 	c.personalRoutes(mux)
 }

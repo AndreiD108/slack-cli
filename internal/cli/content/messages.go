@@ -53,10 +53,10 @@ and --since before oldest_ts, may mean "not stored yet", not "none".` + messageF
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
 		var err error
 		q.Conversation = args[0]
-		if q.Since, err = parseTime(cmd, "since", since, false); err != nil {
+		if q.Since, err = command.ParseTime(cmd, "since", since, false); err != nil {
 			return nil, err
 		}
-		if q.Until, err = parseTime(cmd, "until", until, true); err != nil {
+		if q.Until, err = command.ParseTime(cmd, "until", until, true); err != nil {
 			return nil, err
 		}
 		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathMessagesHistory, q.Values())

@@ -1,0 +1,214 @@
+package search
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/reads"
+	"github.com/AndreiD108/slack-cli/internal/search/index"
+	"github.com/AndreiD108/slack-cli/internal/store"
+)
+
+// Searcher answers searches over one store.
+type Searcher struct {
+	Reads *reads.Reader
+}
+
+// Search runs q for the login in sc: retrieve per leg, validate, fuse,
+// cap, trim with the knee (unless q.Limit is set), group, and report how
+// far the searched conversations can be trusted.
+func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (wire.SearchResult, error) {
+	start := time.Now()
+	p, err := s.plan(ctx, sc, q)
+	if err != nil {
+		return wire.SearchResult{}, err
+	}
+	limit := q.Limit
+	if limit == 0 {
+		limit = wire.DefaultSearchLimit
+	}
+	out := wire.SearchResult{Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
+	chunks := map[int64]chunk{}
+	convs := map[string]store.Conversation{}
+	lexical, capped, err := s.lexical(ctx, sc.TeamID, p, limit, chunks, convs)
+	if err != nil {
+		return wire.SearchResult{}, err
+	}
+	if capped {
+		out.RetrievalCapped = append(out.RetrievalCapped, "lexical")
+	}
+	fused, knee := Fuse(lexical, nil)
+	if len(fused) > limit {
+		out.Dropped, fused = len(fused)-limit, fused[:limit]
+	}
+	if q.Limit == 0 {
+		scores := make([]float64, len(fused))
+		for i, h := range fused {
+			scores[i] = h.Score
+		}
+		keep := trim(scores, knee)
+		out.Dropped += len(fused) - len(keep)
+		kept := make([]Hit, len(keep))
+		for i, k := range keep {
+			kept[i] = fused[k]
+		}
+		fused = kept
+	}
+	results, err := s.group(ctx, sc, fused, chunks, convs)
+	if err != nil {
+		return wire.SearchResult{}, err
+	}
+	out.Results = append(out.Results, results...)
+	out.Truncated = out.Dropped > 0 || len(out.RetrievalCapped) > 0
+	if err := s.outcome(ctx, sc, p, &out); err != nil {
+		return wire.SearchResult{}, err
+	}
+	out.QueryDurationMS = time.Since(start).Milliseconds()
+	return out, nil
+}
+
+// lexical runs the lexical leg on each searched tier, validates each list,
+// and interleaves them by rank position. capped is true when a tier
+// returned its full candidate count.
+func (s *Searcher) lexical(ctx context.Context, team string, p plan, limit int, chunks map[int64]chunk,
+	convs map[string]store.Conversation,
+) (hits []Hit, capped bool, err error) {
+	if p.conversations != nil && len(p.conversations) == 0 {
+		return nil, false, nil
+	}
+	// One snapshot for retrieval and the revision check: the index keeps a
+	// chunk's id when it rewrites it, so a later read could validate a
+	// rewritten chunk that no longer matches.
+	tx, err := s.Reads.Store.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false, fmt.Errorf("begin search snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var lists [][]Hit
+	for _, tier := range p.tiers {
+		cands, err := index.Lexical(ctx, tx, index.LexicalQuery{
+			TeamID: team, Tier: tier, Terms: p.terms, Conversations: slices.Sorted(maps.Keys(p.conversations)),
+			Kinds: p.kindList(), Authors: p.authors, Since: p.since, Until: p.until, Limit: limit,
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		capped = capped || len(cands) == limit
+		raw := make([]Hit, len(cands))
+		for i, c := range cands {
+			raw[i] = Hit{ChunkID: c.ChunkID}
+		}
+		kept, err := s.validate(ctx, tx, team, p, tier, raw, chunks, convs)
+		if err != nil {
+			return nil, false, err
+		}
+		lists = append(lists, rescore(kept, cands))
+	}
+	return interleave(lists...), capped, nil
+}
+
+// rescore gives the kept hits their bm25 scores relative to the best kept.
+func rescore(kept []Hit, cands []index.Candidate) []Hit {
+	rank := make(map[int64]float64, len(cands))
+	for _, c := range cands {
+		rank[c.ChunkID] = c.Rank
+	}
+	valid := make([]index.Candidate, len(kept))
+	for i, h := range kept {
+		valid[i] = index.Candidate{ChunkID: h.ChunkID, Rank: rank[h.ChunkID]}
+	}
+	return relative(valid)
+}
+
+// outcome sets status, footers, gaps, and freshness. Footers and gaps
+// cover every conversation in the filtered scope, since any of them may
+// hide matches. Freshness blocks cover the result conversations and those a
+// filter named; with no results, the whole scope.
+func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, out *wire.SearchResult) error {
+	scope, err := s.scope(ctx, sc.TeamID, p)
+	if err != nil {
+		return err
+	}
+	pending, err := index.Pending(ctx, s.Reads.Store.Reader(), sc.TeamID)
+	if err != nil {
+		return err
+	}
+	out.Footers, out.Gaps, out.Freshness = []wire.SearchFooter{}, []wire.SearchGap{}, []wire.Freshness{}
+	fresh := make(map[string]wire.Freshness, len(scope))
+	var hydrating, gapped []string
+	for _, c := range scope {
+		f, err := s.Reads.ConversationFreshness(ctx, sc, c)
+		if err != nil {
+			return err
+		}
+		fresh[c.ID] = f
+		switch {
+		case pending[c.ID], f.State == wire.FreshHydrating, f.State == wire.FreshStale, f.State == wire.FreshGap:
+			hydrating = append(hydrating, c.ID)
+		}
+		if f.GapBefore != nil {
+			gapped = append(gapped, c.ID)
+			out.Gaps = append(out.Gaps, wire.SearchGap{Conversation: c.ID, From: f.GapBefore.From, To: f.GapBefore.To})
+		}
+	}
+	for _, id := range shown(scope, p, out.Results) {
+		if f, ok := fresh[id]; ok {
+			out.Freshness = append(out.Freshness, f)
+		}
+	}
+	if len(hydrating) > 0 {
+		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterHydrating, Conversations: hydrating})
+	}
+	if len(gapped) > 0 {
+		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterGap, Conversations: gapped})
+	}
+	switch {
+	case len(out.Results) == 0:
+		out.Status = wire.SearchNoMatch
+	case len(out.Footers) > 0:
+		out.Status = wire.SearchDegraded
+	default:
+		out.Status = wire.SearchOK
+	}
+	return nil
+}
+
+// scope lists the conversations the plan searches.
+func (s *Searcher) scope(ctx context.Context, team string, p plan) ([]store.Conversation, error) {
+	if p.conversations != nil && len(p.conversations) == 0 {
+		return nil, nil
+	}
+	rows, err := s.Reads.Store.Conversations(ctx, team, store.ConversationFilter{
+		IDs: slices.Sorted(maps.Keys(p.conversations)), Kinds: p.kindList(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(rows, func(c store.Conversation) bool { return !p.allows(c) }), nil
+}
+
+// shown orders the conversations that get a freshness block: results first,
+// then the named filter conversations; with no results, the whole scope.
+func shown(scope []store.Conversation, p plan, results []wire.SearchConversation) []string {
+	var ids []string
+	if len(results) == 0 {
+		for _, c := range scope {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	for _, r := range results {
+		ids = append(ids, r.Conversation)
+	}
+	for _, c := range p.named {
+		if !slices.Contains(ids, c.ID) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}

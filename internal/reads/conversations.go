@@ -31,7 +31,7 @@ func (r *Reader) Conversations(ctx context.Context, s Scope, q wire.Conversation
 	}
 	rows, more := page(rows, q.Limit)
 	out := wire.ConversationList{Freshness: []wire.Freshness{s.directory(wire.ScopeConversations)}}
-	if out.Items, err = r.conversationRecords(ctx, s, rows); err != nil {
+	if out.Items, err = r.ConversationRecords(ctx, s, rows); err != nil {
 		return wire.ConversationList{}, err
 	}
 	if more {
@@ -51,11 +51,11 @@ func (r *Reader) Conversation(ctx context.Context, s Scope, id string) (wire.Con
 	if err != nil {
 		return wire.ConversationReply{}, err
 	}
-	recs, err := r.conversationRecords(ctx, s, []store.Conversation{c})
+	recs, err := r.ConversationRecords(ctx, s, []store.Conversation{c})
 	if err != nil {
 		return wire.ConversationReply{}, err
 	}
-	hist, err := r.freshness(ctx, s, c)
+	hist, err := r.ConversationFreshness(ctx, s, c)
 	if err != nil {
 		return wire.ConversationReply{}, err
 	}
@@ -83,7 +83,7 @@ func (r *Reader) ResolveConversation(ctx context.Context, s Scope, query string)
 	for i, m := range matches {
 		convs[i] = m.Conversation
 	}
-	recs, err := r.conversationRecords(ctx, s, convs)
+	recs, err := r.ConversationRecords(ctx, s, convs)
 	if err != nil {
 		return wire.ConversationMatches{}, err
 	}
@@ -125,8 +125,8 @@ func noConversation(query string) error {
 	return failure.New(failure.NotFound, fmt.Sprintf("no conversation in the archive is named %q", query), next)
 }
 
-// conversationRecords maps rows to wire records, naming DM and group DM members.
-func (r *Reader) conversationRecords(ctx context.Context, s Scope, rows []store.Conversation) ([]wire.Conversation, error) {
+// ConversationRecords maps rows to wire records, naming DM and group DM members.
+func (r *Reader) ConversationRecords(ctx context.Context, s Scope, rows []store.Conversation) ([]wire.Conversation, error) {
 	var dms []string
 	for _, c := range rows {
 		if c.Kind == store.KindDM || c.Kind == store.KindGroupDM {

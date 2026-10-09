@@ -1,0 +1,203 @@
+//go:build integration
+
+package search_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/cli"
+	"github.com/AndreiD108/slack-cli/internal/config"
+	"github.com/AndreiD108/slack-cli/internal/daemon"
+	"github.com/AndreiD108/slack-cli/internal/fakeslack"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
+)
+
+const (
+	fakeXOXC = "xoxc-1111-2222-3333-search"
+	fakeXOXD = "xoxd-Search/Cookie=="
+)
+
+type daemonEnv struct {
+	t       *testing.T
+	paths   config.Paths
+	manager *authreg.Manager
+}
+
+// startDaemon runs the real daemon on temp paths with Slack clients pointed
+// at slackURL.
+func startDaemon(t *testing.T, slackURL string) *daemonEnv {
+	t.Helper()
+	dir := t.TempDir()
+	sockDir, err := os.MkdirTemp("", "ss")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	e := &daemonEnv{t: t, paths: config.Paths{
+		Socket: filepath.Join(sockDir, "d.sock"), DataDir: filepath.Join(dir, "data"), ConfigDir: filepath.Join(dir, "conf"),
+	}}
+	e.manager = authreg.NewManager(authreg.NewStore(authreg.StoreOptions{Dir: e.paths.ConfigDir}))
+	t.Setenv(config.EnvSocket, e.paths.Socket)
+	t.Setenv(config.EnvConfigDir, e.paths.ConfigDir)
+	t.Setenv(config.EnvDataDir, e.paths.DataDir)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- daemon.Run(ctx, daemon.Options{
+			Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewClient: func(o slackapi.Options) *slackapi.Client {
+				o.BaseURL, o.Interval = slackURL, time.Millisecond
+				return slackapi.New(o)
+			},
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Error("daemon did not stop")
+		}
+	})
+	require.Eventually(t, func() bool { _, err := os.Stat(e.paths.Socket); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	return e
+}
+
+type outcome struct {
+	code           int
+	stdout, stderr string
+}
+
+func (e *daemonEnv) run(args ...string) outcome {
+	e.t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := cli.Execute(e.t.Context(), cli.Options{Args: args, Stdout: &stdout, Stderr: &stderr, Deps: cli.Dependencies{
+		Paths:    func() (config.Paths, error) { return e.paths, nil },
+		Getenv:   func(string) string { return "" },
+		Registry: func() (*authreg.Manager, error) { return e.manager, nil },
+		Daemon:   func() (*client.Client, error) { return client.New(e.paths.Socket), nil },
+	}})
+	return outcome{code, stdout.String(), stderr.String()}
+}
+
+func (e *daemonEnv) search(args ...string) wire.SearchResult {
+	e.t.Helper()
+	r := e.run(append([]string{"search"}, args...)...)
+	require.Equal(e.t, 0, r.code, r.stderr)
+	var out wire.SearchResult
+	require.NoError(e.t, json.Unmarshal([]byte(r.stdout), &out), r.stdout)
+	return out
+}
+
+func resultIDs(r wire.SearchResult) []string {
+	out := []string{}
+	for _, c := range r.Results {
+		out = append(out, c.Conversation)
+	}
+	return out
+}
+
+func TestSearchThroughDaemon(t *testing.T) {
+	ws := fakeslack.NewWorkspace("T0SRCH", "U0SELF")
+	ws.Plan = "std"
+	now := time.Now()
+	ws.AddUser("U0SELF")
+	ws.AddUser("U0PEER")
+	ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true, Created: now.Add(-48 * time.Hour).Unix()})
+	ws.AddConversation(fakeslack.SimConversation{ID: "C2", Name: "elsewhere", Kind: "channel", Created: now.Add(-48 * time.Hour).Unix()})
+	ws.AddConversation(fakeslack.SimConversation{ID: "D1", Kind: "im", Peer: "U0PEER"})
+	base := now.Add(-time.Hour).Unix()
+	at := func(i int) string { return fmt.Sprintf("%d.%06d", base+int64(i), 100) }
+	ws.Post("C1", fakeslack.SimMessage{TS: at(0), User: "U0PEER", Text: "the deploy failed on stage"})
+	ws.Post("C1", fakeslack.SimMessage{TS: at(1), User: "U0SELF", Text: "unrelated chat"})
+	ws.Post("C1", fakeslack.SimMessage{TS: at(2), User: "U0PEER", Text: "incident review"})
+	ws.Reply("C1", at(2), fakeslack.SimMessage{TS: at(3), User: "U0SELF", Text: "rollback of the deploy is done"})
+	ws.Post("C2", fakeslack.SimMessage{TS: at(4), User: "U0PEER", Text: "deploy notes for elsewhere"})
+	ws.Post("D1", fakeslack.SimMessage{TS: at(5), User: "U0PEER", Text: "can you deploy later"})
+	srv := fakeslack.New(fakeXOXC, fakeXOXD)
+	t.Cleanup(srv.Close)
+	srv.ServeWorkspace(ws)
+	sock := srv.ServeSocket()
+
+	e := startDaemon(t, srv.URL)
+	consent, err := authreg.NewConsentVerifier(rand.Reader, "code-sim")
+	require.NoError(t, err)
+	_, err = e.manager.Put(t.Context(), authreg.NewLogin{
+		Name: "sim", Workspace: "sim.slack.com", TeamID: "T0SRCH", UserID: "U0SELF",
+		XOXC: fakeXOXC, XOXD: fakeXOXD, Consent: consent,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 0, e.run("sync", "enable").code, "reloads the daemon")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, sock.WaitConnected(ctx, 1))
+
+	var r wire.SearchResult
+	require.Eventually(t, func() bool {
+		r = e.search("deploy")
+		return r.Status == wire.SearchOK && len(r.Results) == 2
+	}, 30*time.Second, 20*time.Millisecond, "C1 and D1 synced, current, and indexed")
+	assert.ElementsMatch(t, []string{"C1", "D1"}, resultIDs(r), "the unjoined channel is outside the default scope")
+	assert.False(t, r.Truncated)
+	var thread *wire.SearchUnit
+	for _, c := range r.Results {
+		for _, w := range c.Weeks {
+			for _, d := range w.Days {
+				for i, u := range d.Units {
+					if u.Kind == wire.UnitThread {
+						thread = &d.Units[i]
+					}
+				}
+			}
+		}
+	}
+	require.NotNil(t, thread, "the reply matched inside its thread")
+	assert.Equal(t, at(2), thread.ThreadTS)
+	assert.Equal(t, at(2), thread.Messages[0].TS, "opener first")
+
+	require.Eventually(t, func() bool {
+		return slices.Contains(resultIDs(e.search("deploy", "--include-unjoined")), "C2")
+	}, 30*time.Second, 20*time.Millisecond, "the unjoined channel is rescanned and indexed")
+
+	none := e.search("zebra")
+	assert.Equal(t, wire.SearchNoMatch, none.Status)
+	var scope []string
+	for _, f := range none.Freshness {
+		scope = append(scope, f.Conversation)
+	}
+	assert.ElementsMatch(t, []string{"C1", "D1"}, scope, "no match still reports the searched scope's coverage")
+
+	only := e.search("deploy", "--channel", "#general", "--user", "U0PEER")
+	assert.Equal(t, []string{"C1"}, resultIDs(only))
+
+	prose := e.run("--format", "prose", "search", "deploy", "--channel", "general")
+	require.Equal(t, 0, prose.code, prose.stderr)
+	assert.Contains(t, prose.stdout, "# general (C1, channel)\n")
+	assert.Contains(t, prose.stdout, "status: ok\n")
+
+	missing := e.run("search", "deploy", "--channel", "#nope")
+	assert.Equal(t, 5, missing.code, "unknown channel is not_found")
+
+	require.Equal(t, 0, e.run("sync", "disable").code)
+	r = e.search("deploy")
+	assert.Equal(t, wire.SearchDegraded, r.Status, "without sync nothing keeps the archive current")
+	require.NotEmpty(t, r.Footers)
+	assert.Equal(t, wire.FooterHydrating, r.Footers[0].Kind)
+	assert.Contains(t, r.Footers[0].Conversations, "C1")
+}

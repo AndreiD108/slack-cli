@@ -47,8 +47,8 @@ func (r *Reader) conversation(ctx context.Context, s Scope, id string) (store.Co
 	return c, err
 }
 
-// freshness builds the history block of conversation c.
-func (r *Reader) freshness(ctx context.Context, s Scope, c store.Conversation) (wire.Freshness, error) {
+// ConversationFreshness builds the history block of conversation c.
+func (r *Reader) ConversationFreshness(ctx context.Context, s Scope, c store.Conversation) (wire.Freshness, error) {
 	db := r.Store.Reader()
 	row, ok, err := coverage.Get(ctx, db, s.TeamID, c.ID)
 	if err != nil {

@@ -28,7 +28,7 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	}
 	rows, more := page(rows, q.Limit)
 	out := wire.MessageList{}
-	if out.Items, err = r.messages(ctx, s, c.ID, rows); err != nil {
+	if out.Items, err = r.MessageRecords(ctx, s, c.ID, rows); err != nil {
 		return wire.MessageList{}, err
 	}
 	if more {
@@ -37,7 +37,7 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 			Dir: wire.CursorOlder,
 		}.Encode()
 	}
-	f, err := r.freshness(ctx, s, c)
+	f, err := r.ConversationFreshness(ctx, s, c)
 	if err != nil {
 		return wire.MessageList{}, err
 	}
@@ -56,11 +56,11 @@ func (r *Reader) Message(ctx context.Context, s Scope, conversation, ts string) 
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
-	recs, err := r.messages(ctx, s, c.ID, []store.Message{m})
+	recs, err := r.MessageRecords(ctx, s, c.ID, []store.Message{m})
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
-	f, err := r.freshness(ctx, s, c)
+	f, err := r.ConversationFreshness(ctx, s, c)
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
@@ -98,7 +98,7 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 		items = append([]store.Message{parent}, rows...)
 	}
 	out := wire.MessageList{}
-	if out.Items, err = r.messages(ctx, s, c.ID, items); err != nil {
+	if out.Items, err = r.MessageRecords(ctx, s, c.ID, items); err != nil {
 		return wire.MessageList{}, err
 	}
 	if more {
@@ -107,7 +107,7 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 			Dir: wire.CursorNewer,
 		}.Encode()
 	}
-	f, err := r.freshness(ctx, s, c)
+	f, err := r.ConversationFreshness(ctx, s, c)
 	if err != nil {
 		return wire.MessageList{}, err
 	}

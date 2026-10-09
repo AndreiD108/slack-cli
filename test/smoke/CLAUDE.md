@@ -32,6 +32,7 @@ index_test.go       index lane: after the crawl and drain, every stored message 
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
 mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delete, leave + join, self-DM send
 personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
+search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until; no_match
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)

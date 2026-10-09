@@ -47,7 +47,7 @@ internal/                application packages
     filter_test.go       group per kind, identity fence, conversation/thread union, thread parent, lifecycle pass-through
     queue.go             Queue: per-watcher bounded buffer; drops past size → one Gap per run; feed marks never dropped
     queue_test.go        overflow → one gap with count and ts range, gap before next event, marks merged, Next wait/cancel
-  cli/                   command tree, global flags, output modes, `auth`/`sync`/read/`files` groups, `watch` — see internal/cli/CLAUDE.md
+  cli/                   command tree, global flags, output modes, `auth`/`sync`/read/`files` groups, `watch`, `search` — see internal/cli/CLAUDE.md
   config/                path resolution, daemon settings, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
     paths_test.go        resolution table per platform, rejected values
@@ -85,7 +85,7 @@ internal/                application packages
     refresh.go           steppable Refreshers (restart when an event raced the commit): saved, markers (counts + thread view), sections
     refresh_test.go      refresh over fakeslack: every filter read, vanished removed, raced restart, markers, sidebar replaced
   reads/                 read commands from the store: rows → wire records, cursors, freshness per scope, resolvers — see internal/reads/CLAUDE.md
-  search/                search subsystem: chunker (messages → chunks), index (chunk tables, FTS per tier, embed backlog) — see internal/search/CLAUDE.md
+  search/                search: chunker, index (chunk tables, FTS per tier, embed backlog), keyword pipeline (filters, fusion, knee, grouping) — see internal/search/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
@@ -155,7 +155,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 11 (saved items, reminders, read markers, sections; last_read on conversations get and threads replies).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 12 (search).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

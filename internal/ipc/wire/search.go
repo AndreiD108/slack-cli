@@ -1,0 +1,176 @@
+package wire
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/AndreiD108/slack-cli/internal/failure"
+)
+
+// PathSearch is the search route; it acts for the X-Slack-CLI-Login login.
+const PathSearch = "/v1/search" // SearchQuery
+
+// DefaultSearchLimit is the per-leg candidate count and the cap on chunks
+// entering trimming when --limit is not given.
+const DefaultSearchLimit = 100
+
+// SearchQuery is one search. Entries within a list are alternatives; lists
+// combine with AND. Channels and DMs are resolved by the daemon: Channels
+// name conversations (id, name, #name, @member), DMs name members whose DM
+// and group DM conversations qualify. Since and Until are Slack ts bounds.
+// Limit 0 means the default with knee trimming; a set Limit returns the best
+// Limit chunks untrimmed.
+type SearchQuery struct {
+	Query           string
+	Channels        []string
+	DMs             []string
+	Users           []string
+	Kinds           []string
+	Since           string
+	Until           string
+	IncludeUnjoined bool
+	Limit           int
+}
+
+// Values encodes q as query parameters.
+func (q SearchQuery) Values() url.Values {
+	v := url.Values{"q": {q.Query}}
+	for key, list := range map[string][]string{"channel": q.Channels, "dm": q.DMs, "user": q.Users, "kind": q.Kinds} {
+		if len(list) > 0 {
+			v[key] = list
+		}
+	}
+	setNonEmpty(v, "since", q.Since)
+	setNonEmpty(v, "until", q.Until)
+	if q.IncludeUnjoined {
+		v.Set("include_unjoined", "true")
+	}
+	setLimit(v, q.Limit)
+	return v
+}
+
+// ParseSearchQuery decodes Values; a bad value is a usage failure.
+func ParseSearchQuery(v url.Values) (SearchQuery, error) {
+	q := SearchQuery{
+		Query: v.Get("q"), Channels: v["channel"], DMs: v["dm"], Users: v["user"], Kinds: v["kind"],
+		Since: v.Get("since"), Until: v.Get("until"),
+	}
+	if q.Query == "" {
+		return q, failure.New(failure.Usage, "the search query is empty", "run `slack-cli search --help`")
+	}
+	unjoined, err := parseBool(v, "include_unjoined")
+	if err != nil {
+		return q, err
+	}
+	q.IncludeUnjoined = unjoined != nil && *unjoined
+	if s := v.Get("limit"); s != "" {
+		if q.Limit, err = strconv.Atoi(s); err != nil || q.Limit < 1 {
+			return q, failure.New(failure.Usage, fmt.Sprintf("limit %q is not a positive number", s),
+				"pass --limit 1 or more, or leave it out for knee-trimmed results")
+		}
+	}
+	return q, nil
+}
+
+// Search statuses.
+const (
+	SearchOK       = "ok"       // results, every checked conversation current and indexed
+	SearchDegraded = "degraded" // results, with footers saying what may be missing
+	SearchNoMatch  = "no_match" // no results; freshness says how far the scope is stored
+)
+
+// Search footer kinds.
+const (
+	FooterHydrating = "hydrating" // not current, or index work still queued
+	FooterGap       = "gap"       // a past gap may hide edits and deletes; see gaps
+)
+
+// Search unit kinds.
+const (
+	UnitThread = "thread" // a thread, opener first
+	UnitRun    = "run"    // consecutive top-level messages of one day
+)
+
+// SearchResult is the search reply.
+type SearchResult struct {
+	Status  string               `json:"status"`
+	Results []SearchConversation `json:"results"`
+	Footers []SearchFooter       `json:"footers"`
+	// Truncated is true when Dropped > 0 or RetrievalCapped is not empty.
+	Truncated bool `json:"truncated"`
+	// Dropped counts matching chunks left out by the cap or the knee.
+	Dropped int `json:"dropped"`
+	// RetrievalCapped lists the legs (lexical, dense) that returned their
+	// full candidate count: more matches may exist.
+	RetrievalCapped []string    `json:"retrieval_capped"`
+	Gaps            []SearchGap `json:"gaps"`
+	// Freshness has a conversation block for each result conversation and
+	// each conversation a filter named; with no results, for every
+	// conversation in the filtered scope.
+	Freshness       []Freshness `json:"freshness"`
+	QueryDurationMS int64       `json:"query_duration_ms"`
+}
+
+// SearchConversation is one conversation's hits, chronological inside.
+type SearchConversation struct {
+	Conversation string       `json:"conversation"`
+	Kind         string       `json:"kind"`
+	Name         string       `json:"name,omitempty"`    // empty for DMs
+	Members      []MemberRef  `json:"members,omitempty"` // DM and group DM participants
+	Weeks        []SearchWeek `json:"weeks"`
+}
+
+// SearchWeek is one ISO week (UTC).
+type SearchWeek struct {
+	Week string      `json:"week"` // 2026-W41
+	From string      `json:"from"` // Monday, YYYY-MM-DD
+	To   string      `json:"to"`   // Sunday
+	Days []SearchDay `json:"days"`
+}
+
+// SearchDay is one UTC day.
+type SearchDay struct {
+	Date  string       `json:"date"` // YYYY-MM-DD
+	Units []SearchUnit `json:"units"`
+}
+
+// SearchUnit is a thread or a run of top-level messages. Messages are the
+// matched span; Padding holds neighbours shown for context.
+type SearchUnit struct {
+	Kind     string          `json:"kind"`
+	ThreadTS string          `json:"thread_ts,omitempty"`
+	Messages []SearchMessage `json:"messages"`
+	Padding  *SearchPadding  `json:"padding,omitempty"`
+}
+
+// SearchPadding is context around a unit's span, oldest first per side; a
+// thread's before side follows the opener.
+type SearchPadding struct {
+	Before []SearchMessage `json:"before,omitempty"`
+	After  []SearchMessage `json:"after,omitempty"`
+}
+
+// SearchMessage is one message in a search result.
+type SearchMessage struct {
+	TS         string    `json:"ts"`
+	ThreadTS   string    `json:"thread_ts,omitempty"`
+	ReplyCount int       `json:"reply_count,omitempty"`
+	Author     MemberRef `json:"author"`
+	Text       string    `json:"text"`
+	Files      []File    `json:"files,omitempty"`
+	Permalink  string    `json:"permalink"`
+}
+
+// SearchFooter marks a degraded result and the conversations it concerns.
+type SearchFooter struct {
+	Kind          string   `json:"kind"`
+	Conversations []string `json:"conversations"`
+}
+
+// SearchGap is a conversation's gap_before range.
+type SearchGap struct {
+	Conversation string `json:"conversation"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/mutate"
 	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/reads"
+	"github.com/AndreiD108/slack-cli/internal/search"
 	"github.com/AndreiD108/slack-cli/internal/search/index"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -60,13 +61,14 @@ func Run(ctx context.Context, opts Options) error {
 	defer func() { _ = ln.Release() }()
 
 	// Opened under the socket lock, so only one daemon ever writes it. A stop
-	// during the open lets it finish; Serve then returns at once.
+	// during the open or the attempt sweep lets them finish; Serve then
+	// returns at once.
 	db, err := store.Open(context.WithoutCancel(ctx), store.Options{Dir: paths.DataDir})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.Write(ctx, func(tx *store.Tx) error {
+	if err := db.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 		n, err := tx.UncertainOpenAttempts()
 		if n > 0 {
 			opts.Log.Warn("mutation attempts left open by the last run are now uncertain", "count", n)
@@ -142,7 +144,7 @@ func Run(ctx context.Context, opts Options) error {
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
 		}
 	}
-	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Scope: scope}
+	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: &search.Searcher{Reads: reader}, Scope: scope}
 	content.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)

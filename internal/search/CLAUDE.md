@@ -1,7 +1,7 @@
 # search
 
 The search subsystem: chunking messages, keeping the chunk index current from the store's
-`pending_changes` queue, and (later) the query pipeline and vector addon. See `../../CLAUDE.md` for the
+`pending_changes` queue, and the query pipeline that answers `slack-cli search` (vector addon later). See `../../CLAUDE.md` for the
 wider system.
 
 ## Scope
@@ -29,11 +29,22 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   users_test.go        rename re-renders text + FTS, adds only changed chunks, no-op user, pending, purge fence
   version.go           CheckVersions: other/missing chunker version → drop, rebuild rows, one reset, record version
   write.go             replace a chunk set (ids kept, members + named users, add/remove backlog), moveTier, noteVersion
+fuse.go                Hit (score relative to its list's best), bm25 → relative, interleave by rank, Fuse (weighted RRF)
+group.go               hits → conversations, ISO weeks, UTC days, thread/run units; runs merge when padded spans touch
+group_test.go          thread across days, two hits in one thread, run padding within the day, merges, weeks, DM members
+helpers_test.go        bound store fixture: members, five conversation kinds, current coverage, drain, ts per day
+knee.go                Knee bounds (provisional), trim: floor, knee cut on sorted curve, ceiling clamp, rescue
+plan.go                filters → ids: --channel/--dm/--user resolvers, kinds, ts bounds, searched tiers; allows
+prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
+rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
+search.go              Searcher.Search: lexical leg per tier, validate, fuse, cap, trim, group; footers, gaps, freshness
+search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, limit, no_match, footers
+validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold
 ```
 <!-- END FILE TREE -->
 
 ## Layout rules
 
-- Subpackages never import the parent `search` package (pipeline, task 016); if the pipeline needs to be
-  imported by `index`, it goes in `search/query/` instead.
+- Subpackages never import the parent `search` package (the query pipeline); if `index` ever needs
+  pipeline code, move that code to a subpackage instead.
 - `index/` gets its own map once it passes about 15 rows.

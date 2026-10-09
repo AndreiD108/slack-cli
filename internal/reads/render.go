@@ -21,9 +21,9 @@ type messageRaw struct {
 	} `json:"bot_profile"`
 }
 
-// messages maps rows of one conversation to wire records with reactions,
+// MessageRecords maps rows of one conversation to wire records with reactions,
 // files, mentions, links, author names, and permalinks.
-func (r *Reader) messages(ctx context.Context, s Scope, conversation string, rows []store.Message) ([]wire.Message, error) {
+func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation string, rows []store.Message) ([]wire.Message, error) {
 	tss := make([]string, len(rows))
 	for i, m := range rows {
 		tss[i] = m.TS

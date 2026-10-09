@@ -49,9 +49,14 @@ type Candidate struct {
 	Rank    float64 // bm25, lower is better; comparable within one tier only
 }
 
+// Querier is a pool or a transaction.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // Lexical returns up to q.Limit candidates. Filters apply inside the query,
 // before ranking.
-func Lexical(ctx context.Context, db *sql.DB, q LexicalQuery) ([]Candidate, error) {
+func Lexical(ctx context.Context, db Querier, q LexicalQuery) ([]Candidate, error) {
 	if len(q.Terms) == 0 || q.Limit <= 0 {
 		return nil, nil
 	}

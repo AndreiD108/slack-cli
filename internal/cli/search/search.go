@@ -1,0 +1,119 @@
+// Package search is the search command: keyword search over the daemon's
+// local archive, grouped by conversation, week, day, and thread or run.
+package search
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/AndreiD108/slack-cli/internal/cli/command"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+)
+
+// Deps are the services the command uses; called only inside its body.
+type Deps struct {
+	Daemon func() (*client.Client, error)
+}
+
+const long = `Search the local archive for messages with any of the query's words.
+Words are lowercased; common English words (the, of, to, ...) are dropped
+unless the query has nothing else; punctuation separates words and is never
+query syntax. A chunk matching more of the words, or rarer ones, ranks
+higher. Matching is on whole words: "deploy" does not match "deployed".
+
+Scope: by default every joined channel, private channel (left ones too),
+DM, and group DM. --include-unjoined adds public channels the login is not
+in; a --channel that names one searches it without the flag.
+
+Filters (repeat a flag for alternatives; different flags must all hold):
+  --channel <conversation>  an id, name, #name, or @member (that member's DM),
+                            matched exactly
+  --dm <member>             DMs and group DMs that include this member
+                            (all direct conversations: --kind dm --kind group_dm)
+  --user <member>           messages written by this member
+  --kind <kind>             channel, private, dm, or group_dm
+  --since, --until          a Slack ts, unix seconds, RFC 3339, or a date
+                            (YYYY-MM-DD, UTC; --until covers the whole day)
+Members are an id, handle, display name, real name, or email, matched
+exactly; an unknown name fails not_found, an ambiguous one fails usage with
+details.candidates.
+
+Result count: without --limit, up to 100 candidates are ranked and trimmed
+where relevance drops sharply. --limit N returns the best N, untrimmed.
+
+Reply:
+  status            ok; degraded: results, but footers say some may be
+                    missing; no_match: no results
+  results[]         conversations, best match first: conversation, kind,
+                    name, members (DM and group DM participants), weeks[]
+    weeks[]         ISO week (UTC): week (2026-W41), from, to, days[]
+    days[]          date (UTC), units[] in time order
+    units[]         kind thread (thread_ts; messages open with the parent,
+                    then the matched replies) or run (consecutive top-level
+                    messages of one day); padding.before and padding.after
+                    are neighbouring messages shown for context
+    messages[]      ts, thread_ts, reply_count, author {id, name}, text
+                    (Slack mrkdwn), files [{id, name, mimetype, size}],
+                    permalink; ` + "`messages get <conversation> <ts>`" + ` shows the
+                    full message, ` + "`threads replies`" + ` the whole thread
+  footers[]         {kind, conversations}: hydrating (not current, or still
+                    being indexed: matches there may be missing); gap (a past
+                    outage: see gaps[])
+  gaps[]            {conversation, from, to}: edits and deletes in that range
+                    may be missing
+  truncated         true when dropped > 0 or retrieval_capped is not empty
+  dropped           matches left out by the cap or the relevance cut
+  retrieval_capped  ["lexical"] when the candidate count was reached: more
+                    matches may exist; rerun with a larger --limit or a
+                    tighter filter
+  freshness         a conversation block per result conversation and per
+                    conversation a filter named; with no results, for every
+                    conversation searched, so "no match" and "not stored yet"
+                    stay distinguishable
+  query_duration_ms
+
+--format prose renders the same reply as text.` + command.ReadsHelp
+
+// NewCommand builds the search command.
+func NewCommand(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "search <words>...",
+		Short: "Search stored messages by keyword",
+		Long:  long,
+		Args:  cobra.MinimumNArgs(1),
+	}
+	var q wire.SearchQuery
+	var since, until string
+	cmd.Flags().StringArrayVar(&q.Channels, "channel", nil, "conversation id or name; repeatable")
+	cmd.Flags().StringArrayVar(&q.DMs, "dm", nil, "member whose DMs and group DMs to search; repeatable")
+	cmd.Flags().StringArrayVar(&q.Users, "user", nil, "author; repeatable")
+	cmd.Flags().StringSliceVar(&q.Kinds, "kind", nil, "channel, private, dm, or group_dm; repeatable")
+	cmd.Flags().StringVar(&since, "since", "", "oldest message: Slack ts, unix seconds, RFC 3339, or YYYY-MM-DD")
+	cmd.Flags().StringVar(&until, "until", "", "newest message: Slack ts, unix seconds, RFC 3339, or YYYY-MM-DD")
+	cmd.Flags().BoolVar(&q.IncludeUnjoined, "include-unjoined", false, "also search public channels the login is not in")
+	cmd.Flags().IntVar(&q.Limit, "limit", 0, "return the best N matches, untrimmed (default: up to 100, trimmed)")
+	command.FiniteProse(cmd, "search", func(cmd *cobra.Command, args []string) (wire.SearchResult, error) {
+		var zero wire.SearchResult
+		q.Query = strings.TrimSpace(strings.Join(args, " "))
+		if q.Query == "" {
+			return zero, command.UsageError(cmd, "the search query is empty")
+		}
+		if cmd.Flags().Changed("limit") && q.Limit < 1 {
+			return zero, command.UsageError(cmd, fmt.Sprintf("--limit %d is not 1 or more", q.Limit))
+		}
+		var err error
+		if q.Since, err = command.ParseTime(cmd, "since", since, false); err != nil {
+			return zero, err
+		}
+		if q.Until, err = command.ParseTime(cmd, "until", until, true); err != nil {
+			return zero, err
+		}
+		var reply wire.SearchResult
+		err = command.Get(cmd, deps.Daemon, wire.PathSearch, q.Values(), &reply)
+		return reply, err
+	}, render)
+	return cmd
+}

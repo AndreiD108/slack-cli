@@ -29,7 +29,7 @@ auth/                         `auth` group: login (human), list, status, use, re
   termios_linux.go            termios ioctl constants (Linux)
 content/                      conversations, members, messages, threads, reactions, attempts: reads (GETs) and consented writes
   attempts.go                 attempts get: one write attempt and its recorded outcome
-  content.go                  Deps, NewGroups, tri-state flags, --since/--until parsing
+  content.go                  Deps, NewGroups, tri-state flags
   content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
   content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
   conversations.go            conversations list (filters, cursor), get, resolve
@@ -40,14 +40,16 @@ content/                      conversations, members, messages, threads, reactio
   messages_write.go           messages send, reply (--broadcast, --file/--file-title), edit, delete
   mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
   reactions.go                reactions add/remove <conversation> <ts> <name>
-  time_test.go                --since/--until: Slack ts, RFC 3339, date (end of day for --until)
   writes.go                   content write help (local_pending), --text/--blocks reader, --file/--file-title, upload wait
   writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
   io.go                       daemon GET/POST helpers: Get/Fetch, Write (unanswered → attempts get), WriteFlags, ListFlags, reads/writes help
+  prose.go                    FiniteProse: finite command that also renders --format prose from the same payload
   reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed
+  time.go                     ParseTime: --since/--until as Slack ts, unix seconds, RFC 3339, or date → 6-digit ts
+  time_test.go                ParseTime accepted forms (end of day for --until) and rejected values
 daemon.go                     `daemon` command: foreground service loop
 files/                        `files` group: download a stored message's file to a path (no consent)
   files.go                    NewGroup, files download <id> --out (absolute path sent; 30 min wait), reply fields
@@ -69,6 +71,12 @@ personal/                     `saved`, `reminders`, `read`, `sections` groups: L
   sections.go                 sections list, create, rename, delete, move --after, add/remove conversations
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
+search/                       `search`: keyword search over the archive; JSON envelope or --format prose
+  prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines
+  prose_test.go               byte-exact prose for results with padding and files, and for no_match
+  search.go                   NewCommand, filters, --limit, agent help (envelope fields, footers, truncation)
+  search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, sync off
+  search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
 sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
   sync.go                     NewGroup, sync_setting and sync_status documents
