@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -205,6 +206,11 @@ func TestStalledErrorBody(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	assert.Equal(t, failure.Canceled, failure.From(c.Stream(ctx, call, func([]byte) error { return nil })).Class)
+
+	// signal.NotifyContext cancels with a cause that does not wrap Canceled.
+	sctx, scancel := context.WithCancelCause(context.Background())
+	time.AfterFunc(50*time.Millisecond, func() { scancel(errors.New("interrupt signal received")) })
+	assert.Equal(t, failure.Canceled, failure.From(c.Stream(sctx, call, func([]byte) error { return nil })).Class)
 
 	c.timeout = 50 * time.Millisecond
 	f := asFailure(t, c.Do(context.Background(), call, nil))

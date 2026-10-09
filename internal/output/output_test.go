@@ -76,6 +76,18 @@ func TestStreamWriterFlushesEachLine(t *testing.T) {
 	assert.Equal(t, 2, w.flushes)
 }
 
+func TestStreamWriterForward(t *testing.T) {
+	var w countingWriter
+	s := NewStreamWriter(&w)
+	require.NoError(t, s.Forward([]byte(`{"kind":"event","ts":"1.0"}`+"\n")))
+	assertExact(t, `{"kind":"event","ts":"1.0"}`+"\n", w.String())
+	assert.Equal(t, 1, w.flushes)
+	for _, bad := range []string{`{"ts":"1.0"}`, `[1]`, `{"kind":"x"`} {
+		require.Error(t, s.Forward([]byte(bad)), bad)
+	}
+	assert.Equal(t, 1, w.writes)
+}
+
 func TestStreamWriterRejectsBadRecord(t *testing.T) {
 	var buf bytes.Buffer
 	s := NewStreamWriter(&buf)

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -21,15 +22,22 @@ func WithStopping(base, stopping context.Context) context.Context {
 // lets them finish.
 func Streaming(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
+		ctx, cancel := context.WithCancelCause(r.Context())
+		defer cancel(nil)
 		if stopping, ok := r.Context().Value(stoppingKey{}).(context.Context); ok {
-			stop := context.AfterFunc(stopping, cancel)
+			stop := context.AfterFunc(stopping, func() { cancel(errShutdown) })
 			defer stop()
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
+
+var errShutdown = errors.New("daemon shutting down")
+
+// ShuttingDown reports whether a Streaming route's context ended because
+// the daemon is stopping, not because the client left; the connection still
+// takes a final record then.
+func ShuttingDown(ctx context.Context) bool { return errors.Is(context.Cause(ctx), errShutdown) }
 
 // NDJSON starts a 200 NDJSON reply and returns a writer that flushes each
 // record to the client as it is written.

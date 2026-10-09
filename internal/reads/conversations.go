@@ -73,12 +73,7 @@ func (r *Reader) ResolveConversation(ctx context.Context, s Scope, query string)
 		return wire.ConversationMatches{}, err
 	}
 	if len(matches) == 0 {
-		next := fmt.Sprintf("run `slack-cli conversations list --name-contains %s` to see similar names", strings.TrimLeft(query, "#@"))
-		if strings.HasPrefix(query, "@") {
-			next = fmt.Sprintf("run `slack-cli members resolve %s`; a member without a DM here has no stored direct conversation", query)
-		}
-		return wire.ConversationMatches{}, failure.New(failure.NotFound,
-			fmt.Sprintf("no conversation in the archive is named %q", query), next)
+		return wire.ConversationMatches{}, noConversation(query)
 	}
 	convs := make([]store.Conversation, len(matches))
 	for i, m := range matches {
@@ -93,6 +88,37 @@ func (r *Reader) ResolveConversation(ctx context.Context, s Scope, query string)
 		out.Matches = append(out.Matches, wire.ConversationMatch{Conversation: rec, MatchedOn: matches[i].On})
 	}
 	return out, nil
+}
+
+// OneConversation resolves query to exactly one stored conversation; more
+// than one match is a usage failure listing the ids to choose from.
+func (r *Reader) OneConversation(ctx context.Context, s Scope, query string) (store.Conversation, error) {
+	matches, err := resolve.Conversations(ctx, r.Store, s.TeamID, query)
+	if err != nil {
+		return store.Conversation{}, err
+	}
+	switch len(matches) {
+	case 0:
+		return store.Conversation{}, noConversation(query)
+	case 1:
+		return matches[0].Conversation, nil
+	}
+	ids := make([]string, len(matches))
+	for i, m := range matches {
+		ids[i] = m.Conversation.ID
+	}
+	return store.Conversation{}, failure.New(failure.Usage,
+		fmt.Sprintf("%q names %d conversations", query, len(matches)),
+		fmt.Sprintf("pass one id instead; `slack-cli conversations resolve %s` shows each candidate", query)).
+		WithDetails(map[string]any{"candidates": ids})
+}
+
+func noConversation(query string) error {
+	next := fmt.Sprintf("run `slack-cli conversations list --name-contains %s` to see similar names", strings.TrimLeft(query, "#@"))
+	if strings.HasPrefix(query, "@") {
+		next = fmt.Sprintf("run `slack-cli members resolve %s`; a member without a DM here has no stored direct conversation", query)
+	}
+	return failure.New(failure.NotFound, fmt.Sprintf("no conversation in the archive is named %q", query), next)
 }
 
 // conversationRecords maps rows to wire records, naming DM and group DM members.

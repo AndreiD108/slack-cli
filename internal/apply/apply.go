@@ -108,7 +108,7 @@ func (a *Applier) Apply(ctx context.Context, t Target, ev Event) (Result, error)
 		return Result{}, err
 	}
 	for _, e := range res.Events {
-		e.Login, e.Workspace, e.TeamID = t.Login, t.Workspace, t.TeamID
+		e.Login, e.Workspace, e.TeamID, e.UserID = t.Login, t.Workspace, t.TeamID, t.UserID
 		a.bus.Publish(e)
 	}
 	return res, nil

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -80,4 +81,10 @@ func TestDirectAndGroupMessageOpens(t *testing.T) {
 
 	res := f.apply("group_open", map[string]any{"channel": "G404"})
 	assert.Equal(t, "G404", res.Unknown, "an unknown id-only open is left to the listing")
+}
+
+func TestEveryAppliedKindHasAWatchGroup(t *testing.T) {
+	for kind := range Slack().handlers {
+		assert.NotEmpty(t, bus.Group(bus.Event{Kind: kind}), kind)
+	}
 }

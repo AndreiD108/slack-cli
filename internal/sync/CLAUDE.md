@@ -34,7 +34,7 @@ reconcile.go                  reconcile unit: history from gap start, absence to
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop
-service.go                    Syncer: crawl + feed per login, Status, ReadState (feed live since, listing starts), DropFeed, FeedFrames
+service.go                    Syncer: crawl + feed per login, feed_down/feed_stopped on the bus, Status, ReadState, DropFeed, FeedFrames
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner

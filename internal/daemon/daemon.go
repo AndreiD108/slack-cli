@@ -34,6 +34,9 @@ type Options struct {
 	// NewClient builds each login's Slack client; tests point it at a fake.
 	// Default slackapi.New.
 	NewClient func(slackapi.Options) *slackapi.Client
+	// Bus carries applied changes to watchers; tests pass one to observe
+	// it. Default bus.New().
+	Bus *bus.Bus
 }
 
 // Run binds the socket from config, serves until ctx is canceled, then shuts
@@ -64,9 +67,12 @@ func Run(ctx context.Context, opts Options) error {
 		NewClient: opts.NewClient,
 	})
 	defer sessions.Close()
-	events := bus.New()
+	events := opts.Bus
+	if events == nil {
+		events = bus.New()
+	}
 	smoke := config.SmokeRoot(paths, os.Getenv)
-	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: apply.New(db, events, apply.Slack())}
+	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: apply.New(db, events, apply.Slack()), Bus: events}
 	if smoke {
 		syncOpts.KeepFrames = smokeFrames
 	}
@@ -102,14 +108,18 @@ func Run(ctx context.Context, opts Options) error {
 		return syncer.Status(ctx, logins)
 	}}
 	syncRoutes.Routes(mux)
-	content := &httpapi.Content{Route: sessions.Route, Reads: &reads.Reader{Store: db}, Scope: func(rt *session.Runtime) reads.Scope {
+	reader := &reads.Reader{Store: db}
+	scope := func(rt *session.Runtime) reads.Scope {
 		st := syncer.ReadState(rt)
 		return reads.Scope{
 			TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt,
 		}
-	}}
+	}
+	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Scope: scope}
 	content.Routes(mux)
+	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
+	watch.Routes(mux)
 	if smoke {
 		httpapi.SmokeRoutes(mux, sessions, syncer)
 		opts.Log.Info("smoke endpoints enabled")

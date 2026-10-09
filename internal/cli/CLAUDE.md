@@ -53,6 +53,11 @@ sync/                         `sync` group: enable (--unjoined-rescan), disable 
   sync_integration_test.go    (integration) real daemon over a fakeslack workspace: idle status, tiers, disable
   sync_test.go                enable/disable without daemon (note), failures: unknown login, consent flag, prose, daemon
 version.go                    `version` document
+watch/                        `watch`: NDJSON stream of live changes from the daemon (filters, end records → exit class)
+  helpers_test.go             CLI env over a temp registry, run/failure helpers, login seeding
+  watch.go                    NewCommand, agent help (filters, record kinds), forward records, end record → failure
+  watch_integration_test.go   (integration) fast/slow/thread watchers over a fake feed, overflow gap, drop, disable, expiry, shutdown, cancel
+  watch_test.go               usage failures before the daemon, absent daemon, query round trip
 ```
 <!-- END FILE TREE -->
 

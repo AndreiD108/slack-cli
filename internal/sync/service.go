@@ -10,6 +10,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -32,6 +33,9 @@ type SyncerOptions struct {
 	Socket slackws.Options
 	// KeepFrames is each feed's live.Options.Keep.
 	KeepFrames int
+	// Bus receives the feed's lifecycle events (bus.KindFeedDown,
+	// bus.KindFeedStopped) for watchers; nil publishes none.
+	Bus *bus.Bus
 }
 
 // Syncer runs the crawl and the feed of every login the session starts it
@@ -63,11 +67,25 @@ func (s *Syncer) Service(ctx context.Context, rt *session.Runtime) error {
 func (s *Syncer) run(ctx context.Context, login Login) error {
 	log := s.opts.Log.With("login", login.Name())
 	c := newCrawl(login, s.opts.Store, log, s.opts.Now, s.opts.Workers)
+	lifecycle := func(kind string) {
+		s.opts.Bus.Publish(bus.Event{
+			Kind: kind, Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID(), UserID: login.UserID(),
+		})
+	}
+	// onLive runs on the feed's goroutine only.
+	wasLive := false
+	onLive := func(up bool) {
+		c.setLive(up)
+		if wasLive && !up {
+			lifecycle(bus.KindFeedDown)
+		}
+		wasLive = up
+	}
 	var f *live.Feed
 	if s.opts.Applier != nil {
 		f = live.New(login, live.Options{
 			Store: s.opts.Store, Applier: s.opts.Applier, Log: log, Now: s.opts.Now,
-			OnLive: c.setLive, OnUnknown: c.relist, Socket: s.opts.Socket, Keep: s.opts.KeepFrames,
+			OnLive: onLive, OnUnknown: c.relist, Socket: s.opts.Socket, Keep: s.opts.KeepFrames,
 		})
 	}
 	s.mu.Lock()
@@ -85,7 +103,8 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 		if err := f.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("feed stopped", "err", err)
 		}
-		c.setLive(false)
+		onLive(false)
+		lifecycle(bus.KindFeedStopped)
 	}()
 	err := c.run(ctx)
 	cancel()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 )
 
 type flusher interface{ Flush() error }
@@ -36,6 +37,23 @@ func (s *StreamWriter) Write(kind string, record any) error {
 	}
 	buf.WriteString("}\n")
 	if err := writeAll(s.w, buf.Bytes()); err != nil {
+		return err
+	}
+	s.started = true
+	if f, ok := s.w.(flusher); ok {
+		return f.Flush()
+	}
+	return nil
+}
+
+// Forward emits a record another StreamWriter already encoded, such as a
+// daemon stream line; it must be one {"kind",...} object.
+func (s *StreamWriter) Forward(line []byte) error {
+	line = bytes.TrimSpace(line)
+	if !bytes.HasPrefix(line, []byte(`{"kind":`)) || !bytes.HasSuffix(line, []byte("}")) {
+		return fmt.Errorf("forwarded line is not a stream record: %.80q", line)
+	}
+	if err := writeAll(s.w, append(slices.Clip(line), '\n')); err != nil {
 		return err
 	}
 	s.started = true

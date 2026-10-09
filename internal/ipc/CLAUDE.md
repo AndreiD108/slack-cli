@@ -31,6 +31,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
+  watch.go           watch path, WatchQuery (conversations, conversation:thread_ts, kinds), stream records, gap/closed reasons
   workspaces.go      workspace purge path, request, reply (deleted rows per table)
 ```
 <!-- END FILE TREE -->

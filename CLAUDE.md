@@ -36,9 +36,13 @@ internal/                application packages
     slack.go             Slack() registry, reactions, user_change/team_join, known, openGap (joined, inside coverage)
   auth/                  encrypted login registry and `auth login` ceremony — see internal/auth/CLAUDE.md
   bus/                   in-daemon event bus for watchers
-    bus.go               Event (kind, login, workspace, conversation, thread, ts, payload), Subscribe, Publish
+    bus.go               Event (kind, login, team, user, conversation, thread, ts, payload), Subscribe, Publish, Len
     bus_test.go          fan-out, cancel, nil bus
-  cli/                   command tree, global flags, output modes, `auth`/`sync`/read groups — see internal/cli/CLAUDE.md
+    filter.go            watch groups per kind (thread change = reply), feed lifecycle kinds, Filter.Match (login+team+user)
+    filter_test.go       group per kind, identity fence, conversation/thread union, thread parent, lifecycle pass-through
+    queue.go             Queue: per-watcher bounded buffer; drops past size → one Gap per run; feed marks never dropped
+    queue_test.go        overflow → one gap with count and ts range, gap before next event, marks merged, Next wait/cancel
+  cli/                   command tree, global flags, output modes, `auth`/`sync`/read groups, `watch` — see internal/cli/CLAUDE.md
   config/                path resolution, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
     paths_test.go        resolution table per platform, rejected values
@@ -71,9 +75,9 @@ internal/                application packages
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
     output_test.go       byte-exact document/stream shapes, flush per line
-    stream.go            StreamWriter: flushed NDJSON {"kind",...} records
+    stream.go            StreamWriter: flushed NDJSON {"kind",...} records; Forward passes a daemon record through
   reads/                 read commands from the store: rows → wire records, ts cursors, freshness per scope; never Slack
-    conversations.go     list (name order, DMs first), get (+ history freshness), resolve; DM/group DM members (stored, else name)
+    conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members
     directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
     freshness.go         freshness blocks: conversation (stale without live feed), directory (current if listed since feed live)
     freshness_test.go    block per state, feed off, gap_before when current, unjoined partial by design, directory
@@ -151,7 +155,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 7 (read routes; smoke bootstrap route removed).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 8 (watch stream).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

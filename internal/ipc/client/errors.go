@@ -33,7 +33,11 @@ func (c *Client) transportErr(ctx context.Context, call Call, err error) error {
 			config.RestartStep(), err).WithDetails(c.details(nil))
 	}
 	if ctx.Err() != nil {
-		return context.Cause(ctx)
+		// A signal's cause does not wrap context.Canceled; keep both.
+		if cause := context.Cause(ctx); !errors.Is(cause, ctx.Err()) {
+			return fmt.Errorf("%w: %w", ctx.Err(), cause)
+		}
+		return ctx.Err()
 	}
 	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Op == "dial" {
 		switch {

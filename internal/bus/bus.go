@@ -14,6 +14,7 @@ type Event struct {
 	Login        string          `json:"login"`
 	Workspace    string          `json:"workspace"`
 	TeamID       string          `json:"team_id"`
+	UserID       string          `json:"user_id"` // the login's own member id
 	Conversation string          `json:"conversation,omitempty"`
 	Thread       string          `json:"thread,omitempty"` // parent ts when the change is in a thread
 	TS           string          `json:"ts,omitempty"`     // the message the change is about
@@ -44,6 +45,13 @@ func (b *Bus) Subscribe(fn func(Event)) (cancel func()) {
 		defer b.mu.Unlock()
 		delete(b.subs, id)
 	}
+}
+
+// Len is the number of subscribers.
+func (b *Bus) Len() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subs)
 }
 
 // Publish delivers e to every subscriber. A nil Bus drops it.

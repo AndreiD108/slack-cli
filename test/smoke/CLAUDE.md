@@ -22,6 +22,7 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
   redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
   runid.go          RunID per run; Name prefixes fixture names
+  stream.go         Lane.Stream: stream command as a process; Next record, Interrupt (SIGINT → exit code, stderr)
   team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
@@ -31,6 +32,7 @@ reads_test.go       read lane: posted thread read back; conversations, members, 
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read without membership (probe stored), rejoin → joined tier
+watch_test.go       watch lane: general channel stream sees a harness post and reaction; SIGINT → canceled
 ```
 <!-- END FILE TREE -->
 
