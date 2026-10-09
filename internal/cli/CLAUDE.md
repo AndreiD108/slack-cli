@@ -29,7 +29,7 @@ auth/                         `auth` group: login (human), list, status, use, re
   termios_linux.go            termios ioctl constants (Linux)
 content/                      conversations, members, messages, threads, reactions, attempts: reads (GETs) and consented writes
   attempts.go                 attempts get: one write attempt and its recorded outcome
-  content.go                  Deps, NewGroups, shared reads/freshness help, fetch, tri-state flags, --since/--until parsing
+  content.go                  Deps, NewGroups, tri-state flags, --since/--until parsing
   content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
   content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
   conversations.go            conversations list (filters, cursor), get, resolve
@@ -41,11 +41,12 @@ content/                      conversations, members, messages, threads, reactio
   mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
   reactions.go                reactions add/remove <conversation> <ts> <name>
   time_test.go                --since/--until: Slack ts, RFC 3339, date (end of day for --until)
-  writes.go                   write help, consent + --attempt-id, write[T]/writeWithin (unanswered → attempts get), --blocks, --file
+  writes.go                   content write help (local_pending), --text/--blocks reader, --file/--file-title, upload wait
   writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
+  io.go                       daemon GET/POST helpers: Get/Fetch, Write (unanswered → attempts get), WriteFlags, ListFlags, reads/writes help
   reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed
 daemon.go                     `daemon` command: foreground service loop
 files/                        `files` group: download a stored message's file to a path (no consent)
@@ -57,6 +58,15 @@ help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
 paths.go                      hidden `paths` document: socket, data, config dirs for scripts
 paths_test.go                 paths document and resolution failure
+personal/                     `saved`, `reminders`, `read`, `sections` groups: Later items, read markers, sidebar (local reads, consented writes)
+  helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding
+  personal.go                 NewGroups, Deps, shared write help, item/section field docs, ts padding, RFC 3339 or Unix time flags
+  personal_integration_test.go  (integration) every leaf through a real daemon over fakeslack: consent refusal, read-backs, built-in refusal
+  personal_test.go            failures before the daemon (ts, times, --state, --after, flag combos), help fields
+  read.go                     read mark|unmark|mark-thread|unmark-thread (--ts; default newest stored message)
+  reminders.go                reminders list (due items), add (--text or message), complete/delete by Later id
+  saved.go                    saved list (--state, --conversation, paging), add (--due), complete, remove by conversation + ts
+  sections.go                 sections list, create, rename, delete, move --after, add/remove conversations
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
 sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon)

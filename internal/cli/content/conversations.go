@@ -42,7 +42,7 @@ Filters combine:
   --archived, --archived=false         only archived / only active
   --name-contains TEXT                 case-insensitive part of the name
 Reply: items, next_cursor (present when more remain; pass it as --cursor
-with the same filters), freshness of the conversations directory.` + conversationFields + readsHelp,
+with the same filters), freshness of the conversations directory.` + conversationFields + command.ReadsHelp,
 		Args: cobra.NoArgs,
 	}
 	var q wire.ConversationsQuery
@@ -52,7 +52,7 @@ with the same filters), freshness of the conversations directory.` + conversatio
 	cmd.Flags().BoolVar(&unjoined, "unjoined", false, "only public channels the login is not in")
 	cmd.Flags().Bool("archived", false, "only archived conversations; --archived=false for only active ones")
 	cmd.Flags().StringVar(&q.NameContains, "name-contains", "", "part of the name, case-insensitive")
-	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultDirectoryLimit)
+	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultDirectoryLimit)
 	cmd.MarkFlagsMutuallyExclusive("joined", "unjoined")
 	command.Finite(cmd, "conversations", func(cmd *cobra.Command, _ []string) (any, error) {
 		q.Joined, q.Archived = optBool(cmd, "joined"), optBool(cmd, "archived")
@@ -65,7 +65,7 @@ with the same filters), freshness of the conversations directory.` + conversatio
 				return nil, command.UsageError(cmd, "--kind "+k+" is not channel, private, dm, or group_dm")
 			}
 		}
-		return fetch[wire.ConversationList](cmd, deps, wire.PathConversations, q.Values())
+		return command.Fetch[wire.ConversationList](cmd, deps.Daemon, wire.PathConversations, q.Values())
 	})
 	return cmd
 }
@@ -77,11 +77,11 @@ func conversationsGetCmd(deps Deps) *cobra.Command {
 		Long: `Show one conversation by id. Reply: conversation, and freshness for the
 conversations directory and for the conversation's history (how far back it
 is stored and whether it is current). An unknown id fails not_found; find
-ids with ` + "`slack-cli conversations resolve <name>`." + conversationFields + readsHelp,
+ids with ` + "`slack-cli conversations resolve <name>`." + conversationFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "conversation", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.ConversationReply](cmd, deps, wire.PathConversationGet, url.Values{"id": {args[0]}})
+		return command.Fetch[wire.ConversationReply](cmd, deps.Daemon, wire.PathConversationGet, url.Values{"id": {args[0]}})
 	})
 	return cmd
 }
@@ -97,11 +97,11 @@ func conversationsResolveCmd(deps Deps) *cobra.Command {
                   name, email, or id is exactly member
 Reply: query, matches (each conversation with matched_on: name, id, or dm),
 freshness. Several matches mean the name is ambiguous: pick by id, kind,
-archived, or members, never by position. No match fails not_found.` + conversationFields + readsHelp,
+archived, or members, never by position. No match fails not_found.` + conversationFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "conversation_matches", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.ConversationMatches](cmd, deps, wire.PathConversationResolve, url.Values{"q": {args[0]}})
+		return command.Fetch[wire.ConversationMatches](cmd, deps.Daemon, wire.PathConversationResolve, url.Values{"q": {args[0]}})
 	})
 	return cmd
 }

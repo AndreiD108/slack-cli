@@ -34,17 +34,17 @@ marked unless filtered. Filters combine:
   --deleted, --deleted=false    only deactivated / only active accounts
   --bot, --bot=false            only bots / only people
 Reply: items, next_cursor (present when more remain; pass it as --cursor
-with the same filters), freshness of the members directory.` + memberFields + readsHelp,
+with the same filters), freshness of the members directory.` + memberFields + command.ReadsHelp,
 		Args: cobra.NoArgs,
 	}
 	var q wire.MembersQuery
 	cmd.Flags().StringVar(&q.NameContains, "name-contains", "", "part of the handle, display name, or real name")
 	cmd.Flags().Bool("deleted", false, "only deactivated accounts; --deleted=false for only active ones")
 	cmd.Flags().Bool("bot", false, "only bots; --bot=false for only people")
-	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultDirectoryLimit)
+	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultDirectoryLimit)
 	command.Finite(cmd, "members", func(cmd *cobra.Command, _ []string) (any, error) {
 		q.Deleted, q.Bot = optBool(cmd, "deleted"), optBool(cmd, "bot")
-		return fetch[wire.MemberList](cmd, deps, wire.PathMembers, q.Values())
+		return command.Fetch[wire.MemberList](cmd, deps.Daemon, wire.PathMembers, q.Values())
 	})
 	return cmd
 }
@@ -54,11 +54,11 @@ func membersGetCmd(deps Deps) *cobra.Command {
 		Use:   "get <member-id>",
 		Short: "Show one member",
 		Long: `Show one member by id (U... or W...). An unknown id fails not_found; find ids
-with ` + "`slack-cli members resolve <handle|name|email>`." + memberFields + readsHelp,
+with ` + "`slack-cli members resolve <handle|name|email>`." + memberFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "member", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.MemberReply](cmd, deps, wire.PathMemberGet, url.Values{"id": {args[0]}})
+		return command.Fetch[wire.MemberReply](cmd, deps.Daemon, wire.PathMemberGet, url.Values{"id": {args[0]}})
 	})
 	return cmd
 }
@@ -71,11 +71,11 @@ func membersResolveCmd(deps Deps) *cobra.Command {
 the argument (case-insensitive, one leading @ ignored); never a best guess.
 Reply: query, matches (each member with matched_on: the fields that
 matched), freshness. Several matches mean the name is ambiguous: pick by id,
-email, or deleted, never by position. No match fails not_found.` + memberFields + readsHelp,
+email, or deleted, never by position. No match fails not_found.` + memberFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "member_matches", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.MemberMatches](cmd, deps, wire.PathMemberResolve, url.Values{"q": {args[0]}})
+		return command.Fetch[wire.MemberMatches](cmd, deps.Daemon, wire.PathMemberResolve, url.Values{"q": {args[0]}})
 	})
 	return cmd
 }

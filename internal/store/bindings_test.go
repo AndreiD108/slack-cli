@@ -78,6 +78,24 @@ func fill(t *testing.T, s *Store, team string) {
 		if _, _, err := tx.ReserveAttempt(Attempt{ID: "attempt-" + team, Login: "l", Operation: "op"}); err != nil {
 			return err
 		}
+		if err := tx.UpsertSaved(SavedItem{ItemType: SavedMessage, ItemID: "C1", TS: "1.000001", State: "in_progress"}); err != nil {
+			return err
+		}
+		if err := tx.DeleteSaved(SavedKey{SavedReminder, "Sa1", ""}, 1); err != nil {
+			return err
+		}
+		if err := tx.DeleteSection("S9"); err != nil {
+			return err
+		}
+		if err := tx.SetReadMarker("C1", "", "1.000001"); err != nil {
+			return err
+		}
+		if err := tx.UpsertSection(Section{ID: "S1", Name: "s", Type: "standard"}); err != nil {
+			return err
+		}
+		if err := tx.AddSectionChannels("S1", []string{"C1"}); err != nil {
+			return err
+		}
 		_, err := tx.SQL().ExecContext(tx.Context(), "INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)", team)
 		return err
 	})

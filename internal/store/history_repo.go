@@ -41,6 +41,24 @@ func (s *Store) Replies(ctx context.Context, team, conversation, threadTS, after
 		team, conversation, threadTS, after, limit)
 }
 
+// NewestTS returns the ts of the newest stored message of a conversation's
+// top level, or of a thread (parent included) when threadTS is set; "" when
+// none is stored.
+func (s *Store) NewestTS(ctx context.Context, team, conversation, threadTS string) (string, error) {
+	q := `SELECT COALESCE(MAX(ts), '') FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0`
+	args := []any{team, conversation}
+	if threadTS == "" {
+		q += ` AND (thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')`
+	} else {
+		q, args = q+` AND (ts = ? OR thread_ts = ?)`, append(args, threadTS, threadTS)
+	}
+	var ts string
+	if err := s.reader.QueryRowContext(ctx, q, args...).Scan(&ts); err != nil {
+		return "", fmt.Errorf("read newest message of %s: %w", conversation, err)
+	}
+	return ts, nil
+}
+
 const messageListQuery = `SELECT ts, COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,
 	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), raw, revision
 	FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0`

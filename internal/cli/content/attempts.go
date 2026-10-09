@@ -36,7 +36,7 @@ This reads the daemon's record only; it never asks Slack.`,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "attempt", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.AttemptReply](cmd, deps, wire.PathAttemptGet, url.Values{"id": {args[0]}})
+		return command.Fetch[wire.AttemptReply](cmd, deps.Daemon, wire.PathAttemptGet, url.Values{"id": {args[0]}})
 	})
 	return cmd
 }

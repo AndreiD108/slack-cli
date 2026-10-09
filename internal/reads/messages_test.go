@@ -99,7 +99,8 @@ func TestRepliesParentFirstThenPaged(t *testing.T) {
 	first, err := r.Replies(ctx, s, wire.RepliesQuery{Conversation: "C1", ThreadTS: ts(8), Limit: 2})
 	require.NoError(t, err)
 	assert.Equal(t, []string{ts(8), ts(9), ts(10)}, ids(first.Items, msgTS), "parent, then the first two replies")
-	require.Len(t, first.Freshness, 1)
+	require.Len(t, first.Freshness, 2)
+	assert.Equal(t, wire.ScopeReadMarkers, first.Freshness[1].Scope)
 	fr := first.Freshness[0]
 	assert.Equal(t, wire.ScopeThread, fr.Scope)
 	assert.Equal(t, ts(8), fr.ThreadTS)

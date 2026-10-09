@@ -46,6 +46,8 @@ type Result struct {
 	// Unknown is a conversation the event named that the store does not
 	// hold; a conversations listing picks it up.
 	Unknown string
+	// Refresh: the event left a resource incomplete; the caller re-reads it.
+	Refresh bool
 }
 
 // Handler writes one event kind inside tx.

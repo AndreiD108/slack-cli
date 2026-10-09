@@ -42,14 +42,14 @@ replies also sent to the channel. Deleted messages are left out.
 Reply: items, next_cursor (older messages remain; pass it as --cursor with
 the same arguments), freshness of the conversation's history. An empty or
 short page in a scope that is not current, or with older_remaining true
-and --since before oldest_ts, may mean "not stored yet", not "none".` + messageFields + readsHelp,
+and --since before oldest_ts, may mean "not stored yet", not "none".` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	var q wire.HistoryQuery
 	var since, until string
 	cmd.Flags().StringVar(&since, "since", "", "oldest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
-	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
+	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
 		var err error
 		q.Conversation = args[0]
@@ -59,7 +59,7 @@ and --since before oldest_ts, may mean "not stored yet", not "none".` + messageF
 		if q.Until, err = parseTime(cmd, "until", until, true); err != nil {
 			return nil, err
 		}
-		return fetch[wire.MessageList](cmd, deps, wire.PathMessagesHistory, q.Values())
+		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathMessagesHistory, q.Values())
 	})
 	return cmd
 }
@@ -70,11 +70,11 @@ func messageGetCmd(deps Deps) *cobra.Command {
 		Short: "Show one message or reply",
 		Long: `Show one message or thread reply by conversation id and ts. A deleted message
 comes back with deleted true and no content. Reply: message, freshness of the
-conversation's history. An unknown ts fails not_found.` + messageFields + readsHelp,
+conversation's history. An unknown ts fails not_found.` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(2),
 	}
 	command.Finite(cmd, "message", func(cmd *cobra.Command, args []string) (any, error) {
-		return fetch[wire.MessageReply](cmd, deps, wire.PathMessageGet, url.Values{"conversation": {args[0]}, "ts": {args[1]}})
+		return command.Fetch[wire.MessageReply](cmd, deps.Daemon, wire.PathMessageGet, url.Values{"conversation": {args[0]}, "ts": {args[1]}})
 	})
 	return cmd
 }
@@ -96,14 +96,14 @@ thread_ts is the parent's ts; a reply's ts selects its whole thread. Later
 pages (--cursor) hold replies only. Deleted replies are left out; a deleted
 parent comes back with deleted true. Reply: items, next_cursor (newer
 replies remain), freshness of the thread (replies_pending: Slack has replies
-not stored yet).` + messageFields + readsHelp,
+not stored yet).` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(2),
 	}
 	var q wire.RepliesQuery
-	listFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultRepliesLimit)
+	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultRepliesLimit)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
 		q.Conversation, q.ThreadTS = args[0], args[1]
-		return fetch[wire.MessageList](cmd, deps, wire.PathThreadReplies, q.Values())
+		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathThreadReplies, q.Values())
 	})
 	return cmd
 }

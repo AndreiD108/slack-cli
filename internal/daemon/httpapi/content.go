@@ -65,6 +65,7 @@ func (c *Content) Routes(mux *http.ServeMux) {
 		}
 		return c.Reads.Replies(ctx, s, q)
 	}))
+	c.personalRoutes(mux)
 }
 
 func serve(c *Content, run func(context.Context, reads.Scope, url.Values) (any, error)) http.Handler {

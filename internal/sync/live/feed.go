@@ -16,8 +16,8 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 // Login is the session side of one login: session.Runtime implements it.
@@ -51,6 +51,10 @@ type Options struct {
 	// OnUnknown receives a conversation an event named that the store does
 	// not hold.
 	OnUnknown func(conversation string)
+	// Refresh receives the kind of an event that failed to apply or asked
+	// for a refresh; true when a resource refresh repairs that kind, and then
+	// no gap opens.
+	Refresh func(kind string) bool
 	// Socket overrides connection settings; Endpoint, OnDown, OnLive,
 	// OnFrame, and Fatal are the feed's.
 	Socket slackws.Options
@@ -95,6 +99,9 @@ func New(login Login, opts Options) *Feed {
 	}
 	if opts.OnUnknown == nil {
 		opts.OnUnknown = func(string) {}
+	}
+	if opts.Refresh == nil {
+		opts.Refresh = func(string) bool { return false }
 	}
 	scope := login.Scope()
 	return &Feed{
@@ -200,7 +207,8 @@ func (f *Feed) live(context.Context) {
 }
 
 // frame applies one event. A frame with no handler is counted; one that
-// fails to apply opens a gap on its conversation, and the feed goes on.
+// fails to apply opens a gap on its conversation or queues a refresh of its
+// resource, and the feed goes on.
 func (f *Feed) frame(ctx context.Context, fr slackws.Frame) error {
 	f.keep(fr.Raw)
 	ev := event(fr)
@@ -218,6 +226,9 @@ func (f *Feed) frame(ctx context.Context, fr slackws.Frame) error {
 	switch {
 	case errors.Is(err, store.ErrStaleGeneration), ctx.Err() != nil:
 		return err
+	case err != nil && f.opts.Refresh(ev.Kind):
+		f.opts.Log.Warn("feed event not applied; resource refresh queued", "type", ev.Kind, "err", err)
+		return nil
 	case err != nil:
 		conv, ts := where(fr.Raw)
 		f.opts.Log.Warn("feed event not applied; gap opened", "type", ev.Kind, "conversation", conv, "err", err)
@@ -234,6 +245,9 @@ func (f *Feed) frame(ctx context.Context, fr slackws.Frame) error {
 	}
 	if res.Unknown != "" {
 		f.opts.OnUnknown(res.Unknown)
+	}
+	if res.Refresh {
+		f.opts.Refresh(ev.Kind)
 	}
 	return nil
 }

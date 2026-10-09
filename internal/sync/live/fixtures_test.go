@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 // captured is testdata/events in the order the smoke lane made them.

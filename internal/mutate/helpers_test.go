@@ -18,6 +18,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
+	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -75,6 +76,7 @@ func newFixture(t *testing.T) *fixture {
 	srv.ServeWorkspace(ws)
 	srv.ServeWrites(ws)
 	srv.ServeFiles(ws)
+	srv.ServePersonal(ws)
 
 	f := &fixture{t: t, st: st, ws: ws, srv: srv}
 	f.gen.Store(1)
@@ -115,8 +117,10 @@ func newFixture(t *testing.T) *fixture {
 		defer f.mu.Unlock()
 		f.events = append(f.events, e)
 	})
+	handlers := apply.Slack()
+	personal.Register(handlers)
 	f.m = &Mutator{
-		Store: st, Reads: &reads.Reader{Store: st}, Applier: apply.New(st, b, apply.Slack()),
+		Store: st, Reads: &reads.Reader{Store: st}, Applier: apply.New(st, b, handlers),
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sleep: func(context.Context, time.Duration) { f.waits++ },
 	}

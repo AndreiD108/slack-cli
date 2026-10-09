@@ -8,7 +8,7 @@ of command output; humans only authenticate and manage the daemon.
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
 `internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`,
-`internal/slackapi/CLAUDE.md`,
+`internal/reads/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
 `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
@@ -77,19 +77,14 @@ internal/                application packages
     output.go            WriteDocument: buffered {"schema","kind",...} document
     output_test.go       byte-exact document/stream shapes, flush per line
     stream.go            StreamWriter: flushed NDJSON {"kind",...} records; Forward passes a daemon record through
-  reads/                 read commands from the store: rows → wire records, ts cursors, freshness per scope; never Slack
-    conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members
-    directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
-    freshness.go         freshness blocks: conversation (stale without live feed), directory (current if listed since feed live)
-    freshness_test.go    block per state, feed off, gap_before when current, unjoined partial by design, directory
-    helpers_test.go      seeded bound store: users, channels, DM, group DM, messages
-    members.go           list, get, resolve; member record (profile email/title/tz); id → name lookup
-    messages.go          history (top-level, newest first), get (tombstone shown), thread replies (parent first)
-    messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering
-    reads.go             Reader, Scope (team, workspace, feed live since, listing starts), conversation freshness, paging
-    render.go            message records: reactions, files, mentions/links from text and blocks (rich text, mrkdwn), authors, permalink
-  resolve/               exact name → identity resolvers; every candidate, never a silent pick
-    resolve.go           Members (id/handle/display/real/email), Conversations (id, #name, @member DMs), ProfileOf
+  personal/              the login's organization resources: Later (saved + reminders), read markers, sidebar sections
+    convert.go           Slack Later item → row (reminder text flattened from rich text), section → row (truncated by page cursor)
+    handlers.go          apply handlers: saved_*, *_marked, thread_marked, section upsert/delete, section channels (unknown → Refresh)
+    personal.go          resource names (= freshness scopes), event kinds, ResourceOf, Register
+    personal_test.go     every kind registered, saved/mark/section events, truncation, rich text; fakeslack + store helpers
+    refresh.go           steppable Refreshers (restart when an event raced the commit): saved, markers (counts + thread view), sections
+    refresh_test.go      refresh over fakeslack: every filter read, vanished removed, raced restart, markers, sidebar replaced
+  reads/                 read commands from the store: rows → wire records, cursors, freshness per scope, resolvers — see internal/reads/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
@@ -100,9 +95,6 @@ internal/                application packages
     runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
     session.go           Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
     session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
-  slackws/               one login's websocket: handshake, hello, pings, reconnect_url, backoff, drop; frames to caller
-    slackws.go           Run, Endpoint, Options (OnDown/OnLive/OnFrame/Fatal), missed pong, goodbye/error, scrubbed dial errors
-    slackws_test.go      hello and frames, down before reconnect, missed pong, reconnect_url, rejected session, backoff
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
   sync/                  per-login sync: scheduler, coverage planners, crawl and reconcile units, live feed — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
@@ -140,7 +132,7 @@ tools.go                 build-tag import pins for vendored deps
 - Failure: stdout empty (a stream keeps its records so far), one `{"error":{"class","message","next_step","details"?}}` line on stderr. `failure.New` panics on an empty next step; next_step names the command or action that resolves it.
 - Reads answer from the local store only, never Slack, and never wait for sync. Every reply that relies on local state
   carries `freshness`: an array with one `wire.Freshness` block per scope (`conversation`, `thread`, `conversations`,
-  `members`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
+  `members`, `saved`, `read_markers`, `sections`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
   (current|hydrating|stale|gap|partial), `reason` (partial: left_private|not_member|plan_limit), `oldest_ts`,
   `older_remaining`, `newest_ts`, `reconciled_at`, `gap_pending`, `gap_before` {from,to}, `partial_by_design`,
   `rescanned_at`, `replies_pending`, `listed_at`. Build blocks in `internal/reads`; agent-facing meanings live in
@@ -162,7 +154,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 10 (file upload on send/reply, files download).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 11 (saved items, reminders, read markers, sections; last_read on conversations get and threads replies).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

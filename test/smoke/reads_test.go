@@ -69,7 +69,7 @@ func TestReadCommands(t *testing.T) {
 		return len(thread.Items) == 2
 	}, time.Minute, time.Second, "the posted thread never reached the archive")
 	assert.Equal(t, []string{parent, reply}, []string{thread.Items[0].TS, thread.Items[1].TS}, "parent first")
-	require.Len(t, thread.Freshness, 1)
+	require.Len(t, thread.Freshness, 2)
 	assert.Equal(t, wire.ScopeThread, thread.Freshness[0].Scope)
 	assert.Equal(t, parent, thread.Freshness[0].ThreadTS)
 

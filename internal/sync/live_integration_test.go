@@ -17,7 +17,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 func TestFeedGapIsReconciled(t *testing.T) {

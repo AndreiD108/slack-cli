@@ -31,7 +31,7 @@ fallback. Slack spaces posts about one per second per conversation; the
 daemon paces every request of a login.` + filesHelp + messageWrittenFields + writesHelp,
 		Args: cobra.ExactArgs(1),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	var text, blocks string
 	contentFlags(cmd, &text, &blocks)
 	up := uploadFlags(cmd)
@@ -44,10 +44,10 @@ daemon paces every request of a login.` + filesHelp + messageWrittenFields + wri
 		if err != nil {
 			return nil, err
 		}
-		id := attemptOr(attempt)
-		return writeWithin[wire.MessageWritten](cmd, deps, wire.PathMessageSend, id, wire.MessageSendRequest{
+		id := command.AttemptOr(attempt)
+		return command.WriteWithin[wire.MessageWritten](cmd, deps.Daemon, wire.PathMessageSend, id, wire.MessageSendRequest{
 			AttemptID: id, Conversation: args[0], Text: text, Blocks: b, Files: paths, FileTitles: up.titles,
-		}, writeTimeout+uploadWait(size))
+		}, command.WriteTimeout+uploadWait(size))
 	})
 	return cmd
 }
@@ -61,7 +61,7 @@ from messages history; replying to a message without replies starts its
 thread). --broadcast also shows the reply in the conversation.` + filesHelp + messageWrittenFields + writesHelp,
 		Args: cobra.ExactArgs(2),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	var text, blocks string
 	var broadcast bool
 	contentFlags(cmd, &text, &blocks)
@@ -76,11 +76,11 @@ thread). --broadcast also shows the reply in the conversation.` + filesHelp + me
 		if err != nil {
 			return nil, err
 		}
-		id := attemptOr(attempt)
-		return writeWithin[wire.MessageWritten](cmd, deps, wire.PathMessageReply, id, wire.MessageSendRequest{
+		id := command.AttemptOr(attempt)
+		return command.WriteWithin[wire.MessageWritten](cmd, deps.Daemon, wire.PathMessageReply, id, wire.MessageSendRequest{
 			AttemptID: id, Conversation: args[0], ThreadTS: args[1], Broadcast: broadcast, Text: text, Blocks: b,
 			Files: paths, FileTitles: up.titles,
-		}, writeTimeout+uploadWait(size))
+		}, command.WriteTimeout+uploadWait(size))
 	})
 	return cmd
 }
@@ -94,7 +94,7 @@ edited; Slack refuses others with class remote. The new content replaces the
 old completely: pass --blocks again to keep blocks.` + messageWrittenFields + writesHelp,
 		Args: cobra.ExactArgs(2),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	var text, blocks string
 	contentFlags(cmd, &text, &blocks)
 	command.Finite(cmd, "message_edited", func(cmd *cobra.Command, args []string) (any, error) {
@@ -102,8 +102,8 @@ old completely: pass --blocks again to keep blocks.` + messageWrittenFields + wr
 		if err != nil {
 			return nil, err
 		}
-		id := attemptOr(attempt)
-		return write[wire.MessageWritten](cmd, deps, wire.PathMessageEdit, id,
+		id := command.AttemptOr(attempt)
+		return command.Write[wire.MessageWritten](cmd, deps.Daemon, wire.PathMessageEdit, id,
 			wire.MessageEditRequest{AttemptID: id, Conversation: args[0], TS: args[1], Text: text, Blocks: b})
 	})
 	return cmd
@@ -118,10 +118,10 @@ leaves its replies; Slack shows a placeholder. Reply: attempt_id,
 conversation, ts.` + writesHelp,
 		Args: cobra.ExactArgs(2),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	command.Finite(cmd, "message_deleted", func(cmd *cobra.Command, args []string) (any, error) {
-		id := attemptOr(attempt)
-		return write[wire.MessageDeleted](cmd, deps, wire.PathMessageDelete, id,
+		id := command.AttemptOr(attempt)
+		return command.Write[wire.MessageDeleted](cmd, deps.Daemon, wire.PathMessageDelete, id,
 			wire.MessageTarget{AttemptID: id, Conversation: args[0], TS: args[1]})
 	})
 	return cmd

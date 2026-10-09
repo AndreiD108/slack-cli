@@ -15,8 +15,8 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 const (

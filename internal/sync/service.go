@@ -15,9 +15,9 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
 	"github.com/AndreiD108/slack-cli/internal/store"
 	"github.com/AndreiD108/slack-cli/internal/sync/live"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 // SyncerOptions configure a Syncer.
@@ -85,7 +85,7 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	if s.opts.Applier != nil {
 		f = live.New(login, live.Options{
 			Store: s.opts.Store, Applier: s.opts.Applier, Log: log, Now: s.opts.Now,
-			OnLive: onLive, OnUnknown: c.relist, Socket: s.opts.Socket, Keep: s.opts.KeepFrames,
+			OnLive: onLive, OnUnknown: c.relist, Refresh: c.refreshKind, Socket: s.opts.Socket, Keep: s.opts.KeepFrames,
 		})
 	}
 	s.mu.Lock()
@@ -293,6 +293,10 @@ type ReadState struct {
 	LiveSince     time.Time
 	ListedAt      time.Time
 	UsersListedAt time.Time
+	// Refreshed is when the last complete refresh of each organization
+	// resource (personal.Resources) started; absent before one and while an
+	// event the store could not apply waits for a later refresh.
+	Refreshed map[string]time.Time
 }
 
 // ReadState reports rt's feed and directory listing; zero when rt does not sync.
@@ -305,5 +309,8 @@ func (s *Syncer) ReadState(rt *session.Runtime) ReadState {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return ReadState{FeedLive: c.live, LiveSince: c.liveSince, ListedAt: c.listedAt, UsersListedAt: c.usersListedAt}
+	return ReadState{
+		FeedLive: c.live, LiveSince: c.liveSince, ListedAt: c.listedAt, UsersListedAt: c.usersListedAt,
+		Refreshed: c.confirmedRefreshes(),
+	}
 }

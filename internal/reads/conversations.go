@@ -8,7 +8,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
-	"github.com/AndreiD108/slack-cli/internal/resolve"
+	"github.com/AndreiD108/slack-cli/internal/reads/resolve"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
@@ -59,9 +59,13 @@ func (r *Reader) Conversation(ctx context.Context, s Scope, id string) (wire.Con
 	if err != nil {
 		return wire.ConversationReply{}, err
 	}
+	last, err := r.lastRead(ctx, s, c.ID, "")
+	if err != nil {
+		return wire.ConversationReply{}, err
+	}
 	return wire.ConversationReply{
-		Conversation: recs[0],
-		Freshness:    []wire.Freshness{s.directory(wire.ScopeConversations), hist},
+		Conversation: recs[0], LastRead: last,
+		Freshness: []wire.Freshness{s.directory(wire.ScopeConversations), hist, s.directory(wire.ScopeReadMarkers)},
 	}, nil
 }
 

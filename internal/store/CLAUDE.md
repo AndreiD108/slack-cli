@@ -19,6 +19,7 @@ migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
   0002_live.sql             gaps.from_ts (where reconciliation pages from), thread-parent partial index
   0003_attempts.sql         attempts: one row per remote mutation, state, Slack summary, stored outcome, unapplied local events
+  0004_personal.sql         saved_items (+ saved_deleted fences), read_markers, sections (+ sections_deleted), personal_changes
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
@@ -27,10 +28,11 @@ checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
-history_repo.go             History (top-level, newest first), Replies (after ts), Reactions, MessageFiles per message
+history_repo.go             History (top-level, newest first), Replies (after ts), NewestTS, Reactions, MessageFiles per message
 membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
+markers_repo.go             read markers per conversation ("" thread) and thread: ReplaceReadMarkers (whole set), SetReadMarker, ReadMarker
 messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets(+Conversations)
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
@@ -38,7 +40,11 @@ open.go                     Open: private dir/file, archive flock, escaped URI, 
 open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5
 pending.go                  Op, enqueue in the change's tx, Changed signal, PendingChanges, AckChanges, Collapse
 pending_test.go             per-container collapse, consumer writing during drain, drain on start after a crash
+personal_changes.go         per-resource last change time; refresh commits begun earlier refused (ErrRefreshRaced)
+personal_repo_test.go       saved/deletion fences, replace/filters/paging, markers replace, raced refreshes, section order, relink
 purge.go                    Purge: delete a team from every table with team_id, counts per table
+saved_repo.go               Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
+sections_repo.go            sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
 users_repo.go               UpsertUser, Users (filters, handle/id paging), User, MissingUsers (authors without a users row)
 wal_integration_test.go     (integration) readers see whole batches during a write burst
 writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope

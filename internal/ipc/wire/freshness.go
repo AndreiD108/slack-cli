@@ -6,6 +6,9 @@ const (
 	ScopeThread        = "thread"        // one thread's replies
 	ScopeConversations = "conversations" // the conversation directory
 	ScopeMembers       = "members"       // the member directory
+	ScopeSaved         = "saved"         // the login's Later list, reminders included
+	ScopeReadMarkers   = "read_markers"  // the login's read markers
+	ScopeSections      = "sections"      // the login's sidebar sections
 )
 
 // Freshness states. Only the conversation and thread scopes use gap and
@@ -51,7 +54,8 @@ type Freshness struct {
 	RescannedAt     string `json:"rescanned_at,omitempty"`
 	// RepliesPending: the thread has replies the archive has not fetched yet.
 	RepliesPending bool `json:"replies_pending,omitempty"`
-	// ListedAt is the last time the directory was read from Slack (RFC 3339).
+	// ListedAt is when the last complete read of a directory or
+	// organization resource from Slack started (RFC 3339).
 	ListedAt string `json:"listed_at,omitempty"`
 }
 

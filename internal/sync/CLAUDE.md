@@ -21,15 +21,20 @@ crawl_test.go                 membership via coverage, window→full paging, rec
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
 history.go                    one unit per conversation: window/full passes, kept range merge on join, commits fenced by membership revision
 integrity_test.go             write fence by generation, older replay, rejoin restarts window, identity gate, cursors, authors
-live/                         per-login feed: slackws connection, frames applied through internal/apply, disconnect gaps
+live/                         per-login feed: websocket connection, frames applied through internal/apply, disconnect gaps
   decode.go                   frame → apply.Event kind (message subtypes), conversation and ts a frame touches
   feed.go                     Feed: Run, Status (state, since, unhandled types), Drop, Frames (smoke); apply failure opens a gap, feed goes on
   feed_test.go                startup gap, applied event + drop gap from live checkpoint, unhandled/failed/unknown, stale session
   fixtures_test.go            replays every testdata/events capture in order: handled, no gaps, end state
   gaps.go                     OpenDisconnectGaps (every member conversation, one tx), apply_failed gap
+  slackws/                    one login's websocket: handshake, hello, pings, reconnect_url, backoff, drop; frames to caller
+    slackws.go                Run, Endpoint, Options (OnDown/OnLive/OnFrame/Fatal), missed pong, goodbye/error, scrubbed dial errors
+    slackws_test.go           hello and frames, down before reconnect, missed pong, reconnect_url, rejected session, backoff
 live_integration_test.go      (integration) fake socket: live events, drop, Slack changed while down, reconciled back to current
 membership.go                 conversations listing (start time); refresh: hourly, unknown id, feed live after listing; group DM members
 membership_test.go            relist after the feed goes live, group DM members read once
+personal.go                   personal/<resource> units: bootstrap first, refresh when stale/after live/hourly; refused → skipped
+personal_test.go              first run refreshes all, stale/live/age plans refresh class, refused resource not retried
 reconcile.go                  reconcile unit: history from gap start, absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan

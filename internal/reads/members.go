@@ -8,7 +8,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
-	"github.com/AndreiD108/slack-cli/internal/resolve"
+	"github.com/AndreiD108/slack-cli/internal/reads/resolve"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 

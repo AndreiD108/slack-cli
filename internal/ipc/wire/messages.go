@@ -141,9 +141,12 @@ type Reaction struct {
 
 // MessageList is the `messages history` and `threads replies` reply.
 type MessageList struct {
-	Items      []Message   `json:"items"`
-	NextCursor string      `json:"next_cursor,omitempty"`
-	Freshness  []Freshness `json:"freshness"`
+	Items      []Message `json:"items"`
+	NextCursor string    `json:"next_cursor,omitempty"`
+	// LastRead (threads replies) is the login's read marker in the thread;
+	// absent when the archive has none.
+	LastRead  string      `json:"last_read,omitempty"`
+	Freshness []Freshness `json:"freshness"`
 }
 
 // MessageReply is the `messages get` reply.

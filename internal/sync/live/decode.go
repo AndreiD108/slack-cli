@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
-	"github.com/AndreiD108/slack-cli/internal/slackws"
+	"github.com/AndreiD108/slack-cli/internal/sync/live/slackws"
 )
 
 // event turns a frame into the change it applies. A message subtype that

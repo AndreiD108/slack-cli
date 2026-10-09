@@ -19,15 +19,15 @@ Reply: attempt_id, conversation (id, input to messages send),
 conversation_kind (dm or group_dm), members (ids, the login left out).` + writesHelp,
 		Args: cobra.NoArgs,
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	var members []string
 	cmd.Flags().StringArrayVar(&members, "member", nil, "a member to include; repeat for a group DM")
 	command.Finite(cmd, "conversation_opened", func(cmd *cobra.Command, _ []string) (any, error) {
 		if len(members) == 0 {
 			return nil, command.UsageError(cmd, "open needs at least one --member")
 		}
-		id := attemptOr(attempt)
-		return write[wire.ConversationOpened](cmd, deps, wire.PathConversationOpen, id,
+		id := command.AttemptOr(attempt)
+		return command.Write[wire.ConversationOpened](cmd, deps.Daemon, wire.PathConversationOpen, id,
 			wire.ConversationOpenRequest{AttemptID: id, Members: members})
 	})
 	return cmd
@@ -49,10 +49,10 @@ Reply: attempt_id, conversation (id), member (whether the login is now a
 member), unchanged (true when it already was / was not; nothing changed).` + writesHelp,
 		Args: cobra.ExactArgs(1),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	command.Finite(cmd, kind, func(cmd *cobra.Command, args []string) (any, error) {
-		id := attemptOr(attempt)
-		return write[wire.MembershipChanged](cmd, deps, path, id, wire.ConversationTarget{AttemptID: id, Conversation: args[0]})
+		id := command.AttemptOr(attempt)
+		return command.Write[wire.MembershipChanged](cmd, deps.Daemon, path, id, wire.ConversationTarget{AttemptID: id, Conversation: args[0]})
 	})
 	return cmd
 }

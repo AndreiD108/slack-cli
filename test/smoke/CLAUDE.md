@@ -30,6 +30,7 @@ feed_test.go        feed lane: post seen from the feed, client-side drop, edit w
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
 mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delete, leave + join, self-DM send
+personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)

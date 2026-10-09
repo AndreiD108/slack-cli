@@ -117,7 +117,10 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 		return wire.MessageList{}, err
 	}
 	f.RepliesPending = parent.LatestReply != "" && store.CompareTS(parent.LatestReply, fetched) > 0
-	out.Freshness = []wire.Freshness{f}
+	if out.LastRead, err = r.lastRead(ctx, s, c.ID, parent.TS); err != nil {
+		return wire.MessageList{}, err
+	}
+	out.Freshness = []wire.Freshness{f, s.directory(wire.ScopeReadMarkers)}
 	return out, nil
 }
 

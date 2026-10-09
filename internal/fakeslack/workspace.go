@@ -23,6 +23,7 @@ type Workspace struct {
 	unlisted []string
 	clock    int64 // last ts handed out, in microseconds
 	files    fileState
+	personal personalState
 }
 
 // SimConversation describes one conversation of a Workspace.
@@ -264,7 +265,11 @@ func (w *Workspace) counts(Request) any {
 		if key == "" {
 			key = "channels"
 		}
-		out[key] = append(out[key], map[string]any{"id": c.ID, "latest": latest})
+		last, ok := w.personal.marks[c.ID]
+		if !ok {
+			last = "0000000000.000000"
+		}
+		out[key] = append(out[key], map[string]any{"id": c.ID, "latest": latest, "last_read": last})
 	}
 	return map[string]any{"ok": true, "channels": out["channels"], "ims": out["ims"], "mpims": out["mpims"]}
 }
@@ -368,7 +373,11 @@ func (w *Workspace) replies(r Request) any {
 		}
 		var objs []any
 		if inRange(p.TS, oldest, latest, inclusive) {
-			objs = append(objs, p.object())
+			o := p.object()
+			if last, ok := w.personal.threadMarks[[2]string{c.ID, p.TS}]; ok {
+				o["last_read"], o["subscribed"] = last, true
+			}
+			objs = append(objs, o)
 		}
 		for _, rep := range p.replies {
 			if inRange(rep.TS, oldest, latest, inclusive) {

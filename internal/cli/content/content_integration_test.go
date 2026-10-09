@@ -120,7 +120,7 @@ func TestReadsThroughDaemon(t *testing.T) {
 			return false
 		}
 		r.decode(t, &conv)
-		return len(conv.Freshness) == 2 && conv.Freshness[1].State == wire.FreshCurrent
+		return len(conv.Freshness) == 3 && conv.Freshness[1].State == wire.FreshCurrent
 	}, 30*time.Second, 20*time.Millisecond, "C1 hydrated and reconciled with the feed live")
 	assert.Equal(t, wire.ScopeConversations, conv.Freshness[0].Scope)
 	assert.Equal(t, wire.FreshCurrent, conv.Freshness[0].State, "listed since start, feed live")
@@ -188,8 +188,9 @@ func TestReadsThroughDaemon(t *testing.T) {
 	var thread wire.MessageList
 	e.run("threads", "replies", "C1", at(4)).decode(t, &thread)
 	assert.Equal(t, []string{at(4), at(10), at(11)}, ids(thread.Items, func(m wire.Message) string { return m.TS }))
-	require.Len(t, thread.Freshness, 1)
+	require.Len(t, thread.Freshness, 2)
 	assert.Equal(t, wire.ScopeThread, thread.Freshness[0].Scope)
+	assert.Equal(t, wire.ScopeReadMarkers, thread.Freshness[1].Scope)
 	assert.False(t, thread.Freshness[0].RepliesPending)
 
 	for _, tc := range []struct {

@@ -18,6 +18,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/mutate"
+	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -86,7 +87,9 @@ func Run(ctx context.Context, opts Options) error {
 		events = bus.New()
 	}
 	smoke := config.SmokeRoot(paths, os.Getenv)
-	applier := apply.New(db, events, apply.Slack())
+	handlers := apply.Slack()
+	personal.Register(handlers)
+	applier := apply.New(db, events, handlers)
 	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: applier, Bus: events}
 	if smoke {
 		syncOpts.KeepFrames = smokeFrames
@@ -128,7 +131,7 @@ func Run(ctx context.Context, opts Options) error {
 		st := syncer.ReadState(rt)
 		return reads.Scope{
 			TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
-			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt,
+			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
 		}
 	}
 	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Scope: scope}

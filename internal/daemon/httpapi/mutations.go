@@ -58,6 +58,7 @@ func (m *Mutations) Routes(mux *http.ServeMux) {
 		return m.Mutator.SetMember(ctx, l, req, false)
 	}))
 	mux.HandleFunc("GET "+wire.PathAttemptGet, m.attempt)
+	m.personalRoutes(mux)
 }
 
 // mutation decodes a T body after consent and runs it for the verified login.

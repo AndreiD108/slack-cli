@@ -46,20 +46,29 @@ type crawl struct {
 	verified      bool // auth.test answered the login's team and user
 	live          bool // the feed is connected; reconciliation waits for it
 	bootstrapped  bool
-	plan          *string           // workspace plan; nil until bootstrap reads it
-	activity      map[string]string // conversation → Slack's latest message ts
-	missing       map[string]bool   // authors to fetch with users.info
-	tried         map[string]bool   // authors users.info could not resolve this run
-	listedAt      time.Time         // start of the last complete conversations listing
-	usersListedAt time.Time         // start of the last complete users listing
-	liveSince     time.Time         // when the feed last went live
-	relisted      map[string]bool   // unknown conversations that brought a listing forward
-	groupsTried   map[string]bool   // group DMs whose members Slack refused this run
-	wake          *time.Timer       // re-plans when the next refresh or rescan comes due
+	plan          *string              // workspace plan; nil until bootstrap reads it
+	activity      map[string]string    // conversation → Slack's latest message ts
+	missing       map[string]bool      // authors to fetch with users.info
+	tried         map[string]bool      // authors users.info could not resolve this run
+	listedAt      time.Time            // start of the last complete conversations listing
+	usersListedAt time.Time            // start of the last complete users listing
+	liveSince     time.Time            // when the feed last went live
+	relisted      map[string]bool      // unknown conversations that brought a listing forward
+	groupsTried   map[string]bool      // group DMs whose members Slack refused this run
+	refreshedAt   map[string]time.Time // organization resource → start of its last complete refresh
+	stale         map[string]bool      // organization resources an event could not complete
+	dirty         map[string]time.Time // organization resource → last event it could not complete, until a later refresh
+	unavailable   map[string]bool      // organization resources Slack refused this run
+	wake          *time.Timer          // re-plans when the next refresh or rescan comes due
 }
 
 func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
-	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}, relisted: map[string]bool{}, groupsTried: map[string]bool{}}
+	c := &crawl{
+		login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{},
+		relisted: map[string]bool{}, groupsTried: map[string]bool{}, refreshedAt: map[string]time.Time{}, stale: map[string]bool{},
+		dirty:       map[string]time.Time{},
+		unavailable: map[string]bool{},
+	}
 	c.sched = NewScheduler(Options{
 		Planners: []Planner{c.planAll},
 		Workers:  workers,
@@ -119,12 +128,22 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	if len(units) == 0 {
 		var rescan time.Time
 		units, rescan = c.planUnjoined(rows)
-		if !rescan.IsZero() && (wake.IsZero() || rescan.Before(wake)) {
-			wake = rescan
-		}
+		wake = earlier(wake, rescan)
 	}
-	c.arm(wake)
+	c.mu.Lock()
+	own, due := c.planPersonal()
+	c.mu.Unlock()
+	units = append(units, own...)
+	c.arm(earlier(wake, due))
 	return units, nil
+}
+
+// earlier is the earlier of two times; a zero time is never earlier.
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
 }
 
 // arm schedules a re-plan at at; zero cancels it.

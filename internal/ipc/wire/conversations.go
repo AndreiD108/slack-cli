@@ -89,11 +89,14 @@ type ConversationList struct {
 	Freshness  []Freshness    `json:"freshness"`
 }
 
-// ConversationReply is the `conversations get` reply: the conversation and
-// the freshness of its history.
+// ConversationReply is the `conversations get` reply: the conversation, the
+// login's read marker, and the freshness of both.
 type ConversationReply struct {
 	Conversation Conversation `json:"conversation"`
-	Freshness    []Freshness  `json:"freshness"`
+	// LastRead is the login's read marker: everything at or before it is
+	// read. Absent when the archive has none.
+	LastRead  string      `json:"last_read,omitempty"`
+	Freshness []Freshness `json:"freshness"`
 }
 
 // ConversationMatches is the `conversations resolve` reply: every exact match.

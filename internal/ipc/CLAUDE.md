@@ -30,6 +30,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies
   messages.go        history/get/replies paths and queries, Message (mentions, links, files, reactions), cursor commands
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
+  personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error

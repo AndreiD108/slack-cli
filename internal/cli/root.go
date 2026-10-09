@@ -16,6 +16,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
 	"github.com/AndreiD108/slack-cli/internal/cli/content"
 	"github.com/AndreiD108/slack-cli/internal/cli/files"
+	"github.com/AndreiD108/slack-cli/internal/cli/personal"
 	synccli "github.com/AndreiD108/slack-cli/internal/cli/sync"
 	"github.com/AndreiD108/slack-cli/internal/cli/watch"
 	"github.com/AndreiD108/slack-cli/internal/config"
@@ -109,6 +110,7 @@ func NewRoot(opts Options) *cobra.Command {
 	)
 	root.AddCommand(content.NewGroups(content.Deps{Daemon: opts.Deps.Daemon})...)
 	root.AddCommand(files.NewGroup(files.Deps{Daemon: opts.Deps.Daemon}))
+	root.AddCommand(personal.NewGroups(personal.Deps{Daemon: opts.Deps.Daemon})...)
 	root.AddCommand(watch.NewCommand(watch.Deps{Daemon: opts.Deps.Daemon}))
 	return root
 }

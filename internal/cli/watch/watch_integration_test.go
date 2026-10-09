@@ -186,7 +186,7 @@ func setup(t *testing.T, b *bus.Bus) (e *env, srv *fakeslack.Server, sock *fakes
 		r := e.run("conversations", "get", "C1")
 		var c wire.ConversationReply
 		return r.code == 0 && json.Unmarshal([]byte(r.stdout), &c) == nil &&
-			len(c.Freshness) == 2 && c.Freshness[1].State == wire.FreshCurrent
+			len(c.Freshness) == 3 && c.Freshness[1].State == wire.FreshCurrent
 	}, 30*time.Second, 20*time.Millisecond, "general reconciled with the feed live")
 	return e, srv, sock, parent, stop
 }

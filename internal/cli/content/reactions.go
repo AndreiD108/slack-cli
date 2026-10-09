@@ -34,10 +34,10 @@ func reactionCmd(deps Deps, add bool) *cobra.Command {
 		Long:  short + `, by conversation, the message's ts, and emoji name.` + reactionFields + writesHelp,
 		Args:  cobra.ExactArgs(3),
 	}
-	attempt := writeFlags(cmd)
+	attempt := command.WriteFlags(cmd)
 	command.Finite(cmd, kind, func(cmd *cobra.Command, args []string) (any, error) {
-		id := attemptOr(attempt)
-		return write[wire.ReactionWritten](cmd, deps, path, id,
+		id := command.AttemptOr(attempt)
+		return command.Write[wire.ReactionWritten](cmd, deps.Daemon, path, id,
 			wire.ReactionRequest{AttemptID: id, Conversation: args[0], TS: args[1], Name: args[2]})
 	})
 	return cmd

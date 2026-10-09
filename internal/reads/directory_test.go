@@ -83,8 +83,10 @@ func TestConversationGetAndResolve(t *testing.T) {
 	got, err := r.Conversation(ctx, s, "C1")
 	require.NoError(t, err)
 	assert.Equal(t, "general", got.Conversation.Name)
-	require.Len(t, got.Freshness, 2)
+	require.Len(t, got.Freshness, 3)
 	assert.Equal(t, wire.ScopeConversation, got.Freshness[1].Scope)
+	assert.Equal(t, wire.ScopeReadMarkers, got.Freshness[2].Scope)
+	assert.Empty(t, got.LastRead, "no marker stored yet")
 	assert.Equal(t, wire.FreshHydrating, got.Freshness[1].State, "a joined conversation starts hydrating")
 
 	write(t, r.Store, func(tx *store.TeamTx) error { return tx.SetMembers("G1", []string{"U1", "U3"}) })

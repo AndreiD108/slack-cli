@@ -25,8 +25,13 @@ messages.go          Send/Reply (files via attach), Edit, Delete; locate via his
 messages_test.go     send/reply/broadcast stored at once, edit/delete stored and unstored replies, checks, normalText
 mutate.go            Mutator, Login (pinned scope), run: reservation, replay, pinned send, 90 s budget, recheck, apply, record
 mutate_test.go       reservation first, duplicate, replay, stale/relogin, lost reply, mismatch vs unread, spent budget, local_pending
+personal_test.go     saved add/complete/remove, missing item sends nothing, reminders (text, message), unsupported method, marks
 reactions.go         React: before/after diff of the login's reactions (Slack stores aliases canonically)
 reactions_test.go    alias add/remove/unchanged, read-before-write failure, reacted table
+read.go              Mark: conversation via conversations.mark, thread via subscriptions.thread.mark; client.counts/parent check
+saved.go             Later writes: saved add/complete/remove, reminders add/complete/delete; saved.list walks; lookup before delete
+sections.go          section create/rename/move/delete (built-ins refused in send), channels add/remove; get read-back
+sections_test.go     lifecycle with sidebar order, built-ins refused, unknown section not_found, bulkUpdate mismatch → conflict
 ```
 <!-- END FILE TREE -->
 

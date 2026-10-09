@@ -31,6 +31,9 @@ type Scope struct {
 	LiveSince     time.Time
 	ListedAt      time.Time
 	UsersListedAt time.Time
+	// Refreshed is when the last complete refresh of each organization
+	// resource started, keyed by its freshness scope; absent before one.
+	Refreshed map[string]time.Time
 }
 
 // conversation reads one conversation; a missing id is not_found naming
@@ -70,9 +73,14 @@ func (r *Reader) freshness(ctx context.Context, s Scope, c store.Conversation) (
 }
 
 func (s Scope) directory(scope string) wire.Freshness {
-	listed := s.ListedAt
-	if scope == wire.ScopeMembers {
+	var listed time.Time
+	switch scope {
+	case wire.ScopeConversations:
+		listed = s.ListedAt
+	case wire.ScopeMembers:
 		listed = s.UsersListedAt
+	default:
+		listed = s.Refreshed[scope]
 	}
 	return directoryBlock(scope, listed, s.LiveSince, s.FeedLive)
 }

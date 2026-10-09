@@ -22,6 +22,7 @@ integration_test.go           (integration) wrappers over fakeslack fixtures, sh
 methods_boot.go               auth.test, client.userBoot, client.counts
 methods_files.go              files.getUploadURLExternal, completeUploadExternal (once), files.info; FileObject shares
 methods_conversations.go      conversations.list/history/replies/members, page iterators, HistoryLimit=999
+methods_personal.go           saved.*, reminders.add, conversations/thread mark, thread marks, users.channelSections.*
 methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3xx = cookie_rejected
 methods_users.go              users.list (paged), users.info
 methods_write.go              chat.postMessage/update/delete, reactions add/remove/get, conversations open/join/leave/info

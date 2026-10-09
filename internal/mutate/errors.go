@@ -24,6 +24,14 @@ var notFoundCodes = map[string]string{
 	"thread_not_found":  "check the thread parent's ts with `slack-cli messages get <conversation> <ts>`",
 	"user_not_found":    "check the member with `slack-cli members resolve <member>`",
 	"users_not_found":   "check each member with `slack-cli members resolve <member>`",
+	"saved_not_found":   "list the login's Later items with `slack-cli saved list` or `slack-cli reminders list`",
+	"section_not_found": "list the login's sections with `slack-cli sections list`",
+}
+
+// unsupportedCodes are Slack errors meaning the method is not available to
+// a browser session on this workspace.
+var unsupportedCodes = map[string]bool{
+	"unknown_method": true, "method_deprecated": true, "not_allowed_token_type": true, "missing_scope": true,
 }
 
 // usageCodes are Slack errors about the request's content.
@@ -50,6 +58,11 @@ func slackFailure(err error, l Login, op string) *failure.Error {
 	}
 	if se, ok := errors.AsType[*slackapi.SlackError](err); ok {
 		details := map[string]any{"slack_error": se.Code}
+		if unsupportedCodes[se.Code] {
+			details["unsupported"], details["slack_method"] = true, se.Method
+			return failure.New(failure.Remote, fmt.Sprintf("%s is unsupported: Slack refused %s for this login's session (%s)", op, se.Method, se.Code),
+				"nothing was changed; do this in the Slack client instead").WithDetails(details)
+		}
 		if next, ok := notFoundCodes[se.Code]; ok {
 			return failure.New(failure.NotFound, fmt.Sprintf("Slack refused %s: %s", op, se.Code), next).WithDetails(details)
 		}
