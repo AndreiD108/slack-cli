@@ -11,8 +11,10 @@ import (
 
 const messageFields = `
 
-Message fields: conversation, ts (with conversation, input to messages get),
-thread_ts (on thread parents and replies; input to threads replies),
+Message fields: conversation, ts (with conversation, input to messages get
+and reactions add; a top-level message's ts is the thread_ts that messages
+reply takes), thread_ts (on thread parents and replies; input to threads
+replies and messages reply),
 reply_count, latest_reply, author {id, name} (id feeds members get; B...
 ids are bots), subtype, text (Slack mrkdwn), deleted, edited_ts, mentions
 [{type: user|channel|usergroup|broadcast, id, name}], links [{url, label}],
@@ -95,8 +97,9 @@ func repliesCmd(deps Deps) *cobra.Command {
 thread_ts is the parent's ts; a reply's ts selects its whole thread. Later
 pages (--cursor) hold replies only. Deleted replies are left out; a deleted
 parent comes back with deleted true. Reply: items, next_cursor (newer
-replies remain), freshness of the thread (replies_pending: Slack has replies
-not stored yet).` + messageFields + command.ReadsHelp,
+replies remain), last_read (the login's read marker in the thread: replies
+at or before it are read; absent when unknown), freshness of the thread
+(replies_pending: Slack has replies not stored yet).` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(2),
 	}
 	var q wire.RepliesQuery

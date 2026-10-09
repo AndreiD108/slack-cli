@@ -1,0 +1,194 @@
+---
+name: slack-cli
+description: Read, search, and act in Slack through the `slack-cli` command — find messages, read channels, DMs, and threads, reply, send, react, edit or delete with the human's consent code, download or upload attachments, watch a channel or thread live, and manage saved items, reminders, read state, and sidebar sections. Use when the user asks about Slack content or wants something done in Slack ("what did Ana say about the release in Slack", "reply in that thread", "watch #deploys for replies"). Not for writing Slack apps, bots, or Slack API code.
+---
+
+# slack-cli
+
+`slack-cli` is a Slack client built for agents. A daemon, installed and run by the human, holds the
+Slack session and a local archive of the workspace; every `slack-cli` command talks to that daemon.
+
+Exact flags and reply fields live in each command's `--help`, which is authoritative: read the leaf
+help before you use a command for the first time. Help is free: it never touches the network or the
+daemon. This skill is the map and the rules.
+
+## Ground rules
+
+- **Reads are local.** `search`, `messages`, `threads`, `conversations`, `members`, `saved`,
+  `reminders list`, and `sections list` answer from the archive, never from Slack, and never wait for
+  sync. There is no "fetch live" flag and no "sync now" command; sync runs on its own.
+- **The archive grows toward full history but is never guaranteed complete.** Every read reply
+  carries `freshness`; read it before you tell the user something does not exist (see Trusting a
+  result).
+- **Reads take ids.** Turn a name into an id with `conversations resolve <name>` or
+  `members resolve <name>`. Resolvers match exactly and never guess; several matches mean you pick
+  by id, kind, or email, never by position. Writes, `search`, and `watch` also accept an exact name,
+  `#name`, or `@member` (that member's DM).
+- **Output.** A finite command prints one JSON document on stdout. `watch` prints NDJSON. A failure
+  prints nothing on stdout and one `{"error":{class,message,next_step,details}}` line on stderr.
+  Do what `next_step` says; it names the command or the human action that fixes the failure.
+- **Logins.** Commands act for the active login. `slack-cli auth list` shows the logins;
+  `--login <name>` picks another one for a single command.
+
+## Common flows
+
+| Goal | Commands | Fields to carry forward |
+|---|---|---|
+| Find something said | `search <words> [filters]` | `results[].conversation`, message `ts` and `thread_ts`, `files[].id` |
+| Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
+| Read a thread | `threads replies <conversation-id> <thread_ts>` | the parent comes first, then replies oldest first |
+| Reply in a thread | `messages reply <conversation> <thread_ts> --text ... --consent-code <code>` | `thread_ts` is the parent's ts; the ts of a message with no replies starts a thread on it |
+| Post to a channel or person | `messages send <conversation> --text ...`; for a person with no DM yet, `conversations open --member <member>` first | `conversation` from `open` |
+| Look up a person | `members resolve <name or email>` | `id` feeds `search --user`, `--dm`, and `conversations open --member` |
+| Page a list | rerun with `--cursor <next_cursor>` and the same arguments | `next_cursor` is absent on the last page |
+
+Message text is Slack mrkdwn: `<@U123>` mentions a member, `<#C123>` a channel. `members get U123`
+names an id you meet in text.
+
+## Trusting a result
+
+Each `freshness` block covers one scope (a conversation, a thread, or a directory such as
+`members`). The `state` field tells you how far to trust absence:
+
+| state | Meaning | What you can claim |
+|---|---|---|
+| `current` | Stored history matches Slack and live updates are applied | Messages after `oldest_ts` are stored, subject to the notes below |
+| `hydrating` | History is still being fetched (latest 30 days first, then older) | Recent messages are likely present; older ones may be missing |
+| `stale` | The live feed is down; recent changes may be missing | Say the data may be behind |
+| `gap` | A known missing range is waiting for reconciliation | Say messages in that range may be missing |
+| `partial` | Frozen; `reason` says why: `left_private` (the login left this private channel), `not_member` (Slack shows only name and topic to non-members), `plan_limit` (the workspace plan hides older history) | Only what is stored exists for you |
+
+- `older_remaining: false` means Slack returns nothing older than `oldest_ts`. With `reason:
+  plan_limit`, older messages may exist but are out of reach.
+- `gap_before {from, to}` can appear even on a `current` scope: a past outage, so edits, deletes,
+  and reactions on messages in that range may be missing.
+- A thread block with `replies_pending: true` is missing replies that Slack has.
+- Public channels the login has not joined have `partial_by_design: true`: no live updates, read
+  again about once a day (`rescanned_at`).
+- `slack-cli sync status` shows overall progress per login. When a scope is not `current`, tell the
+  user "not found in what is stored so far", not "it does not exist". Never wait or poll for sync
+  to finish unless the user asks you to.
+
+## Writes and the consent code
+
+Every command that changes Slack needs `--consent-code <code>`. Only the human knows the code; each
+login has its own.
+
+- Ask the human for the code when you first need to write. Use it only for the writes the human
+  asked for. Never write it to a file, a note, or memory, and never guess one.
+- A class `consent` failure means the code is missing or wrong: ask the human again.
+- Each write is recorded as an attempt before it is sent, sent once, then read back from Slack.
+  A success reply carries `attempt_id`.
+- A failure carries `details.attempt_id` and `details.attempt_state`:
+  - `failed`: Slack did not apply it. Fix the cause that `next_step` names, then you may run it again.
+  - `uncertain` or `unknown`: Slack may have applied it. **Do not run the write again.** Do the check
+    `next_step` names (a read, or `slack-cli attempts get <attempt_id>`) first.
+- `--attempt-id <id>` with an earlier attempt's id returns that attempt's recorded outcome and never
+  sends again. Rerunning without it is a new write: a second message, a second reply.
+- Class `conflict` on a write: Slack accepted it, but the read-back disagrees; `details.observed`
+  holds what Slack has.
+- A reply with `local_pending: true`: Slack has the change, the archive does not yet. Reads catch up
+  through sync; do not repeat the write.
+
+Writes: `messages send|reply|edit|delete`, `reactions add|remove`, `conversations open|join|leave`,
+`saved add|complete|remove`, `reminders add|complete|delete`, `read mark|unmark|mark-thread|unmark-thread`,
+`sections create|rename|move|delete|add|remove`. Edit and delete work only on the login's own
+messages.
+
+## Search
+
+`slack-cli search <words>... [filters]` searches stored messages. Use `--format prose` to read
+results compactly (it keeps ids and ts); use the default JSON when you need to pass fields on.
+
+- Words are ORed and matched as whole words: "deploy" does not match "deployed". Search the word
+  forms you expect, for example `search deploy deployed deploying`.
+- Default scope: every channel, private channel, DM, and group DM the login is in.
+  `--include-unjoined` adds public channels the login is not in. A `--channel` that names one of
+  those searches it without the flag.
+- Narrow with `--channel`, `--user <member>`, `--dm <member>`, `--kind channel|private|dm|group_dm`,
+  `--since`, `--until`. Repeating a flag means "either"; different flags must all match. All direct
+  conversations: `--kind dm --kind group_dm`.
+- Results group by conversation, then ISO week, day, and unit: a `thread` (the parent, then the
+  matching replies) or a `run` (top-level messages of one day). `padding.before` and `padding.after`
+  are context, not matches.
+- Without `--limit`, at most 100 matches are ranked and cut where relevance drops sharply.
+  `--limit N` returns the best N with no cut.
+- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed.
+  `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a larger
+  `--limit` or a tighter filter.
+- `status`: `ok`, `degraded` (results, but `footers` say some may be missing), or `no_match`.
+  Footers: `hydrating` (those conversations are not current or not fully indexed), `gap` (see
+  `gaps[]`), `semantic_unavailable` (meaning-based matching is off right now; keyword results only),
+  `embedder_changed` (meaning-based matches may be missing while the index rebuilds).
+- On `no_match` or a thin result, say "not found in what is stored" unless every searched scope
+  is `current`, no `hydrating` or `gap` footer is present, and the time range is after each
+  scope's `oldest_ts`. Search also covers only the default scope unless you widened it.
+
+## Watch
+
+`slack-cli watch` streams live changes as NDJSON until it is stopped. Run it as a background process
+and read its stdout line by line; it never exits on its own while the feed is healthy.
+
+- Select with `--conversation <id or name>` and `--thread <conversation>:<thread_ts>` (both
+  repeatable; an event matches if it is in any of them), and `--kinds` (a comma list of `messages`,
+  `replies`, `reactions`, `membership`, `conversation`, `users`). With no `--conversation` or
+  `--thread`, it watches the whole workspace, which is noisy.
+- A watch starts now and never replays. To catch everything, start the watch first, then read
+  `messages history` or `threads replies` for what came before. A new message can then appear in
+  both; an `event`'s `ts` names the message it affects, so edits and reactions repeat a `ts` and
+  are not duplicates.
+- Records by `kind`: `subscribed` (first line; `feed_live: false` means events start when the feed
+  connects), `event` (`type`, `group`, `conversation`, `thread_ts`, `ts`, Slack's `payload`), `gap`
+  (events were missed: read `messages history --since <from_ts or at>` once that conversation's
+  freshness is `current`), and the last lines `login_expired` or `closed`, after which the command
+  fails with a `next_step`.
+- Read markers are not watchable.
+
+## Attachments
+
+- Download: `slack-cli files download <file_id> --out <path>`. `file_id` is `files[].id` from a
+  message or search result. `--out` is a new file path or an existing directory; an existing file is
+  never replaced (class `conflict`). The body goes only to disk. No consent code is needed.
+- Upload: `messages send` or `messages reply` with `--file <path>` (repeatable) and `--text` as the
+  caption; `--file-title` sets titles by position. Not with `--blocks` or `--broadcast`. The upload is
+  a write, so it needs the consent code. The reply's `files` holds the new file ids.
+
+## Saved items, reminders, read state, sections
+
+Each group's `--help` describes its ids and fields. What surprises agents:
+
+- Reminders are items in Slack's Later list. `reminders list` shows Later items with a due time.
+  `reminders complete|delete` take the `id` from that list; a reminder on a saved message has no id,
+  so use `saved complete|remove <conversation> <ts>` for it.
+- Saved messages are named by `<conversation> <ts>`; there is no separate saved-item id.
+- Read markers show as `last_read` on `conversations get` and `threads replies`; `last_read` is
+  absent when the archive does not know the marker.
+- Sections are selected by `id` from `sections list`, never by name. A `sections remove` on a section
+  whose `conversations_truncated` is true can end `uncertain`; check with `attempts get <id>`.
+
+## Errors
+
+Every failure has `next_step`; do it. By class:
+
+| class (exit) | Do this |
+|---|---|
+| `usage` (2) | Fix the arguments; read the command's `--help`. An ambiguous name lists `details.candidates` |
+| `auth` (3) | The login expired or is missing. Only the human can log in: relay the `slack-cli auth login <workspace>` step from `next_step`. Do not run it yourself; it needs a terminal and a browser cookie |
+| `consent` (4) | Ask the human for the consent code of that login |
+| `not_found` (5) | Resolve the name to an id, or check freshness: it may not be stored yet |
+| `conflict` (6) | The target already exists (downloads) or Slack disagrees with the write; read `details` |
+| `remote` (7) | Slack refused. `details.unsupported: true` means this browser session cannot use that Slack feature |
+| `daemon` (8) | The daemon is not running or is out of date. Relay `next_step` (a `systemctl` or `launchctl` command) to the human; never start the daemon yourself |
+| `internal` (1) | A bug; report the message to the user |
+
+## Not available
+
+These do not exist in this version; do not search the help for them:
+
+- Canvases, Lists, pins, bookmarks, tabs, drafts, followed threads, favorites, custom emoji lists.
+- File listing, sharing, or deleting beyond send and reply attachments; clips.
+- Scheduled messages, forwarding or sharing messages, mentions or activity inbox queries.
+- Your own profile, status, presence, or do-not-disturb; user groups.
+- Workflows, slash commands, shortcuts, message actions, huddles and calls, Slack AI features.
+- Workspace administration, app installation, OAuth, and raw Slack API calls.
+- Summaries: the CLI returns messages; you do the reading.

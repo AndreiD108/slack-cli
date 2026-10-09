@@ -26,13 +26,13 @@ func markCmd(deps Deps, read, thread bool) *cobra.Command {
 		use += "-thread"
 		args, where = " <conversation> <thread_ts>", "thread thread_ts of conversation"
 	}
-	short, long := "Mark a "+map[bool]string{false: "conversation", true: "thread"}[thread]+" read", `Mark the `+where+` read through --ts (default: the newest message
-of it in the local archive).`
+	short, long := "Mark a "+map[bool]string{false: "conversation", true: "thread"}[thread]+" read", `Mark the `+where+`
+read through --ts (default: its newest message in the local archive).`
 	tsUse := " [--ts <ts>]"
 	if !read {
 		short = "Mark a " + map[bool]string{false: "conversation", true: "thread"}[thread] + " unread from a message"
-		long = `Make --ts and every later message of the ` + where + ` unread: the
-marker moves to just before --ts, as Slack's "mark unread" does.`
+		long = `Make --ts and every later message of the ` + where + `
+unread: the marker moves to just before --ts, as Slack's "mark unread" does.`
 		tsUse = " --ts <ts>"
 	}
 	cmd := &cobra.Command{

@@ -40,7 +40,7 @@ func downloadCmd(deps Deps) *cobra.Command {
 		Use:   "download <file_id> --out <path>",
 		Short: "Download a file to a path",
 		Long: `Download the file with id file_id (the files[].id field of messages get,
-messages history, or threads replies) to --out. --out names the file to
+messages history, threads replies, or search) to --out. --out names the file to
 create, or an existing directory, which gets the file's Slack name. An
 existing file is never replaced: the command fails with class conflict.
 The body goes to disk only, never to stdout; a failed or interrupted

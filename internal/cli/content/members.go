@@ -11,8 +11,9 @@ import (
 
 const memberFields = `
 
-Member fields: id (input to members get; matches author.id and mention ids
-in messages), handle, display_name, real_name, email, title, timezone
+Member fields: id (input to members get, conversations open --member, and
+search --user and --dm; matches author.id and mention ids in messages;
+<@id> in message text mentions the member), handle, display_name, real_name, email, title, timezone
 (IANA), deleted (deactivated), bot.`
 
 func membersGroup(deps Deps) *cobra.Command {

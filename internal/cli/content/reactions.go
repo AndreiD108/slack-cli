@@ -8,12 +8,13 @@ import (
 )
 
 const reactionFields = `
-
-name is the emoji name without colons. Slack stores some aliases under
-their canonical name (thumbsup is stored as +1); add and remove accept
-either. Reply: attempt_id,
-conversation, ts, name (the name Slack stored), unchanged (true when the
-login's reaction was already in that state; nothing changed).`
+<conversation> and <ts> come from a message (messages history, threads
+replies, or search). <name> is the emoji name without colons. Slack stores
+some aliases under their canonical name (thumbsup is stored as +1); add and
+remove accept either.
+Reply: attempt_id, conversation, ts, name (the name Slack stored),
+unchanged (true when the login's reaction was already in that state;
+nothing changed).`
 
 func reactionsGroup(deps Deps) *cobra.Command {
 	g := command.Group("reactions", "Add or remove the login's emoji reactions",
@@ -31,7 +32,7 @@ func reactionCmd(deps Deps, add bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use + " <conversation> <ts> <name>",
 		Short: short,
-		Long:  short + `, by conversation, the message's ts, and emoji name.` + reactionFields + writesHelp,
+		Long:  short + "." + reactionFields + writesHelp,
 		Args:  cobra.ExactArgs(3),
 	}
 	attempt := command.WriteFlags(cmd)

@@ -39,8 +39,9 @@ freshness: one block per scope the reply answers from.
                    partial: frozen, see reason
   reason           left_private, not_member, or plan_limit
   oldest_ts        how far back stored history reaches
-  older_remaining  false once Slack has nothing older than oldest_ts: an
-                   older message missing here does not exist
+  older_remaining  false once Slack returns nothing older than oldest_ts;
+                   with reason plan_limit, older history may still exist
+                   but is out of reach
   newest_ts        stored history is complete up to here (history, live
                    events, or reconciliation; may be newer than any message)
   reconciled_at    last reconciliation with Slack

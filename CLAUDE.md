@@ -119,6 +119,9 @@ scripts/                 repository scripts
         loginctl         Linger=no
         systemctl        --user start/restart run the installed version; disable stops (STUB_STOP_FAILS/IGNORED)
         uname            prints $STUB_OS
+skills/                  agent-facing companion skills, installed by symlink into ~/.claude/skills
+  slack-cli/             the only agent-facing document besides --help
+    SKILL.md             doorway, ground rules, flows and field chaining, freshness, consent, search, watch, errors, non-goals
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
@@ -171,6 +174,8 @@ tools.go                 build-tag import pins for vendored deps
 - `--login <name>` is global (`command.Login`); without it the active login applies. Login-scoped daemon calls send it as `X-Slack-CLI-Login` (`client.Call.Login`).
 - Help is plain text, exit 0, and never authenticates, starts the daemon, creates state, or touches the network. `cli.Dependencies` fields must be functions called only inside command bodies; the help audit fails otherwise.
 - No color, spinners, tables, or decorative prose; human text only in the `auth` group.
+- Leaf help is the authoritative signature source; `skills/slack-cli/SKILL.md` is the map. A change to a command,
+  flag, reply field, error class, or freshness state the skill names updates the skill in the same change.
 
 ## Daemon IPC contract
 

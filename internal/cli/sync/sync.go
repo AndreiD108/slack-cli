@@ -24,15 +24,17 @@ type Deps struct {
 	Daemon   func() (*client.Client, error)
 }
 
-const groupLong = `Synchronization copies a login's Slack history into the daemon's local
-archive, newest first: identity, conversations, and users; the latest 30
-days of every conversation the login is a member of, with threads; then their
-full history; last, the history of public channels the login is not in, read
-again every 24h by default because they get no live updates. Membership is
-re-read every hour: a joined channel is hydrated like any member
-conversation, a left public channel goes back to rescans, and a left private
-channel keeps what is stored and stops. Every login syncs unless disabled. Reads and searches answer from the archive, so "sync status"
-tells whether "no match" can mean "not synchronized that far yet".`
+const groupLong = `Every login syncs on its own unless disabled; agents never need to start or
+wait for it. Reads and searches answer from what the archive holds now, so
+check ` + "`sync status`" + ` (or a reply's freshness) before treating "no match" as
+"does not exist".
+
+Order: conversations and users first; then the latest 30 days of every
+conversation the login is in, with threads; then their full history; last,
+public channels the login is not in, which get no live updates and are
+read again every 24h by default. Membership changes are picked up within
+the hour: a joined channel is fetched like any member conversation, and a
+left private channel keeps what is stored.`
 
 // NewGroup builds the sync command group.
 func NewGroup(deps Deps) *cobra.Command {

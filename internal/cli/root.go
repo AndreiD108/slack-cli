@@ -57,13 +57,24 @@ type Options struct {
 }
 
 const rootLong = `slack-cli is a Slack client for agents. A local daemon owns the Slack
-connection and a local archive; commands are its clients.
+connection and a local archive; commands are its clients. Reads answer from
+the archive, never from Slack, and never wait for sync; each reply carries
+freshness, which says whether a missing message may just not be stored yet.
+
+Common flow:
+  slack-cli search <words>                     find messages, or
+  slack-cli conversations resolve <name>       name -> conversation id
+  slack-cli messages history <id>              latest messages, newest first
+  slack-cli threads replies <id> <thread_ts>   one thread
+  slack-cli messages reply <id> <thread_ts> --text ... --consent-code <code>
+Each leaf --help lists its reply fields and which commands they feed.
 
 Output contract:
-  finite commands  one JSON document on stdout: {"schema":"slack-cli/v1","kind":...}
+  finite commands  one JSON document on stdout:
+                   {"schema":"slack-cli/v1","kind":...}
   stream commands  NDJSON on stdout, one {"kind":...} object per line, flushed
-  failures         stdout empty (or a stream's records so far), and one line on stderr:
-                   {"error":{"class","message","next_step","details"?}}
+  failures         stdout empty (or a stream's records so far), and one line
+                   on stderr: {"error":{"class","message","next_step","details"?}}
                    act on next_step; class maps to the exit code:
                    internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6
                    remote=7 daemon=8 canceled=130

@@ -12,7 +12,8 @@ import (
 const conversationFields = `
 
 Conversation fields: id (input to messages history, threads replies,
-messages get, conversations get), name (empty for DMs), kind (channel,
+messages get, conversations get, messages send, search --channel, and
+watch --conversation), name (empty for DMs), kind (channel,
 private, dm, group_dm), joined, archived, topic, purpose, member_count,
 external (shared with another organization), created, and for DMs and group
 DMs members [{id, name}] (ids feed members get). Until sync reads a group
@@ -22,9 +23,11 @@ does not know.`
 func conversationsGroup(deps Deps) *cobra.Command {
 	g := command.Group("conversations", "List, inspect, and resolve conversations; open, join, and leave",
 		`Channels, private channels, DMs, and group DMs the archive knows: every
-conversation the login is in, plus public channels it is not in. Commands
-take conversation ids; turn a name into an id with `+"`conversations resolve`"+`.
-open, join, and leave change Slack and need the consent code.`)
+conversation the login is in, plus public channels it is not in. Reads (get,
+messages history and get, threads replies) take conversation ids; turn a
+name into an id with `+"`conversations resolve`"+`. Writes, search, and watch
+also accept an exact name. open, join, and leave change Slack and need the
+consent code.`)
 	g.AddCommand(conversationsListCmd(deps), conversationsGetCmd(deps), conversationsResolveCmd(deps),
 		conversationOpenCmd(deps), conversationMembershipCmd(deps, true), conversationMembershipCmd(deps, false))
 	return g
@@ -74,10 +77,12 @@ func conversationsGetCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <conversation-id>",
 		Short: "Show one conversation and how fresh its history is",
-		Long: `Show one conversation by id. Reply: conversation, and freshness for the
-conversations directory and for the conversation's history (how far back it
-is stored and whether it is current). An unknown id fails not_found; find
-ids with ` + "`slack-cli conversations resolve <name>`." + conversationFields + command.ReadsHelp,
+		Long: `Show one conversation by id. Reply: conversation; last_read (the login's
+read marker: messages at or before it are read; absent when unknown); and
+freshness for the conversations directory and for the conversation's
+history (how far back it is stored and whether it is current). Read this
+freshness before trusting an empty history or search. An unknown id fails
+not_found; find ids with ` + "`slack-cli conversations resolve <name>`." + conversationFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	command.Finite(cmd, "conversation", func(cmd *cobra.Command, args []string) (any, error) {
