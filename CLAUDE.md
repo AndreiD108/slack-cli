@@ -7,7 +7,7 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/slackapi/CLAUDE.md`.
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
 
@@ -36,14 +36,16 @@ internal/                application packages
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
   daemon/                long-running process
-    daemon.go            Run: resolve paths, listen, load sessions, register routes, serve until cancel
-    daemon_test.go       Run lifecycle on a temp socket
+    daemon.go            Run: resolve paths, listen, load sessions, register routes (smoke routes only on a smoke root), serve
+    daemon_test.go       Run lifecycle on a temp socket; smoke routes gated by the smoke root
     integration_test.go  (integration) health/reload via client, flush per NDJSON line, shutdown drain
     server.go            Serve: http.Server on the listener; streams end at shutdown, finite requests drain
     httpapi/             routes and middleware; route types live in ipc/wire
       daemon.go          Lifecycle: GET /v1/health, POST /v1/reload
       httpapi_test.go    protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
       middleware.go      Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
+      smoke.go           SmokeRoutes: GET /v1/smoke/bootstrap, raw auth.test + every conversations/users page
+      smoke_integration_test.go  (integration) bootstrap over fakeslack returns every raw page
       stream.go          Streaming wrapper (ends on shutdown), NDJSON flushed writer
   fakeslack/             fake Slack HTTP server for integration tests (any package)
     fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
@@ -64,6 +66,7 @@ internal/                application packages
     wire/                every type that crosses the socket; one file per endpoint group
       daemon.go          health and reload paths and replies, login header
       error.go           error envelope, class → HTTP status, WriteJSON/WriteError
+      smoke.go           smoke bootstrap path and reply (raw Slack pages)
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
@@ -77,6 +80,8 @@ internal/                application packages
     session.go           Manager: Register services, Reload from registry, expire (one place), Login, Close
     session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
+test/                    live test lanes
+  smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
 Makefile                 build (ldflags version), test lanes, lint, fmt, vet
 tools.go                 build-tag import pins for vendored deps
@@ -134,4 +139,4 @@ tools.go                 build-tag import pins for vendored deps
 
 - unit: `make test` (`gotestsum --format pkgname-and-test-fails ./...`). Go toolchain only, offline.
 - integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden.
-- smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through the harness; credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.
+- smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through `test/smoke/harness` (lane rules in `test/smoke/CLAUDE.md`); credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.

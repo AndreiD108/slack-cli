@@ -1,0 +1,116 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Lane is one smoke workflow. Lanes run one at a time; fixtures a lane
+// creates are removed when it ends, newest first, pass or fail.
+type Lane struct {
+	*Harness
+	T       *testing.T
+	cleanup Stack
+}
+
+// NewLane sets up the run if needed and holds the serial lock until the
+// lane and its cleanups finish. A cleanup failure fails the lane after its
+// own result.
+func NewLane(t *testing.T) *Lane {
+	t.Helper()
+	h := Setup(t)
+	h.serial.Lock()
+	t.Cleanup(h.serial.Unlock)
+	l := &Lane{Harness: h, T: t}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		for _, err := range l.cleanup.Run(ctx) {
+			t.Errorf("%s", h.Redact(err.Error()))
+		}
+	})
+	return l
+}
+
+// Cleanup registers fn to remove a fixture; call it right after creating
+// the fixture, before checking it.
+func (l *Lane) Cleanup(name string, fn func(context.Context) error) { l.cleanup.Add(name, fn) }
+
+// Exec runs the CLI with the run's environment. Cleanup steps use it with
+// their own context; lane bodies use Run, Doc, and Mutate.
+func (l *Lane) Exec(ctx context.Context, args ...string) (Result, error) {
+	res, err := runCLI(ctx, l.bin, l.Roots.Env(), args...)
+	if err == nil && res.Exit != 0 {
+		err = errors.New(l.describe(res, nil))
+	}
+	if err != nil {
+		return res, fmt.Errorf("%s: %s", l.command(args), l.Redact(err.Error()))
+	}
+	return res, nil
+}
+
+// ExecMutation runs a command that changes Slack: it re-checks the pinned
+// team, then adds the run's consent code. Mutations reach the consent code
+// only through it.
+func (l *Lane) ExecMutation(ctx context.Context, args ...string) (Result, error) {
+	if err := l.RequireTeam(ctx); err != nil {
+		return Result{Args: args}, err
+	}
+	return l.Exec(ctx, append(args, "--consent-code", l.consent)...)
+}
+
+// Run runs the CLI and fails the lane only if it could not start; the
+// caller checks Exit.
+func (l *Lane) Run(args ...string) Result {
+	l.T.Helper()
+	res, err := runCLI(l.T.Context(), l.bin, l.Roots.Env(), args...)
+	if err != nil {
+		l.T.Fatalf("%s: %s", l.command(args), l.describe(res, err))
+	}
+	return res
+}
+
+// Doc runs a finite command, requires exit 0, and decodes its document.
+func (l *Lane) Doc(args ...string) map[string]any {
+	l.T.Helper()
+	res, err := l.Exec(l.T.Context(), args...)
+	if err != nil {
+		l.T.Fatalf("%v", err)
+	}
+	return l.decode(res)
+}
+
+// Mutate is ExecMutation for a lane body, decoding the document.
+func (l *Lane) Mutate(args ...string) map[string]any {
+	l.T.Helper()
+	res, err := l.ExecMutation(l.T.Context(), args...)
+	if err != nil {
+		l.T.Fatalf("%v", err)
+	}
+	return l.decode(res)
+}
+
+// Unsupported fails the lane for a capability the free plan lacks; such a
+// lane never skips.
+func (l *Lane) Unsupported(capability string) {
+	l.T.Helper()
+	l.T.Fatalf("unsupported on free plan: %s", capability)
+}
+
+func (l *Lane) decode(res Result) map[string]any {
+	l.T.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(res.Stdout, &doc); err != nil {
+		l.T.Fatalf("%s: stdout is not one JSON document: %v", l.command(res.Args), err)
+	}
+	return doc
+}
+
+func (l *Lane) command(args []string) string {
+	return l.Redact("slack-cli " + strings.Join(args, " "))
+}

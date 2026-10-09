@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
 func socketEnv(t *testing.T) string {
@@ -51,4 +54,36 @@ func TestRunReportsBadSocketPath(t *testing.T) {
 	t.Setenv(config.EnvSocket, "relative.sock")
 	err := Run(context.Background(), quietOptions())
 	assert.Equal(t, failure.Usage, failure.From(err).Class)
+}
+
+func TestSmokeRoutesOnlyUnderSmokeRoot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		marker bool
+		want   failure.Class
+	}{
+		{"marker present", true, failure.Auth},
+		{"marker absent", false, failure.Daemon},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := socketEnv(t)
+			configDir := filepath.Join(t.TempDir(), "config")
+			require.NoError(t, os.MkdirAll(configDir, 0o700))
+			if tc.marker {
+				require.NoError(t, os.WriteFile(filepath.Join(configDir, config.SmokeMarker), nil, 0o600))
+			}
+			t.Setenv(config.EnvConfigDir, configDir)
+			t.Setenv(config.EnvDataDir, filepath.Join(t.TempDir(), "data"))
+			t.Setenv(config.EnvSmoke, "1")
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- Run(ctx, quietOptions()) }()
+			t.Cleanup(func() { cancel(); <-done })
+			require.Eventually(t, func() bool { _, err := os.Stat(path); return err == nil }, 5*time.Second, 10*time.Millisecond)
+
+			err := client.New(path).Do(t.Context(), client.Call{Method: http.MethodGet, Path: wire.PathSmokeBootstrap}, nil)
+			assert.Equal(t, tc.want, failure.From(err).Class, "an empty smoke registry answers auth; an unregistered route answers daemon")
+		})
+	}
 }

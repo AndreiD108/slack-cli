@@ -1,0 +1,44 @@
+# smoke
+
+The live smoke lane (build tag `smoke`) against the dedicated workspace SmokeWorkspace, run by
+`make test-smoke`. Only this harness operates that workspace; never a work workspace, never by hand.
+
+## Scope
+
+Everything under `test/smoke/`: the harness package and the lane files. No nested CLAUDE.md.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
+  cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
+  failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
+  harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Finish, RequireTeam
+  harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
+  lane.go           Lane: serial lock, per-lane cleanups, Exec/Run/Doc, ExecMutation/Mutate (guard + consent), Unsupported
+  process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
+  redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
+  runid.go          RunID per run; Name prefixes fixture names
+  team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
+auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
+bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner; task 010 replaces it
+main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
+```
+<!-- END FILE TREE -->
+
+## Credentials
+
+`make test-smoke` sources `~/.config/slack-cli-smoke/env` (mode 600, outside the repo, never copied or
+committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_CLI_SMOKE_CONSENT`, and
+`SLACK_CLI_SMOKE_WORKSPACE`. A missing variable fails every lane; nothing skips.
+
+## Adding a lane
+
+- Start with `harness.NewLane(t)`; never `t.Parallel()`. Pacing comes from the daemon.
+- Changes to Slack go only through `Mutate`/`ExecMutation`: they re-check the pinned team and hold the consent code.
+- Name fixtures with `RunID.Name`; call `Cleanup` right after creating one, before asserting on it. Cleanup
+  steps run after the test context ends, so they use `Exec`/`ExecMutation` with the context they receive.
+- Print command output only through `Redact`. A free-plan gap is `Unsupported`, never a skip.

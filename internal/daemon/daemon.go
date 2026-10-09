@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
@@ -48,6 +49,10 @@ func Run(ctx context.Context, opts Options) error {
 	mux := http.NewServeMux()
 	lifecycle := &httpapi.Lifecycle{Version: opts.Version, Started: time.Now(), Reload: sessions.Reload}
 	lifecycle.Routes(mux)
+	if config.SmokeRoot(paths, os.Getenv) {
+		httpapi.SmokeRoutes(mux, sessions)
+		opts.Log.Info("smoke endpoints enabled")
+	}
 
 	opts.Log.Info("daemon listening", "socket", paths.Socket, "version", opts.Version, "protocol", ipc.Protocol)
 	err = Serve(ctx, ln, httpapi.Handler(mux, opts.Version))
