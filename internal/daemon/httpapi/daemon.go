@@ -13,7 +13,7 @@ import (
 type Lifecycle struct {
 	Version string
 	Started time.Time
-	// Reload re-reads the login registry and returns its generation. It must
+	// Reload re-reads the login registry and returns its revision. It must
 	// be idempotent.
 	Reload func(context.Context) (uint64, error)
 }
@@ -34,10 +34,10 @@ func (l *Lifecycle) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (l *Lifecycle) reload(w http.ResponseWriter, r *http.Request) {
-	generation, err := l.Reload(r.Context())
+	revision, err := l.Reload(r.Context())
 	if err != nil {
 		wire.WriteError(w, err)
 		return
 	}
-	wire.WriteJSON(w, http.StatusOK, wire.Reload{Generation: generation})
+	wire.WriteJSON(w, http.StatusOK, wire.Reload{Revision: revision})
 }

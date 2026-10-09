@@ -59,6 +59,9 @@ type Options struct {
 	// OnRotation receives d cookies Slack sets; whether to persist them is
 	// the caller's decision. Rotations are always logged and counted.
 	OnRotation func(Rotation)
+	// OnSessionInvalid receives every SessionInvalidError before the caller
+	// does, so expiry handling cannot depend on each caller reporting it.
+	OnSessionInvalid func(*SessionInvalidError)
 	// BaseURL replaces https://<workspace> for fake servers in tests.
 	BaseURL string
 }
@@ -75,6 +78,7 @@ type Client struct {
 	timeout      time.Duration
 	jitter       func(time.Duration) time.Duration
 	onRotation   func(Rotation)
+	onInvalid    func(*SessionInvalidError)
 	baseURL      string
 	rotations    atomic.Int64
 }
@@ -93,6 +97,7 @@ func New(opts Options) *Client {
 		timeout:      opts.RequestTimeout,
 		jitter:       opts.Jitter,
 		onRotation:   opts.OnRotation,
+		onInvalid:    opts.OnSessionInvalid,
 		baseURL:      strings.TrimSuffix(opts.BaseURL, "/"),
 	}
 	hc := http.Client{}
@@ -124,6 +129,14 @@ func New(opts Options) *Client {
 	}
 	c.pace = newPacer(c.clock, interval)
 	return c
+}
+
+// reportInvalid passes a session rejection to OnSessionInvalid and returns err.
+func (c *Client) reportInvalid(err error) error {
+	if inv, ok := errors.AsType[*SessionInvalidError](err); ok && c.onInvalid != nil {
+		c.onInvalid(inv)
+	}
+	return err
 }
 
 // Rotations counts d cookies Slack has offered this client.
@@ -177,14 +190,26 @@ func stripJSONDetail(err error) error {
 var workspaceHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.slack\.com$`)
 
 func (c *Client) endpoint(s Session, method string) (string, error) {
-	if c.baseURL != "" {
-		return c.baseURL + "/api/" + method, nil
+	origin, err := c.origin(s)
+	if err != nil {
+		return "", err
 	}
-	if !workspaceHost.MatchString(s.Workspace) {
+	return origin + "/api/" + method, nil
+}
+
+func (c *Client) origin(s Session) (string, error) {
+	if c.baseURL != "" {
+		return c.baseURL, nil
+	}
+	if !IsWorkspaceHost(s.Workspace) {
 		return "", fmt.Errorf("slackapi: workspace %q is not a *.slack.com host; credentials are only sent to Slack", s.Workspace)
 	}
-	return "https://" + s.Workspace + "/api/" + method, nil
+	return "https://" + s.Workspace, nil
 }
+
+// IsWorkspaceHost reports whether host is a *.slack.com name the client may
+// send credentials to.
+func IsWorkspaceHost(host string) bool { return workspaceHost.MatchString(host) }
 
 // attempt is one HTTP exchange. wrote reports whether any request byte may
 // have reached the server, which decides ambiguity for mutations.

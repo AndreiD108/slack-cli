@@ -5,9 +5,14 @@ import (
 	"log/slog"
 	"os"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/auth/ceremony"
 	"github.com/AndreiD108/slack-cli/internal/cli"
+	"github.com/AndreiD108/slack-cli/internal/cli/auth"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
 )
 
 // newDependencies wires process services. Construction must stay free of
@@ -21,6 +26,25 @@ func newDependencies(version string) cli.Dependencies {
 				Log:     slog.New(slog.NewTextHandler(os.Stderr, nil)),
 			})
 		},
-		Paths: config.Resolve,
+		Paths:  config.Resolve,
+		Getenv: os.Getenv,
+		Registry: func() (*authreg.Manager, error) {
+			paths, err := config.Resolve()
+			if err != nil {
+				return nil, err
+			}
+			return authreg.NewManager(authreg.NewStore(authreg.StoreOptions{Dir: paths.ConfigDir})), nil
+		},
+		Daemon: func() (*client.Client, error) {
+			paths, err := config.Resolve()
+			if err != nil {
+				return nil, err
+			}
+			return client.New(paths.Socket), nil
+		},
+		Terminal: func() (ceremony.Prompter, error) {
+			return auth.NewTerminal(os.Stdin, os.Stderr)
+		},
+		SlackClient: slackapi.New,
 	}
 }

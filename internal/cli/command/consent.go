@@ -12,11 +12,12 @@ import (
 // ConsentFlag is the flag every remote mutation requires.
 const ConsentFlag = "consent-code"
 
-// MutationAnnotation marks a command that changes Slack.
+// MutationAnnotation marks a command that changes Slack or removes a login.
 const MutationAnnotation = "slack-cli/mutation"
 
-// RequireConsent registers --consent-code on a mutation. Commands without it
-// are reads and reject the flag through FlagError.
+// RequireConsent registers --consent-code on a mutation: a command that
+// changes Slack, or removes a login an agent cannot recreate. Commands
+// without it are reads and reject the flag through FlagError.
 func RequireConsent(cmd *cobra.Command) {
 	if cmd.Annotations == nil {
 		cmd.Annotations = map[string]string{}
@@ -39,4 +40,10 @@ func FlagError(cmd *cobra.Command, err error) error {
 			fmt.Sprintf("rerun without --%s", ConsentFlag))
 	}
 	return UsageError(cmd, err.Error())
+}
+
+// ConsentCode returns the --consent-code value of a mutation.
+func ConsentCode(cmd *cobra.Command) string {
+	v, _ := cmd.Flags().GetString(ConsentFlag)
+	return v
 }

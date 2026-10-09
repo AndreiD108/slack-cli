@@ -19,6 +19,7 @@ const (
 	ModeFinite  = "finite"
 	ModeStream  = "stream"
 	ModeService = "service"
+	ModeHuman   = "human"
 )
 
 // Reported is returned once a command has written its failure to stderr; it
@@ -76,6 +77,28 @@ func Service(cmd *cobra.Command, run func(cmd *cobra.Command, args []string) err
 		}
 		return nil
 	}
+}
+
+// Human makes cmd a command a person runs at a terminal: run writes plain
+// text for that person. Only the auth group uses it; failures stay JSON on
+// stderr.
+func Human(cmd *cobra.Command, run func(cmd *cobra.Command, args []string) error) {
+	annotate(cmd, ModeHuman)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := run(cmd, args); err != nil {
+			return Report(cmd, err)
+		}
+		return nil
+	}
+}
+
+// LoginFlag is the global flag that picks the login a command acts for.
+const LoginFlag = "login"
+
+// Login returns the --login value; "" means the active login.
+func Login(cmd *cobra.Command) string {
+	v, _ := cmd.Flags().GetString(LoginFlag)
+	return v
 }
 
 // Group returns a help-only parent command. Unknown subcommands fail as usage

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,13 +48,15 @@ func errorBody(t *testing.T, rec *httptest.ResponseRecorder) wire.ErrorBody {
 
 func zero(context.Context) (uint64, error) { return 0, nil }
 
+var current = strconv.Itoa(ipc.Protocol)
+
 func TestProtocolMismatch(t *testing.T) {
-	for _, sent := range []string{"", "0", "2", "one"} {
+	for _, sent := range []string{"", "0", strconv.Itoa(ipc.Protocol + 1), "one"} {
 		t.Run("sent "+sent, func(t *testing.T) {
 			rec := do(t, handler(zero), http.MethodGet, wire.PathHealth, sent)
 			assert.Equal(t, http.StatusUpgradeRequired, rec.Code)
-			assert.Equal(t, "1", rec.Header().Get(ipc.ProtocolHeader))
-			assert.Equal(t, "slack-cli-protocol/1", rec.Header().Get("Upgrade"))
+			assert.Equal(t, current, rec.Header().Get(ipc.ProtocolHeader))
+			assert.Equal(t, "slack-cli-protocol/"+current, rec.Header().Get("Upgrade"))
 			body := errorBody(t, rec)
 			assert.Equal(t, failure.Daemon, body.Class)
 			assert.Equal(t, "v1.2", body.Details[wire.DetailDaemonVersion])
@@ -62,9 +65,9 @@ func TestProtocolMismatch(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
-	rec := do(t, handler(zero), http.MethodGet, wire.PathHealth, "1")
+	rec := do(t, handler(zero), http.MethodGet, wire.PathHealth, current)
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "1", rec.Header().Get(ipc.ProtocolHeader))
+	assert.Equal(t, current, rec.Header().Get(ipc.ProtocolHeader))
 	var h wire.Health
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &h))
 	assert.Equal(t, "v1.2", h.Version)
@@ -74,18 +77,18 @@ func TestHealth(t *testing.T) {
 }
 
 func TestReload(t *testing.T) {
-	rec := do(t, handler(func(context.Context) (uint64, error) { return 3, nil }), http.MethodPost, wire.PathReload, "1")
+	rec := do(t, handler(func(context.Context) (uint64, error) { return 3, nil }), http.MethodPost, wire.PathReload, current)
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"generation":3}`, rec.Body.String())
+	assert.JSONEq(t, `{"revision":3}`, rec.Body.String())
 
 	failing := handler(func(context.Context) (uint64, error) {
 		return 0, failure.New(failure.Auth, "registry unreadable", "run `slack-cli auth list`")
 	})
-	rec = do(t, failing, http.MethodPost, wire.PathReload, "1")
+	rec = do(t, failing, http.MethodPost, wire.PathReload, current)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Equal(t, failure.Auth, errorBody(t, rec).Class)
 
-	rec = do(t, handler(func(context.Context) (uint64, error) { return 0, errors.New("disk") }), http.MethodPost, wire.PathReload, "1")
+	rec = do(t, handler(func(context.Context) (uint64, error) { return 0, errors.New("disk") }), http.MethodPost, wire.PathReload, current)
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.Equal(t, "disk", errorBody(t, rec).Details["cause"])
 }
@@ -95,7 +98,7 @@ func TestUnknownEndpointAndMethod(t *testing.T) {
 		{http.MethodGet, "/v1/nope"},
 		{http.MethodGet, wire.PathReload},
 	} {
-		rec := do(t, handler(zero), tt.method, tt.path, "1")
+		rec := do(t, handler(zero), tt.method, tt.path, current)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 		body := errorBody(t, rec)
 		assert.Equal(t, failure.Daemon, body.Class)
@@ -104,7 +107,7 @@ func TestUnknownEndpointAndMethod(t *testing.T) {
 }
 
 func TestPanicBecomesInternalError(t *testing.T) {
-	rec := do(t, handler(zero), http.MethodGet, "/panic", "1")
+	rec := do(t, handler(zero), http.MethodGet, "/panic", current)
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	body := errorBody(t, rec)
 	assert.Equal(t, failure.Internal, body.Class)
@@ -119,7 +122,7 @@ func TestPanicAfterReplyStartedAbortsConnection(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/s", nil)
-	req.Header.Set(ipc.ProtocolHeader, "1")
+	req.Header.Set(ipc.ProtocolHeader, current)
 	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { Handler(mux, "v").ServeHTTP(rec, req) })
 	assert.Equal(t, "{\"kind\":\"tick\"}\n", rec.Body.String(), "no error envelope appended to the stream") //nolint:testifylint // byte-exact: nothing may follow the record
 	assert.True(t, rec.Flushed, "flush reaches the writer through the commit tracker")

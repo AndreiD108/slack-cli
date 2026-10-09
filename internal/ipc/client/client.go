@@ -53,6 +53,8 @@ type Call struct {
 	Body any
 	// ConsentCode is sent for routes that change Slack.
 	ConsentCode string
+	// Login names the login the request acts for; "" is the active login.
+	Login string
 }
 
 // Do sends a finite request and decodes the JSON reply into out; a nil out
@@ -150,6 +152,9 @@ func (c *Client) send(ctx context.Context, call Call) (*http.Response, error) {
 	}
 	if call.ConsentCode != "" {
 		req.Header.Set(consent.Header, call.ConsentCode)
+	}
+	if call.Login != "" {
+		req.Header.Set(wire.HeaderLogin, call.Login)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

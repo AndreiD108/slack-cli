@@ -59,7 +59,7 @@ func (c *Client) do(ctx context.Context, method string, mode Mode, params url.Va
 			} else if te, ok := errors.AsType[*TransportError](err); ok && mode == Mutation {
 				return nil, &AmbiguousError{Method: method, Status: a.status, Err: te}
 			} else {
-				return raw, err
+				return raw, c.reportInvalid(err)
 			}
 		}
 

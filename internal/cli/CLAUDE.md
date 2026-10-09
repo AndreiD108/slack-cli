@@ -1,0 +1,45 @@
+# cli
+
+The command tree: root flags, output modes, command groups, and the mapping from outcome to exit code. The
+agent output contract it enforces is in `../../CLAUDE.md`.
+
+## Scope
+
+Everything under `internal/cli/`. No nested CLAUDE.md.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+auth/                         `auth` group: login (human), list, status, use, remove
+  auth.go                     Deps, NewGroup, daemon reload result after registry writes
+  export_test.go              test hook: consent failure delay
+  helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
+  login.go                    `auth login` human command, smoke preset under a smoke root
+  login_integration_test.go   (integration) smoke login over fakeslack reaches a running daemon; re-login; remove
+  manage.go                   list, status, use, remove (consent verified under the registry lock, 1 s delay on mismatch)
+  manage_test.go              documents, login selection, consent on remove, reads reject the code, smoke rules
+  terminal.go                 NewTerminal: echo off/on in the caller (termios), line read in background, cancelable
+  terminal_linux_test.go      PTY: line read, echo restored after cancel before and during the read
+  termios_darwin.go           termios ioctl constants (macOS)
+  termios_linux.go            termios ioctl constants (Linux)
+command/                      helpers shared by root and group packages
+  command.go                  Finite/Stream/Service/Human output modes, --login, Group, Report, UsageError
+  consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
+daemon.go                     `daemon` command: foreground service loop
+help.go                       help rendering with terminal escapes stripped
+help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
+paths.go                      hidden `paths` document: socket, data, config dirs for scripts
+paths_test.go                 paths document and resolution failure
+root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
+root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
+version.go                    `version` document
+```
+<!-- END FILE TREE -->
+
+## Registry writes report the daemon, never fail on it
+
+`auth` commands that write the registry then call `POST /v1/reload` and put the outcome in a `daemon` field.
+An absent or broken daemon is reported there with its next step; the write itself has already succeeded.

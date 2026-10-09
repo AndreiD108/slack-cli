@@ -16,10 +16,13 @@ type Health struct {
 	UptimeSeconds int64     `json:"uptime_seconds"`
 }
 
-// Reload is the POST /v1/reload reply: the registry generation now loaded.
+// Reload is the POST /v1/reload reply: the login registry revision now loaded.
 type Reload struct {
-	Generation uint64 `json:"generation"`
+	Revision uint64 `json:"revision"`
 }
+
+// HeaderLogin names the login a request acts for; absent means the active login.
+const HeaderLogin = "X-Slack-CLI-Login"
 
 // DetailDaemonVersion is the error detail naming the daemon's build version
 // on a protocol mismatch reply.

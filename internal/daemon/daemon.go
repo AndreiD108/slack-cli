@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
+	"github.com/AndreiD108/slack-cli/internal/session"
 )
 
 // Options configure one daemon process.
@@ -30,10 +32,21 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = ln.Close() }()
+	defer func() { _ = ln.Release() }()
+
+	sessions := session.New(ctx, session.Options{
+		Auth: auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
+		Log:  opts.Log,
+	})
+	defer sessions.Close()
+	if _, err := sessions.Reload(ctx); err != nil {
+		// Serve anyway: commands report the registry problem, and a reload
+		// after the human fixes it recovers without a restart.
+		opts.Log.Error("cannot load the login registry", "error", err)
+	}
 
 	mux := http.NewServeMux()
-	lifecycle := &httpapi.Lifecycle{Version: opts.Version, Started: time.Now(), Reload: reloadRegistry}
+	lifecycle := &httpapi.Lifecycle{Version: opts.Version, Started: time.Now(), Reload: sessions.Reload}
 	lifecycle.Routes(mux)
 
 	opts.Log.Info("daemon listening", "socket", paths.Socket, "version", opts.Version, "protocol", ipc.Protocol)
@@ -41,6 +54,3 @@ func Run(ctx context.Context, opts Options) error {
 	opts.Log.Info("daemon stopped")
 	return err
 }
-
-// reloadRegistry has no registry to read yet; generation stays zero.
-func reloadRegistry(context.Context) (uint64, error) { return 0, nil }

@@ -10,10 +10,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/auth/ceremony"
+	"github.com/AndreiD108/slack-cli/internal/cli/auth"
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
 	"github.com/AndreiD108/slack-cli/internal/output"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
 )
 
 // Dependencies are process services commands use. Every field is a function
@@ -24,6 +29,16 @@ type Dependencies struct {
 	RunDaemon func(context.Context) error
 	// Paths resolves socket, data, and configuration locations.
 	Paths func() (config.Paths, error)
+	// Getenv reads the process environment.
+	Getenv func(string) string
+	// Registry opens the login registry.
+	Registry func() (*authreg.Manager, error)
+	// Daemon returns a client for the daemon socket.
+	Daemon func() (*client.Client, error)
+	// Terminal returns the human's terminal, or a usage failure when there is none.
+	Terminal func() (ceremony.Prompter, error)
+	// SlackClient builds a Slack client for the login ceremony.
+	SlackClient func(slackapi.Options) *slackapi.Client
 }
 
 // Options configure one invocation.
@@ -47,7 +62,9 @@ Output contract:
                    internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6
                    remote=7 daemon=8 canceled=130
 
-Commands that change Slack require --consent-code; ask the human for it.
+Commands act for the active login; --login <name> picks another
+(` + "`slack-cli auth list`" + ` shows the names). Commands that change Slack, and
+` + "`auth remove`" + `, require that login's --consent-code; ask the human for it.
 Help never authenticates, starts the daemon, creates files, or uses the network.`
 
 // NewRoot builds the command tree.
@@ -61,6 +78,7 @@ func NewRoot(opts Options) *cobra.Command {
 	root.SetErr(opts.Stderr)
 	root.SetFlagErrorFunc(command.FlagError)
 	output.RegisterFormatFlag(root.PersistentFlags(), &format)
+	root.PersistentFlags().String(command.LoginFlag, "", "login to act for; default: the active login")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		if format == output.FormatProse && cmd.Annotations[output.ProseAnnotation] == "" {
 			return failure.New(failure.Usage,
@@ -75,6 +93,14 @@ func NewRoot(opts Options) *cobra.Command {
 		newVersionCmd(opts.Version),
 		newDaemonCmd(opts.Deps),
 		newPathsCmd(opts.Deps),
+		auth.NewGroup(auth.Deps{
+			Paths:       opts.Deps.Paths,
+			Getenv:      opts.Deps.Getenv,
+			Registry:    opts.Deps.Registry,
+			Daemon:      opts.Deps.Daemon,
+			Terminal:    opts.Deps.Terminal,
+			SlackClient: opts.Deps.SlackClient,
+		}),
 	)
 	return root
 }

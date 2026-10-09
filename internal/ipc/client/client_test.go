@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -59,12 +60,12 @@ func TestDoSendsHeadersAndDecodes(t *testing.T) {
 	var got http.Header
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
-		wire.WriteJSON(w, http.StatusOK, wire.Reload{Generation: 7})
+		wire.WriteJSON(w, http.StatusOK, wire.Reload{Revision: 7})
 	})
 	var out wire.Reload
 	require.NoError(t, c.Do(context.Background(), Call{Method: http.MethodPost, Path: "/x", Body: map[string]int{"a": 1}, ConsentCode: "pass"}, &out))
-	assert.Equal(t, uint64(7), out.Generation)
-	assert.Equal(t, "1", got.Get(ipc.ProtocolHeader))
+	assert.Equal(t, uint64(7), out.Revision)
+	assert.Equal(t, strconv.Itoa(ipc.Protocol), got.Get(ipc.ProtocolHeader))
 	assert.Equal(t, "pass", got.Get(consent.Header))
 	assert.Equal(t, wire.ContentTypeJSON, got.Get("Content-Type"))
 }
@@ -97,7 +98,7 @@ func TestProtocolMismatch(t *testing.T) {
 		next   string
 	}{
 		{"0", config.RestartStep()},
-		{"2", "this slack-cli binary is older than the running daemon; ask the human to reinstall slack-cli so both match"},
+		{strconv.Itoa(ipc.Protocol + 1), "this slack-cli binary is older than the running daemon; ask the human to reinstall slack-cli so both match"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.theirs, func(t *testing.T) {
@@ -138,7 +139,7 @@ func TestMalformedReplies(t *testing.T) {
 		"unknown class":         {reply(http.StatusBadRequest, `{"error":{"class":"weird","message":"m","next_step":"n"}}`), failure.Daemon, "without a structured error"},
 		"empty next step kept":  {reply(http.StatusNotFound, `{"error":{"class":"not_found","message":"no such channel"}}`), failure.NotFound, "no such channel"},
 		"invalid json success":  {reply(http.StatusOK, "{"), failure.Daemon, "does not decode"},
-		"wrong shape success":   {reply(http.StatusOK, `{"generation":"x"}`), failure.Daemon, "does not decode"},
+		"wrong shape success":   {reply(http.StatusOK, `{"revision":"x"}`), failure.Daemon, "does not decode"},
 		"connection cut midway": {hangUp, failure.Daemon, "connection to the daemon broke"},
 	}
 	for name, tt := range tests {

@@ -35,6 +35,7 @@ type Server struct {
 	xoxd string
 
 	mu       sync.Mutex
+	webTeam  string
 	handlers map[string]Handler
 	faults   map[string][]Fault
 	requests []Request
@@ -43,7 +44,7 @@ type Server struct {
 // New starts a server that accepts only the given session: form token xoxc
 // and a URL-encoded d cookie whose decoded value is xoxd.
 func New(xoxc, xoxd string) *Server {
-	s := &Server{xoxc: xoxc, xoxd: xoxd, handlers: map[string]Handler{}, faults: map[string][]Fault{}}
+	s := &Server{xoxc: xoxc, xoxd: xoxd, webTeam: "T0000000001", handlers: map[string]Handler{}, faults: map[string][]Fault{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	s.URL = s.srv.URL
 	return s
@@ -102,7 +103,19 @@ func (s *Server) RequestsFor(method string) []Request {
 	return out
 }
 
+// SetWebPage sets what /ssb/redirect serves a valid d cookie: a page holding
+// the server's xoxc as api_token and teamID ("" omits the team).
+func (s *Server) SetWebPage(teamID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.webTeam = teamID
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/"+webPage && r.Method == http.MethodGet {
+		s.serveWebPage(w, r)
+		return
+	}
 	method, ok := strings.CutPrefix(r.URL.Path, "/api/")
 	if !ok || r.Method != http.MethodPost {
 		http.NotFound(w, r)

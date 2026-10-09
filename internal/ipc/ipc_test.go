@@ -27,7 +27,7 @@ func listen(t *testing.T, path string) *Listener {
 	t.Helper()
 	ln, err := Listen(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() })
+	t.Cleanup(func() { _ = ln.Release() })
 	return ln
 }
 
@@ -89,13 +89,17 @@ func TestListenRefusesSecondDaemon(t *testing.T) {
 	assertDaemonFailure(t, err, "another slack-cli daemon already serves")
 }
 
-func TestListenAgainAfterClose(t *testing.T) {
+func TestListenAgainAfterRelease(t *testing.T) {
 	path := filepath.Join(shortDir(t), "d.sock")
 	ln, err := Listen(path)
 	require.NoError(t, err)
 	require.NoError(t, ln.Close())
 	_, err = os.Lstat(path)
 	require.ErrorIs(t, err, fs.ErrNotExist, "Close removes the socket")
+	_, err = Listen(path)
+	assertDaemonFailure(t, err, "another slack-cli daemon already serves")
+
+	require.NoError(t, ln.Release())
 	listen(t, path)
 }
 

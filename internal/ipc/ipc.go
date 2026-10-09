@@ -19,7 +19,7 @@ import (
 
 // Protocol is the IPC protocol version. Bump it on any incompatible change to
 // routes or wire types; the daemon rejects clients of another version.
-const Protocol = 1
+const Protocol = 2
 
 // ProtocolHeader carries Protocol on every request and response.
 const ProtocolHeader = "X-Slack-CLI-Protocol"
@@ -27,19 +27,20 @@ const ProtocolHeader = "X-Slack-CLI-Protocol"
 const probeTimeout = 500 * time.Millisecond
 
 // Listener is the daemon's socket listener. It holds an exclusive lock beside
-// the socket for its lifetime, so only one daemon serves a socket path.
+// the socket until Release, so only one daemon serves a socket path.
 type Listener struct {
 	*net.UnixListener
 	lock *os.File
 }
 
-// Close stops listening, removes the socket, and releases the lock.
-func (l *Listener) Close() error {
-	err := l.UnixListener.Close()
-	if lockErr := l.lock.Close(); err == nil {
-		err = lockErr
-	}
-	return err
+// Close stops listening and removes the socket; the lock stays held, so no
+// second daemon starts while requests drain.
+func (l *Listener) Close() error { return l.UnixListener.Close() }
+
+// Release closes the listener if still open and releases the lock.
+func (l *Listener) Release() error {
+	_ = l.UnixListener.Close()
+	return l.lock.Close()
 }
 
 // Listen binds the daemon socket at path: the directory is created 0700 and

@@ -1,0 +1,40 @@
+# slackapi
+
+The daemon's Slack HTTP client for browser sessions: request shape, pacing, retry, error mapping, and
+redaction. The rules every caller follows are in the Slack HTTP contract of `../../CLAUDE.md`.
+
+## Scope
+
+Everything under `internal/slackapi/`. No nested CLAUDE.md.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+boundary_test.go              mutation ambiguity on bad replies, no redirects, 429 push before body, slow credentials
+client.go                     Session/Credentials, Options, request shape, envelope decode, d-cookie rotation report
+client_test.go                request shape, host allowlist, error mapping, rotation, raw JSON, paging
+errors.go                     SlackError, SessionInvalidError (ErrSessionInvalid), RateLimited, Transport, Ambiguous
+helpers_test.go               fake clock, scripted RoundTripper, test client
+integration_test.go           (integration) wrappers over fakeslack fixtures, shared 429 backoff, resets, mutations
+methods_boot.go               auth.test, client.userBoot, client.counts
+methods_conversations.go      conversations.list/history/replies, page iterators, HistoryLimit=999
+methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3xx = cookie_rejected
+methods_users.go              users.list (paged), users.info
+pace.go                       per-login pace clock: 1.25 s spacing, Retry-After push, Clock seam
+pace_test.go                  interval, push wakes sleepers, never shrinks, cancel holds no slot
+page.go                       Pages cursor iterator (repeat guard), raw-preserving decode
+redact.go                     Redact (tokens, cookies, file URLs), redacting slog handler
+redact_test.go                every secret kind, log lines and error strings scrubbed
+retry.go                      attempt loop: reads retry 5xx/reset/429 with backoff; mutations once, ambiguity
+retry_test.go                 backoff, 429 push, budget overflow, mutation never retried, Retry-After parsing
+webtoken_integration_test.go  (integration) WebToken over fakeslack: token, rejected cookie, faults, host check
+```
+<!-- END FILE TREE -->
+
+## Session expiry has one hook
+
+`Options.OnSessionInvalid` fires for every `ErrSessionInvalid`, from `Call` and from `WebToken`. The daemon's
+`session` package uses it as the single place that marks a login expired; callers do not mark expiry themselves.

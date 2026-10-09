@@ -1,0 +1,157 @@
+package session
+
+import (
+	"context"
+	"sync"
+
+	"github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
+)
+
+// Service is a per-login background job. It runs until ctx ends; the
+// session starts and stops it, so it never manages its own lifecycle.
+type Service func(ctx context.Context, rt *Runtime) error
+
+// Runtime is one login inside the daemon: decrypted credentials in memory,
+// its Slack client and pace clock, and its running services. It is the
+// client's Credentials, so a re-login reaches the next request.
+type Runtime struct {
+	name      string
+	workspace string
+	teamID    string
+	userID    string
+	client    *slackapi.Client
+
+	mu       sync.Mutex
+	session  slackapi.Session
+	consent  auth.ConsentVerifier
+	sync     bool
+	expired  string // Slack's rejection code; "" while the session works
+	running  bool
+	stop     context.CancelFunc
+	done     chan struct{}
+	verifyMu sync.Mutex // serializes consent checks for this login
+}
+
+// Name is the login name.
+func (r *Runtime) Name() string { return r.name }
+
+// Workspace is the workspace host.
+func (r *Runtime) Workspace() string { return r.workspace }
+
+// TeamID is the Slack team id.
+func (r *Runtime) TeamID() string { return r.teamID }
+
+// UserID is the logged-in user's id.
+func (r *Runtime) UserID() string { return r.userID }
+
+// Client is the login's Slack client. Every Slack call for this login goes
+// through it so the pace clock and expiry handling cover all of them.
+func (r *Runtime) Client() *slackapi.Client { return r.client }
+
+// Session implements slackapi.Credentials.
+func (r *Runtime) Session(context.Context) (slackapi.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.session, nil
+}
+
+// Expired returns the auth failure when Slack has rejected this login.
+func (r *Runtime) Expired() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.expired == "" {
+		return nil
+	}
+	return auth.ExpiredError(r.name, r.workspace, r.expired)
+}
+
+// apply copies a registry login into the runtime and reports whether its
+// services should run.
+func (r *Runtime) apply(l *auth.Login) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// An expiry seen in memory but not yet written stays until a new session.
+	if r.session.Generation != l.Generation {
+		r.expired = ""
+	}
+	r.session = slackapi.Session{Workspace: l.Workspace, XOXC: l.XOXC, XOXD: l.XOXD, Generation: l.Generation}
+	r.consent = l.Consent
+	r.sync = l.SyncEnabled
+	if l.Expired != nil && l.Expired.Generation == l.Generation {
+		r.expired = l.Expired.Reason
+		if r.expired == "" {
+			r.expired = "invalid_auth"
+		}
+	}
+	return r.sync && r.expired == ""
+}
+
+// start runs every service under a context derived from base, once the
+// previous run's services have exited. No-op when already running, disabled,
+// or expired: checking under the lock keeps a concurrent expiry from being
+// undone.
+func (r *Runtime) start(base context.Context, services []namedService, onExit func(string, error)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running || !r.sync || r.expired != "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(base)
+	prev, done := r.done, make(chan struct{})
+	r.running, r.stop, r.done = true, cancel, done
+	go func() {
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
+		var wg sync.WaitGroup
+		for _, s := range services {
+			wg.Go(func() { onExit(s.name, s.run(ctx, r)) })
+		}
+		wg.Wait()
+	}()
+}
+
+// halt cancels the services and returns a channel closed once the last
+// run's services have exited. It never waits itself, so a service may
+// trigger it from its own goroutine.
+func (r *Runtime) halt() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.haltLocked()
+}
+
+func (r *Runtime) haltLocked() <-chan struct{} {
+	if r.running {
+		r.running = false
+		r.stop()
+	}
+	if r.done == nil {
+		closed := make(chan struct{})
+		close(closed)
+		return closed
+	}
+	return r.done
+}
+
+// Running reports whether the login's services run.
+func (r *Runtime) Running() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
+}
+
+// expire records a rejection of generation and stops the services in the
+// same step, so a re-login applied meanwhile is never stopped by it. It
+// reports whether it applied: a rejection of a replaced session is ignored.
+func (r *Runtime) expire(generation uint64, code string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.session.Generation != generation || r.expired != "" {
+		return false
+	}
+	r.expired = code
+	r.haltLocked()
+	return true
+}

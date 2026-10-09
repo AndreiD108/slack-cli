@@ -41,7 +41,7 @@ func TestRunServesHealthAndReload(t *testing.T) {
 	for range 2 {
 		r, err := c.Reload(context.Background())
 		require.NoError(t, err)
-		assert.Equal(t, uint64(0), r.Generation)
+		assert.Equal(t, uint64(0), r.Revision)
 	}
 
 	cancel()
@@ -144,7 +144,7 @@ func TestShutdownEndsStreamsAndDrainsFiniteRequests(t *testing.T) {
 		mux.HandleFunc("GET /v1/test/slow", func(w http.ResponseWriter, _ *http.Request) {
 			close(slowStarted)
 			time.Sleep(300 * time.Millisecond)
-			wire.WriteJSON(w, http.StatusOK, wire.Reload{Generation: 42})
+			wire.WriteJSON(w, http.StatusOK, wire.Reload{Revision: 42})
 		})
 	})
 
@@ -172,7 +172,7 @@ func TestShutdownEndsStreamsAndDrainsFiniteRequests(t *testing.T) {
 		t.Fatal("stream not ended by shutdown")
 	}
 	require.NoError(t, <-slowDone, "in-flight finite request finishes during shutdown")
-	assert.Equal(t, uint64(42), slow.Generation)
+	assert.Equal(t, uint64(42), slow.Revision)
 	require.NoError(t, s.wait())
 	assert.Less(t, time.Since(start), shutdownGrace)
 }

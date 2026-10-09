@@ -91,12 +91,16 @@ func TestHelpSubcommandIsInert(t *testing.T) {
 
 func TestEveryRunnableCommandDeclaresOutputMode(t *testing.T) {
 	root := NewRoot(Options{Deps: denyAllDependencies(t)})
-	modes := map[string]bool{command.ModeFinite: true, command.ModeStream: true, command.ModeService: true}
+	modes := map[string]bool{command.ModeFinite: true, command.ModeStream: true, command.ModeService: true, command.ModeHuman: true}
 	var walk func(cmd *cobra.Command)
 	walk = func(cmd *cobra.Command) {
 		if !cmd.HasSubCommands() && cmd.Name() != "help" {
-			assert.True(t, modes[cmd.Annotations[command.OutputAnnotation]],
-				"%s: declare its mode with command.Finite, Stream, or Service", cmd.CommandPath())
+			mode := cmd.Annotations[command.OutputAnnotation]
+			assert.True(t, modes[mode],
+				"%s: declare its mode with command.Finite, Stream, Service, or Human", cmd.CommandPath())
+			if mode == command.ModeHuman {
+				assert.Equal(t, "auth", cmd.Parent().Name(), "%s: human text is for the auth group only", cmd.CommandPath())
+			}
 		}
 		if command.IsMutation(cmd) {
 			assert.NotNil(t, cmd.Flags().Lookup(command.ConsentFlag), cmd.CommandPath())
