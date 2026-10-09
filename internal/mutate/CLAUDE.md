@@ -17,9 +17,11 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 conversations.go     Open (DM/group DM, self-DM), SetMember (join/leave; private invisible once left)
 conversations_test.go open DM/self-DM/group DM (stored by im_open/mpim_open), join/leave/private leave, unreflected join
 errors.go            Slack code → class, uncertain/conflict failures with attempt id and state, stored failure replay
+files.go             send with files: prepare (cap, --blocks/--broadcast refused), share ts via files.info polls, file check
+files_test.go        three-step order, reply with file, failures before Slack, not-sent vs uncertain, share never seen, replay
 helpers_test.go      fixture: bound store, fakeslack workspace + writes, real client, reads, applier; seed, decode
 local.go             applyLocal (own bounded ctx), confirm keeping unapplied events, retryLocal on replay, local_pending
-messages.go          Send/Reply, Edit, Delete; locate via history or replies; text normalized (&amp;, <links>)
+messages.go          Send/Reply (files via attach), Edit, Delete; locate via history or replies; text normalized (&amp;, <links>)
 messages_test.go     send/reply/broadcast stored at once, edit/delete stored and unstored replies, checks, normalText
 mutate.go            Mutator, Login (pinned scope), run: reservation, replay, pinned send, 90 s budget, recheck, apply, record
 mutate_test.go       reservation first, duplicate, replay, stale/relogin, lost reply, mismatch vs unread, spent budget, local_pending

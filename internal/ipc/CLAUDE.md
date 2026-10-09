@@ -22,6 +22,7 @@ client/              CLI side: Do (30 s or Call.Timeout), Stream (NDJSON, no tim
 wire/                every type that crosses the socket; one file per endpoint group
   daemon.go          health and reload paths and replies, login header
   error.go           error envelope, class → HTTP status, WriteJSON/WriteError
+  files.go           files download path, FileDownloaded reply, UploadAllowance (CLI and daemon wait for uploads)
   content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
   conversations.go   conversation read paths, ConversationsQuery, Conversation, list/get/resolve replies
   cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor

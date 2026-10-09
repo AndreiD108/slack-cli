@@ -21,6 +21,7 @@ server.go                     Serve: http.Server on the listener; streams end at
 httpapi/                      routes and middleware; route types live in ipc/wire
   content.go                  Content: read routes (conversations, members, messages, threads) for the request's login
   daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
+  files.go                    GET /v1/files/download: attach.Fetch for the request's login (Streaming, no consent)
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   mutations.go                Mutations: consented POST write routes → mutate.Mutator; GET /v1/attempts/get
   middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints

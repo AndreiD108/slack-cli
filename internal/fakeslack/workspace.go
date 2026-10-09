@@ -22,6 +22,7 @@ type Workspace struct {
 	users    []string
 	unlisted []string
 	clock    int64 // last ts handed out, in microseconds
+	files    fileState
 }
 
 // SimConversation describes one conversation of a Workspace.
@@ -47,6 +48,7 @@ type SimMessage struct {
 	Text      string
 	Edited    string // ts of the last edit; "" when never edited
 	Reactions []SimReaction
+	Files     []SimFile
 }
 
 // SimReaction is one emoji on a message and the members who added it.
@@ -66,6 +68,13 @@ func (m SimMessage) object() map[string]any {
 			rs[i] = map[string]any{"name": r.Name, "users": r.Users, "count": len(r.Users)}
 		}
 		o["reactions"] = rs
+	}
+	if len(m.Files) > 0 {
+		fs := make([]any, len(m.Files))
+		for i, f := range m.Files {
+			fs[i] = f.object()
+		}
+		o["files"] = fs
 	}
 	return o
 }

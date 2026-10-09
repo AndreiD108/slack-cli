@@ -26,6 +26,7 @@ bindings_test.go            generation rejection, second user refused, purge one
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
+files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
 history_repo.go             History (top-level, newest first), Replies (after ts), Reactions, MessageFiles per message
 membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change

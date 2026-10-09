@@ -47,6 +47,10 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	uploadLimit, err := config.UploadLimit()
+	if err != nil {
+		return err
+	}
 	ln, err := ipc.Listen(paths.Socket)
 	if err != nil {
 		return err
@@ -133,9 +137,11 @@ func Run(ctx context.Context, opts Options) error {
 	watch.Routes(mux)
 	mutations := &httpapi.Mutations{
 		Consented: sessions.Consented, Scope: scope,
-		Mutator: &mutate.Mutator{Store: db, Reads: reader, Applier: applier, Log: opts.Log},
+		Mutator: &mutate.Mutator{Store: db, Reads: reader, Applier: applier, Log: opts.Log, UploadLimit: uploadLimit},
 	}
 	mutations.Routes(mux)
+	files := &httpapi.Files{Route: sessions.Route, Store: db}
+	files.Routes(mux)
 	if smoke {
 		httpapi.SmokeRoutes(mux, sessions, syncer)
 		opts.Log.Info("smoke endpoints enabled")

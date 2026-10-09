@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
+	"github.com/AndreiD108/slack-cli/internal/attach"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -16,10 +17,11 @@ import (
 
 // messageTarget is the attempt target of message writes.
 type messageTarget struct {
-	Conversation string `json:"conversation"`
-	TS           string `json:"ts,omitempty"`
-	ThreadTS     string `json:"thread_ts,omitempty"`
-	Name         string `json:"name,omitempty"`
+	Conversation string       `json:"conversation"`
+	TS           string       `json:"ts,omitempty"`
+	ThreadTS     string       `json:"thread_ts,omitempty"`
+	Name         string       `json:"name,omitempty"`
+	Files        []targetFile `json:"files,omitempty"`
 }
 
 var slackTS = regexp.MustCompile(`^\d{10}\.\d{6}$`)
@@ -39,12 +41,24 @@ func checkContent(text string, blocks json.RawMessage) error {
 	return nil
 }
 
-// Send posts a message, or a thread reply when req.ThreadTS is set.
+func checkSendContent(req wire.MessageSendRequest) error {
+	if len(req.Files) > 0 {
+		return nil
+	}
+	if strings.TrimSpace(req.Text) == "" && len(req.Blocks) == 0 {
+		return failure.New(failure.Usage, "the message has no content", "pass --text, --blocks, --file, or a combination")
+	}
+	return nil
+}
+
+// Send posts a message, or a thread reply when req.ThreadTS is set. With
+// files, it uploads them and shares them in one message captioned by the
+// text.
 func (m *Mutator) Send(ctx context.Context, l Login, req wire.MessageSendRequest) (any, error) {
-	if err := checkContent(req.Text, req.Blocks); err != nil {
+	if err := checkSendContent(req); err != nil {
 		return nil, err
 	}
-	name, verify := wire.OpMessageSend, ""
+	name := wire.OpMessageSend
 	if req.ThreadTS != "" {
 		if err := checkTS("thread_ts", req.ThreadTS); err != nil {
 			return nil, err
@@ -53,35 +67,59 @@ func (m *Mutator) Send(ctx context.Context, l Login, req wire.MessageSendRequest
 	} else if req.Broadcast {
 		return nil, failure.New(failure.Usage, "--broadcast applies only to thread replies", "use `slack-cli messages reply` with --broadcast")
 	}
+	files, err := m.prepareFiles(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	conv, err := m.Reads.OneConversation(ctx, l.Reads, req.Conversation)
 	if err != nil {
 		return nil, err
 	}
-	verify = fmt.Sprintf("wait a few seconds for the live feed, then look for the text in `slack-cli messages history %s`", conv.ID)
+	verify := fmt.Sprintf("wait a few seconds for the live feed, then look for the text in `slack-cli messages history %s`", conv.ID)
 	if req.ThreadTS != "" {
 		verify = fmt.Sprintf("wait a few seconds for the live feed, then look for the text in `slack-cli threads replies %s %s`", conv.ID, req.ThreadTS)
 	}
-	var posted slackapi.Posted
+	var ts string
+	var ids []string
+	var completed []slackapi.FileObject
 	return m.run(ctx, l, req.AttemptID, operation{
-		name:   name,
-		target: messageTarget{Conversation: conv.ID, ThreadTS: req.ThreadTS},
-		verify: verify,
+		name:      name,
+		target:    messageTarget{Conversation: conv.ID, ThreadTS: req.ThreadTS, Files: targetFiles(files)},
+		verify:    verify,
+		allowance: allowanceFor(files),
 		send: func(ctx context.Context) (any, error) {
-			var err error
-			posted, err = l.Slack.PostMessage(ctx, slackapi.PostParams{
+			if len(files) > 0 {
+				if !checked(files) {
+					return nil, errUnchecked
+				}
+				var err error
+				ids, completed, err = attach.Share(ctx, l.Slack, files, attach.Destination{Channel: conv.ID, ThreadTS: req.ThreadTS, Comment: req.Text})
+				return okSummary(map[string]any{"channel": conv.ID, "files": ids}), err
+			}
+			posted, err := l.Slack.PostMessage(ctx, slackapi.PostParams{
 				Channel: conv.ID, Text: req.Text, Blocks: req.Blocks, ThreadTS: req.ThreadTS, Broadcast: req.Broadcast,
 			})
+			ts = posted.TS
 			return okSummary(map[string]any{"channel": posted.Channel, "ts": posted.TS}), err
 		},
 		check: func(ctx context.Context) (any, []apply.Event, error) {
-			msg, found, err := locate(ctx, l.Slack, conv.ID, posted.TS, req.ThreadTS, true)
+			if len(files) > 0 && ts == "" {
+				var err error
+				if ts, err = m.sharedTS(ctx, l.Slack, conv.ID, ids, completed); err != nil {
+					return nil, nil, err
+				}
+			}
+			msg, found, err := locate(ctx, l.Slack, conv.ID, ts, req.ThreadTS, true)
 			if err != nil {
 				return nil, nil, err
 			}
 			if err := sameMessage(msg, found, l.UserID, req.Text); err != nil {
 				return nil, nil, err
 			}
-			reply := wire.MessageWritten{AttemptID: req.AttemptID, Conversation: conv.ID, TS: msg.TS, ThreadTS: req.ThreadTS, Broadcast: req.Broadcast}
+			if err := hasFiles(msg, ids); err != nil {
+				return nil, nil, err
+			}
+			reply := wire.MessageWritten{AttemptID: req.AttemptID, Conversation: conv.ID, TS: msg.TS, ThreadTS: req.ThreadTS, Broadcast: req.Broadcast, Files: ids}
 			ev, err := messageEvent(conv.ID, msg)
 			return reply, []apply.Event{ev}, err
 		},

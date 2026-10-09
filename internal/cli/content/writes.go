@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -75,13 +76,18 @@ func attemptOr(flag *string) string {
 // returns the decoded reply. A failure after the request may have reached
 // the daemon names the attempt, since Slack may have applied it.
 func write[T any](cmd *cobra.Command, deps Deps, path, attemptID string, body any) (any, error) {
+	return writeWithin[T](cmd, deps, path, attemptID, body, writeTimeout)
+}
+
+// writeWithin is write with its own wait for the daemon's reply.
+func writeWithin[T any](cmd *cobra.Command, deps Deps, path, attemptID string, body any, timeout time.Duration) (any, error) {
 	c, err := deps.Daemon()
 	if err != nil {
 		return nil, err
 	}
 	var reply T
 	err = c.Do(cmd.Context(), client.Call{
-		Method: http.MethodPost, Path: path, Body: body, Timeout: writeTimeout,
+		Method: http.MethodPost, Path: path, Body: body, Timeout: timeout,
 		ConsentCode: command.ConsentCode(cmd), Login: command.Login(cmd),
 	}, &reply)
 	if err == nil {
@@ -142,4 +148,62 @@ func readFileLimited(path string) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 	return io.ReadAll(io.LimitReader(f, maxBlocks+1))
+}
+
+// uploads holds --file and --file-title.
+type uploads struct {
+	paths  []string
+	titles []string
+}
+
+func uploadFlags(cmd *cobra.Command) *uploads {
+	u := &uploads{}
+	cmd.Flags().StringArrayVar(&u.paths, "file", nil, "file to upload and share in the message; repeatable")
+	cmd.Flags().StringArrayVar(&u.titles, "file-title", nil, "title of the --file at the same position; repeatable")
+	return u
+}
+
+// resolve returns the files as absolute paths, since the daemon's working
+// directory is not the caller's, and their total size.
+func (u *uploads) resolve(blocks, broadcast bool) ([]string, int64, error) {
+	if len(u.paths) == 0 {
+		if len(u.titles) > 0 {
+			return nil, 0, failure.New(failure.Usage, "--file-title without --file", "pass a --file for each --file-title")
+		}
+		return nil, 0, nil
+	}
+	switch {
+	case blocks:
+		return nil, 0, failure.New(failure.Usage, "--file cannot go with --blocks: Slack shares uploaded files with text only",
+			"send the files with --text, then the blocks as another message")
+	case broadcast:
+		return nil, 0, failure.New(failure.Usage, "--file cannot go with --broadcast: Slack shares uploaded files in the thread only",
+			"reply with the files, then post a link to the reply with `slack-cli messages send`")
+	case len(u.titles) > len(u.paths):
+		return nil, 0, failure.New(failure.Usage, fmt.Sprintf("%d --file-title values for %d --file values", len(u.titles), len(u.paths)),
+			"pass at most one --file-title per --file; the n-th title goes to the n-th file")
+	}
+	abs := make([]string, len(u.paths))
+	var total int64
+	for i, p := range u.paths {
+		a, err := filepath.Abs(p)
+		if err != nil {
+			return nil, 0, failure.New(failure.Usage, fmt.Sprintf("cannot resolve --file %s: %v", p, err), "pass an absolute path")
+		}
+		abs[i] = a
+		// Size only sets the wait; the daemon checks the file, and skips that
+		// check when the attempt id replays a recorded write.
+		if st, err := os.Stat(a); err == nil {
+			total += st.Size()
+		}
+	}
+	return abs, total, nil
+}
+
+// uploadWait is the extra time to wait for a write that uploads n bytes.
+func uploadWait(n int64) time.Duration {
+	if n == 0 {
+		return 0
+	}
+	return wire.UploadAllowance(n)
 }

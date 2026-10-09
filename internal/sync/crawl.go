@@ -86,7 +86,7 @@ func (c *crawl) run(ctx context.Context) error {
 func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	c.mu.Lock()
 	units, wake := c.planListing()
-	if len(c.missing) > 0 {
+	if c.bootstrapped && len(c.missing) > 0 {
 		units = append(units, &users{c: c})
 	}
 	verified := c.verified

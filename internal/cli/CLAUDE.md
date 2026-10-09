@@ -37,17 +37,22 @@ content/                      conversations, members, messages, threads, reactio
   helpers_test.go             CLI env over a temp registry, run and failure helpers
   members.go                  members list (filters, cursor), get, resolve
   messages.go                 messages history (--since/--until), messages get, threads replies
-  messages_write.go           messages send, reply (--broadcast), edit, delete
+  messages_write.go           messages send, reply (--broadcast, --file/--file-title), edit, delete
   mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
   reactions.go                reactions add/remove <conversation> <ts> <name>
   time_test.go                --since/--until: Slack ts, RFC 3339, date (end of day for --until)
-  writes.go                   write help, consent + --attempt-id flags, write[T] (unanswered IPC → attempts get), --blocks
+  writes.go                   write help, consent + --attempt-id, write[T]/writeWithin (unanswered → attempts get), --blocks, --file
   writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
   reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed
 daemon.go                     `daemon` command: foreground service loop
+files/                        `files` group: download a stored message's file to a path (no consent)
+  files.go                    NewGroup, files download <id> --out (absolute path sent; 30 min wait), reply fields
+  files_integration_test.go   (integration) send --file then download through a real daemon: consent, cap, conflict, bytes
+  files_test.go               failures before the daemon (--out, --file with --blocks/--broadcast, titles), help text
+  helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding
 help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
 paths.go                      hidden `paths` document: socket, data, config dirs for scripts

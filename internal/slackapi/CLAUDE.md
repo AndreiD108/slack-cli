@@ -20,6 +20,7 @@ errors.go                     SlackError, SessionInvalidError (ErrSessionInvalid
 helpers_test.go               fake clock, scripted RoundTripper, test client
 integration_test.go           (integration) wrappers over fakeslack fixtures, shared 429 backoff, resets, mutations
 methods_boot.go               auth.test, client.userBoot, client.counts
+methods_files.go              files.getUploadURLExternal, completeUploadExternal (once), files.info; FileObject shares
 methods_conversations.go      conversations.list/history/replies/members, page iterators, HistoryLimit=999
 methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3xx = cookie_rejected
 methods_users.go              users.list (paged), users.info
@@ -32,6 +33,8 @@ redact.go                     Redact (tokens, cookies, file URLs), redacting slo
 redact_test.go                every secret kind, log lines and error strings scrubbed
 retry.go                      attempt loop: reads retry 5xx/reset/429 with backoff; mutations once, ambiguity; PinGeneration refuses other sessions
 retry_test.go                 backoff, 429 push, budget overflow, mutation never retried, Retry-After parsing
+transfer.go                   UploadBytes (multipart, bearer + d), Download (3xx = ErrLoginPage); https *.slack.com only
+transfer_test.go              multipart shape and exact length, pinned generation refused, download statuses
 webtoken_integration_test.go  (integration) WebToken over fakeslack: token, rejected cookie, faults, host check
 ```
 <!-- END FILE TREE -->

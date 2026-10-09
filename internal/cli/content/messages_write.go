@@ -12,40 +12,53 @@ const messageWrittenFields = `
 Reply: attempt_id, conversation (id), ts (the message's; with conversation,
 input to messages get, messages edit, messages delete, reactions add, and as
 thread_ts to messages reply), thread_ts (replies only), broadcast, edited_ts
-(edits only).`
+(edits only), files (uploaded file ids, input to files download).`
+
+const filesHelp = `
+--file <path> (repeatable) uploads files and shares them in one message;
+--text becomes its caption. --file-title (repeatable) titles the file at the
+same position. Not with --blocks or --broadcast: Slack shares uploads with
+text only. Each file must be at most the daemon's cap (default 100 MB).
+The write takes longer with files: about 1 s per 256 KiB is allowed.`
 
 func messageSendCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "send <conversation> [--text <text>] [--blocks <file|->]",
+		Use:   "send <conversation> [--text <text>] [--blocks <file|->] [--file <path>]...",
 		Short: "Post a message to a conversation",
 		Long: `Post a top-level message as the login. Reply in a thread with messages reply.
 Pass --text, --blocks, or both; with blocks, text is the notification
 fallback. Slack spaces posts about one per second per conversation; the
-daemon paces every request of a login.` + messageWrittenFields + writesHelp,
+daemon paces every request of a login.` + filesHelp + messageWrittenFields + writesHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	attempt := writeFlags(cmd)
 	var text, blocks string
 	contentFlags(cmd, &text, &blocks)
+	up := uploadFlags(cmd)
 	command.Finite(cmd, "message_sent", func(cmd *cobra.Command, args []string) (any, error) {
 		b, err := readBlocks(cmd, blocks)
 		if err != nil {
 			return nil, err
 		}
+		paths, size, err := up.resolve(len(b) > 0, false)
+		if err != nil {
+			return nil, err
+		}
 		id := attemptOr(attempt)
-		return write[wire.MessageWritten](cmd, deps, wire.PathMessageSend, id,
-			wire.MessageSendRequest{AttemptID: id, Conversation: args[0], Text: text, Blocks: b})
+		return writeWithin[wire.MessageWritten](cmd, deps, wire.PathMessageSend, id, wire.MessageSendRequest{
+			AttemptID: id, Conversation: args[0], Text: text, Blocks: b, Files: paths, FileTitles: up.titles,
+		}, writeTimeout+uploadWait(size))
 	})
 	return cmd
 }
 
 func messageReplyCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "reply <conversation> <thread_ts> [--text <text>] [--blocks <file|->] [--broadcast]",
+		Use:   "reply <conversation> <thread_ts> [--text <text>] [--blocks <file|->] [--file <path>]... [--broadcast]",
 		Short: "Reply in a thread",
 		Long: `Post a reply in the thread whose parent has ts thread_ts (a message's ts
 from messages history; replying to a message without replies starts its
-thread). --broadcast also shows the reply in the conversation.` + messageWrittenFields + writesHelp,
+thread). --broadcast also shows the reply in the conversation.` + filesHelp + messageWrittenFields + writesHelp,
 		Args: cobra.ExactArgs(2),
 	}
 	attempt := writeFlags(cmd)
@@ -53,15 +66,21 @@ thread). --broadcast also shows the reply in the conversation.` + messageWritten
 	var broadcast bool
 	contentFlags(cmd, &text, &blocks)
 	cmd.Flags().BoolVar(&broadcast, "broadcast", false, "also send the reply to the conversation")
+	up := uploadFlags(cmd)
 	command.Finite(cmd, "reply_sent", func(cmd *cobra.Command, args []string) (any, error) {
 		b, err := readBlocks(cmd, blocks)
 		if err != nil {
 			return nil, err
 		}
+		paths, size, err := up.resolve(len(b) > 0, broadcast)
+		if err != nil {
+			return nil, err
+		}
 		id := attemptOr(attempt)
-		return write[wire.MessageWritten](cmd, deps, wire.PathMessageReply, id, wire.MessageSendRequest{
+		return writeWithin[wire.MessageWritten](cmd, deps, wire.PathMessageReply, id, wire.MessageSendRequest{
 			AttemptID: id, Conversation: args[0], ThreadTS: args[1], Broadcast: broadcast, Text: text, Blocks: b,
-		})
+			Files: paths, FileTitles: up.titles,
+		}, writeTimeout+uploadWait(size))
 	})
 	return cmd
 }

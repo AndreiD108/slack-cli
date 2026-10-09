@@ -54,6 +54,10 @@ type MessageSendRequest struct {
 	Broadcast    bool            `json:"broadcast,omitempty"`
 	Text         string          `json:"text,omitempty"`
 	Blocks       json.RawMessage `json:"blocks,omitempty"`
+	// Files are absolute paths to upload and share in the message, which
+	// Text then captions; FileTitles[i] titles Files[i].
+	Files      []string `json:"files,omitempty"`
+	FileTitles []string `json:"file_titles,omitempty"`
 }
 
 // MessageEditRequest replaces a message's content.
@@ -102,6 +106,8 @@ type MessageWritten struct {
 	ThreadTS     string `json:"thread_ts,omitempty"`
 	Broadcast    bool   `json:"broadcast,omitempty"`
 	EditedTS     string `json:"edited_ts,omitempty"`
+	// Files are the ids of files the message shares, in upload order.
+	Files []string `json:"files,omitempty"`
 }
 
 // MessageDeleted is the reply to delete.
@@ -146,7 +152,7 @@ type Attempt struct {
 	Operation string          `json:"operation"`
 	Target    json.RawMessage `json:"target"`
 	State     string          `json:"state"`
-	// Slack summarizes Slack's reply to the write: {ok, ts?, channel?, error?}.
+	// Slack summarizes Slack's reply to the write: {ok, ts?, channel?, files?, error?}.
 	Slack json.RawMessage `json:"slack,omitempty"`
 	// Result is the reply a confirmed attempt returned, or the error a failed
 	// or uncertain one returned.

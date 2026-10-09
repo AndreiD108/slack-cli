@@ -25,6 +25,7 @@ var smokeMethods = map[string]slackapi.Mode{
 	"conversations.rename":   slackapi.Mutation,
 	"reactions.add":          slackapi.Mutation,
 	"reactions.remove":       slackapi.Mutation,
+	"files.delete":           slackapi.Mutation,
 	"conversations.history":  slackapi.Read,
 	"client.getWebSocketURL": slackapi.Read,
 }

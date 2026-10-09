@@ -44,6 +44,9 @@ type Mutator struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	// Budget overrides the package Budget; tests shorten it.
 	Budget time.Duration
+	// UploadLimit caps each uploaded file in bytes; default
+	// config.DefaultUploadLimit.
+	UploadLimit int64
 }
 
 // Login is the login a mutation acts for, pinned when its consent code was
@@ -68,6 +71,8 @@ type operation struct {
 	// verify is the next step an uncertain outcome names: how to find out
 	// whether Slack applied the write.
 	verify string
+	// allowance extends the budget, for writes that upload files.
+	allowance time.Duration
 	// send performs the Slack write and returns a summary of Slack's reply.
 	send func(ctx context.Context) (summary any, err error)
 	// check reads Slack's state after the write. It returns the reply and
@@ -120,6 +125,7 @@ func (m *Mutator) run(ctx context.Context, l Login, id string, op operation) (an
 	if m.Budget > 0 {
 		budget = m.Budget
 	}
+	budget += op.allowance
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
 	// The consent code authorized the session it was verified against; a

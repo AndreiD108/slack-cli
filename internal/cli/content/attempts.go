@@ -29,7 +29,7 @@ created_at, updated_at}.
            uncertain: Slack may or may not have applied it (the daemon
            stopped, or Slack's reply was lost); check with a read before
            writing again
-  slack    Slack's reply to the write: {ok, ts?, channel?, error?}
+  slack    Slack's reply to the write: {ok, ts?, channel?, files?, error?}
   result   the reply a confirmed attempt returned, or the error a failed or
            uncertain one returned
 This reads the daemon's record only; it never asks Slack.`,

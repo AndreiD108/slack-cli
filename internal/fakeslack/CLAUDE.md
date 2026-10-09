@@ -15,13 +15,14 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
+fakeslack.go         session auth, fixtures/scripted replies, faults (429, reset, 5xx, Slack error, Set-Cookie, Before), raw routes
 fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
 fixtures.go          Fixture loader for testdata/, EventFixtures (testdata/events); ServeFixtures wires every wrapper's method
 testdata/            synthetic Slack replies per method, paged where Slack pages; events/: sanitized live websocket events
 socket.go            websocket side: getWebSocketURL, credential check, hello, pongs; Push, Drop, Silence, WaitConnected
 webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
 workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, plan cutoff
+workspace_files.go   ServeFiles: upload URL/bytes (bearer), completion → message (ShareOnly), files.info (delay), downloads
 workspace_writes.go  ServeWrites: post/update/delete (escaped text), reactions (thumbsup → +1), open, join/leave, info
 ```
 <!-- END FILE TREE -->

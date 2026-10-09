@@ -19,7 +19,7 @@ import (
 
 // Protocol is the IPC protocol version. Bump it on any incompatible change to
 // routes or wire types; the daemon rejects clients of another version.
-const Protocol = 9
+const Protocol = 10
 
 // ProtocolHeader carries Protocol on every request and response.
 const ProtocolHeader = "X-Slack-CLI-Protocol"

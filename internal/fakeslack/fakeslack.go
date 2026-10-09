@@ -20,6 +20,7 @@ type Request struct {
 	Method string // Slack method, e.g. conversations.history
 	Form   url.Values
 	Cookie string // raw Cookie header
+	Auth   string // raw Authorization header; file transfers only
 	At     time.Time
 }
 
@@ -38,6 +39,7 @@ type Server struct {
 	webTeam  string
 	socket   *Socket
 	handlers map[string]Handler
+	raw      map[string]http.HandlerFunc // by path prefix; file transfers
 	faults   map[string][]Fault
 	requests []Request
 }
@@ -45,7 +47,7 @@ type Server struct {
 // New starts a server that accepts only the given session: form token xoxc
 // and a URL-encoded d cookie whose decoded value is xoxd.
 func New(xoxc, xoxd string) *Server {
-	s := &Server{xoxc: xoxc, xoxd: xoxd, webTeam: "T0000000001", handlers: map[string]Handler{}, faults: map[string][]Fault{}}
+	s := &Server{xoxc: xoxc, xoxd: xoxd, webTeam: "T0000000001", handlers: map[string]Handler{}, raw: map[string]http.HandlerFunc{}, faults: map[string][]Fault{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	s.URL = s.srv.URL
 	return s
@@ -126,6 +128,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if h := s.rawRoute(r.URL.Path); h != nil {
+		h(w, r)
+		return
+	}
 	method, ok := strings.CutPrefix(r.URL.Path, "/api/")
 	if !ok || r.Method != http.MethodPost {
 		http.NotFound(w, r)
@@ -188,6 +194,7 @@ type Fault struct {
 	code       string
 	reset      bool
 	cookies    []string
+	before     func()
 }
 
 // RateLimit replies 429 with the given Retry-After header ("" omits it).
@@ -207,8 +214,14 @@ func Reset() Fault { return Fault{reset: true} }
 // SetCookie serves the normal reply with these Set-Cookie header values.
 func SetCookie(values ...string) Fault { return Fault{cookies: values} }
 
+// Before calls fn, then serves the normal reply.
+func Before(fn func()) Fault { return Fault{before: fn} }
+
 // apply writes the fault; false means the normal reply should follow.
 func (f *Fault) apply(w http.ResponseWriter) bool {
+	if f.before != nil {
+		f.before()
+	}
 	switch {
 	case f.reset:
 		conn, _, err := http.NewResponseController(w).Hijack()
@@ -231,4 +244,39 @@ func (f *Fault) apply(w http.ResponseWriter) bool {
 		return false
 	}
 	return true
+}
+
+// HandleRaw serves non-API paths under prefix, recording each request as
+// method: the file transfer endpoints Slack hosts outside /api/.
+func (s *Server) HandleRaw(prefix, method string, h http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.raw[prefix] = func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.requests = append(s.requests, Request{Method: method, Cookie: r.Header.Get("Cookie"), Auth: r.Header.Get("Authorization"), At: time.Now()})
+		s.mu.Unlock()
+		h(w, r)
+	}
+}
+
+func (s *Server) rawRoute(path string) http.HandlerFunc {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for prefix, h := range s.raw {
+		if strings.HasPrefix(path, prefix) {
+			return h
+		}
+	}
+	return nil
+}
+
+// bearerOK reports a request carrying the session token as a bearer.
+func (s *Server) bearerOK(r *http.Request) bool {
+	return r.Header.Get("Authorization") == "Bearer "+s.xoxc
+}
+
+// cookieOK reports a request carrying the session's URL-encoded d cookie.
+func (s *Server) cookieOK(r *http.Request) bool {
+	ck, err := r.Cookie("d")
+	return err == nil && ck.Value == url.QueryEscape(s.xoxd)
 }

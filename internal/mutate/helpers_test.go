@@ -74,6 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(srv.Close)
 	srv.ServeWorkspace(ws)
 	srv.ServeWrites(ws)
+	srv.ServeFiles(ws)
 
 	f := &fixture{t: t, st: st, ws: ws, srv: srv}
 	f.gen.Store(1)

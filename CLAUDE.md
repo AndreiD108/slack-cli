@@ -34,6 +34,11 @@ internal/                application packages
     convert.go           Slack conversation/user/message → store rows, reactions, file metadata; WriteMessage
     messages.go          message, message_changed/deleted/replied; parent reply state; live checkpoint; event-only keys stripped
     slack.go             Slack() registry, reactions, user_change/team_join, known, openGap (joined, inside coverage)
+  attach/                file bodies to and from Slack: external upload + share, download to a path; bodies never stored
+    attach_test.go       download to dir/file, no clobber, no temp left, refusals, sign-in page (auth vs not_found), host check
+    download.go          Save: temp file beside target, link into place (never replaces), sign-in HTML detection, safe names
+    fetch.go             Fetch: file id → stored shares → download URL; failure mapping, auth.test probe on sign-in page
+    upload.go            Prepare (abs, regular, non-empty, size cap, titles), Share: upload URL + bytes per file, one completion
   auth/                  encrypted login registry and `auth login` ceremony — see internal/auth/CLAUDE.md
   bus/                   in-daemon event bus for watchers
     bus.go               Event (kind, login, team, user, conversation, thread, ts, payload), Subscribe, Publish, Len
@@ -42,11 +47,13 @@ internal/                application packages
     filter_test.go       group per kind, identity fence, conversation/thread union, thread parent, lifecycle pass-through
     queue.go             Queue: per-watcher bounded buffer; drops past size → one Gap per run; feed marks never dropped
     queue_test.go        overflow → one gap with count and ts range, gap before next event, marks merged, Next wait/cancel
-  cli/                   command tree, global flags, output modes, `auth`/`sync`/read groups, `watch` — see internal/cli/CLAUDE.md
-  config/                path resolution, smoke-root detection, daemon start/restart next steps
+  cli/                   command tree, global flags, output modes, `auth`/`sync`/read/`files` groups, `watch` — see internal/cli/CLAUDE.md
+  config/                path resolution, daemon settings, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
     paths_test.go        resolution table per platform, rejected values
     service.go           StartStep/RestartStep next-step text for an absent or stale daemon
+    settings.go          daemon settings: per-file upload cap (SLACK_CLI_UPLOAD_LIMIT_MB, default 100 MB)
+    settings_test.go     upload cap default, MB values, rejected values
     smoke.go             smoke env names, SmokeRoot: SLACK_CLI_SMOKE=1 + config override + .smoke-root marker
     smoke_test.go        smoke root accepted only with all three conditions
   consent/               consent seam for mutation routes
@@ -155,7 +162,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 9 (mutations, attempts get).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 10 (file upload on send/reply, files download).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
