@@ -62,7 +62,7 @@ func savedLane(t *testing.T, l *harness.Lane, id, ts string) {
 		return tolerateNotFound(l.ExecMutation(ctx, "saved", "remove", id, ts))
 	})
 	mutateDoc(t, l, &item, "saved", "add", id, ts, "--due", strconv.FormatInt(due, 10))
-	assert.Equal(t, due, item.Item.DueUnix)
+	assert.Equal(t, time.Unix(due, 0).UTC().Format(time.RFC3339), item.Item.DueAt)
 	assert.Equal(t, wire.SavedOpen, item.Item.State)
 	var list wire.SavedList
 	decodeDoc(t, l, &list, "saved", "list", "--conversation", id)
@@ -92,7 +92,7 @@ func remindersLane(t *testing.T, l *harness.Lane) {
 	})
 	assert.Equal(t, "reminder", item.Item.Type)
 	assert.Equal(t, text, item.Item.Text)
-	assert.Equal(t, at.Unix(), item.Item.DueUnix)
+	assert.Equal(t, at.UTC().Format(time.RFC3339), item.Item.DueAt)
 	var list wire.SavedList
 	decodeDoc(t, l, &list, "reminders", "list", "--state", "open")
 	assert.True(t, slices.ContainsFunc(list.Items, func(it wire.SavedItem) bool { return it.ID == rid }), "listed at once")

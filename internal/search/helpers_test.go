@@ -133,7 +133,7 @@ func reply(conv, parent, ts, user, text string) store.Message {
 }
 
 // tsOf lists a unit's message ts.
-func tsOf(msgs []wire.SearchMessage) []string {
+func tsOf(msgs []wire.Message) []string {
 	out := []string{}
 	for _, m := range msgs {
 		out = append(out, m.TS)

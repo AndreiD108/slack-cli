@@ -58,7 +58,11 @@ func (c *Content) Routes(mux *http.ServeMux) {
 		return c.Reads.History(ctx, s, q)
 	}))
 	mux.Handle("GET "+wire.PathMessageGet, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
-		return c.Reads.Message(ctx, s, v.Get("conversation"), v.Get("ts"))
+		q, err := wire.ParseMessageQuery(v)
+		if err != nil {
+			return nil, err
+		}
+		return c.Reads.Message(ctx, s, q)
 	}))
 	mux.Handle("GET "+wire.PathThreadReplies, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
 		q, err := wire.ParseRepliesQuery(v)

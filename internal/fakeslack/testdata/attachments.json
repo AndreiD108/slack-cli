@@ -1,0 +1,112 @@
+[
+  {
+    "id": 1,
+    "color": "a30200",
+    "fallback": "[FIRING:1] HighErrorRate (api prod)",
+    "title": "[FIRING:1] HighErrorRate (api prod)",
+    "title_link": "https://alerts.example.test/#/alerts?receiver=slack",
+    "text": "*Alert:* HighErrorRate - `critical`\n*Description:* 5xx rate above 5% for 10m\n*Details:*\n  • *service:* `api`\n  • *env:* `prod`",
+    "mrkdwn_in": ["text"]
+  },
+  {
+    "id": 1,
+    "title": "9k2m7xpq",
+    "title_link": "https://admin.example.test/#!/orders/9k2m7xpq",
+    "color": "daa038",
+    "fields": [
+      {"title": "", "value": "*Application*: _Nightly Export_", "short": true},
+      {"title": "", "value": "*Duration*: _9m10s_", "short": true},
+      {"title": "Owner", "value": "Mx Example Person", "short": false},
+      {"title": "Empty", "value": "", "short": false}
+    ],
+    "mrkdwn_in": ["text", "fields"]
+  },
+  {
+    "id": 1,
+    "fallback": "Status Page uptime failure",
+    "text": "An uptime check on project example-123 is failing.",
+    "pretext": "Failure of uptime check_id status-page",
+    "title": "Status Page uptime failure",
+    "title_link": "https://console.example.test/monitoring/alerting/policies/1234",
+    "color": "a30200",
+    "media_type": "compact"
+  },
+  {
+    "id": 1,
+    "footer_icon": "https://grafana.example.test/fav32.png",
+    "ts": 1700000000,
+    "color": "36a64f",
+    "fallback": "[RESOLVED] (High Error Count prod)",
+    "text": "**Resolved**\n\nValue: [no value]\nLabels:\n - alertname = High Error Count\nSource: <https://grafana.example.test/alerting/view?orgId=1>",
+    "title": "[RESOLVED] (High Error Count prod)",
+    "title_link": "https://grafana.example.test/alerting/list",
+    "footer": "Grafana v10.0.0"
+  },
+  {
+    "id": 1,
+    "fallback": "[Down] Example Site is DOWN",
+    "color": "#ff0000",
+    "blocks": [
+      {"type": "header", "text": {"type": "plain_text", "text": "Example Site is DOWN"}},
+      {"type": "section", "fields": [
+        {"type": "mrkdwn", "text": "*Message*\nTimeout"},
+        {"type": "mrkdwn", "text": "*Time (UTC)*\n2026-10-09 10:00:00"}
+      ]},
+      {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Visit"}, "url": "https://status.example.test"}]}
+    ]
+  },
+  {
+    "id": 1,
+    "title": "Example Cloud Console",
+    "title_link": "https://console.example.test/incidents/0.abc?project=example-123",
+    "text": "Example Cloud lets you build, deploy, and scale applications.",
+    "fallback": "Example Cloud Console",
+    "from_url": "https://console.example.test/incidents/0.abc?project=example-123",
+    "service_icon": "https://console.example.test/favicon.ico",
+    "service_name": "console.example.test",
+    "original_url": "https://console.example.test/incidents/0.abc?project=example-123",
+    "media_type": "compact"
+  },
+  {
+    "id": 1,
+    "from_url": "https://acme.slack.com/archives/C0QUOTE/p1700000000000100",
+    "ts": "1700000000.000100",
+    "msg_subtype": "bot_message",
+    "channel_id": "C0QUOTE",
+    "channel_team": "T1",
+    "is_msg_unfurl": true,
+    "original_url": "https://acme.slack.com/archives/C0QUOTE/p1700000000000100",
+    "fallback": "[November 14th, 2023 10:13 PM] build-bot: Error on *Nightly Build*",
+    "text": "Error on *Nightly Build*\n*Build ID*\n ab12cd\n\n<https://acme.slack.com/archives/C0QUOTE/p1700000000000100|View original message>",
+    "author_name": "build-bot",
+    "author_link": "https://acme.slack.com/services/B0QUOTE",
+    "author_icon": "https://acme.slack.com/icon.png",
+    "author_subname": "build-bot",
+    "mrkdwn_in": ["text"],
+    "footer": "Posted in <#C0QUOTE|ops>"
+  },
+  {
+    "id": 1,
+    "bot_id": "B0APP",
+    "app_unfurl_url": "https://tracker.example.test/browse/TECH-1",
+    "is_app_unfurl": true,
+    "app_id": "A0APP",
+    "fallback": "TECH-1 Fix the thing",
+    "blocks": [
+      {"type": "section", "block_id": "uf:ih:1", "text": {"type": "mrkdwn", "text": "*<https://tracker.example.test/browse/TECH-1|TECH-1 Fix the thing>*", "verbatim": false}},
+      {"type": "context", "block_id": "uf:cx:1", "elements": [
+        {"type": "mrkdwn", "text": "Status: *In Review*", "verbatim": false},
+        {"type": "image", "image_url": "https://tracker.example.test/story.png", "alt_text": "story"},
+        {"type": "mrkdwn", "text": "Type: *story*", "verbatim": false},
+        {"type": "mrkdwn", "text": "Assignee: *Pat Example*", "verbatim": false}
+      ]},
+      {"type": "actions", "block_id": "footer", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Watch"}}]}
+    ]
+  },
+  {
+    "id": 1,
+    "color": "cccccc",
+    "image_url": "https://img.example.test/pic.png",
+    "thumb_url": "https://img.example.test/thumb.png"
+  }
+]

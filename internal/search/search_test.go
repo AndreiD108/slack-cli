@@ -128,7 +128,7 @@ func TestSearchValidation(t *testing.T) {
 	f.add(post("C1", at(0, 10), "U1", long("edited")))
 	r := f.search(wire.SearchQuery{Query: "kettle"})
 	assert.Empty(t, r.Results, "a chunk built before an edit is not trusted")
-	assert.Contains(t, r.Footers, wire.SearchFooter{Kind: wire.FooterHydrating, Conversations: []string{"C1"}},
+	assert.Contains(t, r.Footers, wire.SearchFooter{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"C1"}},
 		"queued index work marks the conversation hydrating")
 
 	f.write(func(tx *store.TeamTx) error {
@@ -215,7 +215,7 @@ func TestSearchFooters(t *testing.T) {
 	f.exec("INSERT INTO gaps (team_id, scope, reason, from_ts, opened_at) VALUES (?, 'P1', 'disconnect', ?, 1)", team, at(0, 1))
 	r := f.search(wire.SearchQuery{Query: "lantern"})
 	assert.Equal(t, wire.SearchDegraded, r.Status)
-	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Conversations: []string{"C1", "P1"}}}, r.Footers,
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Count: 2, Conversations: []string{"C1", "P1"}}}, r.Footers,
 		"an open gap may hide a match even while the row stays current")
 
 	f.exec("UPDATE gaps SET closed_at = 2 WHERE scope = 'P1'")
@@ -226,7 +226,7 @@ func TestSearchFooters(t *testing.T) {
 
 	f.sc.FeedLive = false
 	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"secret"}})
-	assert.Equal(t, wire.SearchFooter{Kind: wire.FooterHydrating, Conversations: []string{"P1"}}, r.Footers[0],
+	assert.Equal(t, wire.SearchFooter{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"P1"}}, r.Footers[0],
 		"a joined conversation is stale without the live feed")
 }
 
@@ -239,7 +239,7 @@ func TestSearchFootersCoverTheWholeScope(t *testing.T) {
 
 	r := f.search(wire.SearchQuery{Query: "lantern"})
 	assert.Equal(t, wire.SearchDegraded, r.Status, "D1 and G1 have no hit but may hide matches")
-	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Conversations: []string{"D1", "G1"}}}, r.Footers)
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Count: 2, Conversations: []string{"D1", "G1"}}}, r.Footers)
 	require.Len(t, r.Freshness, 1, "freshness stays on the result conversations")
 	assert.Equal(t, "C1", r.Freshness[0].Conversation)
 
@@ -289,4 +289,26 @@ func TestSearchManyCandidatesStayUnderParameterLimit(t *testing.T) {
 	got, err := f.st.MessagesAt(t.Context(), team, "C1", ts)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
+}
+
+func TestHydratingFooterListsAtMostTenConversations(t *testing.T) {
+	f := newFixture(t)
+	f.add(post("C1", at(0, 10), "U1", long("lantern")))
+	f.drain()
+	f.write(func(tx *store.TeamTx) error {
+		for i := range 12 {
+			c := store.Conversation{ID: fmt.Sprintf("C%02d", 10+i), Kind: store.KindChannel, Name: fmt.Sprintf("chan-%d", i), Joined: true}
+			if err := tx.UpsertConversation(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	f.exec("UPDATE coverage SET state = 'hydrating' WHERE conversation_id LIKE 'C1_'")
+
+	r := f.search(wire.SearchQuery{Query: "lantern"})
+	require.Len(t, r.Footers, 1)
+	assert.Equal(t, wire.FooterHydrating, r.Footers[0].Kind)
+	assert.Equal(t, 12, r.Footers[0].Count, "count is the whole set")
+	assert.Len(t, r.Footers[0].Conversations, wire.FooterConversationsCap, "ids are capped")
 }

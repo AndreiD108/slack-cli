@@ -77,17 +77,17 @@ func TestHistoryNewestFirstPagedAndBounded(t *testing.T) {
 func TestMessageGetShowsTombstone(t *testing.T) {
 	r, s := threaded(t)
 	ctx := t.Context()
-	got, err := r.Message(ctx, s, "C1", ts(7))
+	got, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "C1", TS: ts(7)})
 	require.NoError(t, err)
 	assert.True(t, got.Message.Deleted)
 	assert.Empty(t, got.Message.Text)
 
-	reply, err := r.Message(ctx, s, "C1", ts(9))
+	reply, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "C1", TS: ts(9)})
 	require.NoError(t, err)
 	assert.Equal(t, ts(8), reply.Message.ThreadTS)
 	assert.Equal(t, "https://acme.slack.com/archives/C1/p1700000009000100?thread_ts="+ts(8)+"&cid=C1", reply.Message.Permalink)
 
-	_, err = r.Message(ctx, s, "C1", ts(30))
+	_, err = r.Message(ctx, s, wire.MessageQuery{Conversation: "C1", TS: ts(30)})
 	f := failure.From(err)
 	assert.Equal(t, failure.NotFound, f.Class)
 	assert.Contains(t, f.NextStep, "slack-cli messages history C1")
@@ -142,7 +142,7 @@ func TestMessageRecordRendering(t *testing.T) {
 			[]store.File{{ID: "F1", Title: "Report", Mimetype: "application/pdf", Size: 10}})
 		return err
 	})
-	got, err := r.Message(ctx, s, "D1", ts(1))
+	got, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "D1", TS: ts(1), Full: true})
 	require.NoError(t, err)
 	m := got.Message
 	assert.Equal(t, wire.MemberRef{ID: "B1", Name: "Deploy Bot"}, m.Author, "bot posts name the bot profile")
@@ -158,11 +158,17 @@ func TestMessageRecordRendering(t *testing.T) {
 		{Name: "thumbsup", Count: 2, Members: []string{"U1", "U2"}},
 		{Name: "eyes", Count: 1, Members: []string{"U2"}},
 	}, m.Reactions)
-	assert.Equal(t, []wire.File{{ID: "F1", Name: "Report", Mimetype: "application/pdf", Size: 10}}, m.Files, "title when no name")
+	assert.Equal(t, []wire.File{{ID: "F1", Name: "Report", Title: "Report", Mimetype: "application/pdf", Size: 10}}, m.Files, "title when no name")
 	assert.Equal(t, ts(2), m.EditedTS)
-	assert.JSONEq(t, blocks, string(m.Blocks))
-	assert.JSONEq(t, `[{"text":"a"}]`, string(m.Attachments))
+	assert.Equal(t, []wire.Attachment{{Kind: wire.AttachmentCard, Text: "a"}}, m.Attachments)
 	assert.Equal(t, "https://acme.slack.com/archives/D1/p1700000001000100", m.Permalink)
+
+	compact, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "D1", TS: ts(1)})
+	require.NoError(t, err)
+	assert.Equal(t, []wire.Reaction{{Name: "thumbsup", Count: 2}, {Name: "eyes", Count: 1}}, compact.Message.Reactions, "compact: no members")
+	assert.Equal(t, []wire.File{{ID: "F1", Name: "Report", Mimetype: "application/pdf", Size: 10}}, compact.Message.Files, "compact: no title")
+	assert.Equal(t, m.Attachments, compact.Message.Attachments, "the summary is the same either way")
+	assert.Equal(t, m.Text, compact.Message.Text)
 
 	write(t, r.Store, func(tx *store.TeamTx) error {
 		_, err := tx.WriteMessage(store.Message{
@@ -171,15 +177,18 @@ func TestMessageRecordRendering(t *testing.T) {
 		}, nil, nil)
 		return err
 	})
-	blockOnly, err := r.Message(ctx, s, "D1", ts(2))
+	blockOnly, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "D1", TS: ts(2)})
 	require.NoError(t, err)
 	assert.Equal(t, []wire.Mention{{Type: wire.MentionUser, ID: "U2", Name: "Bob"}}, blockOnly.Message.Mentions,
 		"mrkdwn text objects inside blocks")
 	assert.Equal(t, []wire.Link{{URL: "https://z.test", Label: "z"}}, blockOnly.Message.Links)
+	assert.Equal(t, "ping <@U2> <https://z.test|z>", blockOnly.Message.Text, "empty text falls back to the blocks")
 
-	plain, err := r.Message(ctx, s, "C1", ts(1))
+	plain, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "C1", TS: ts(1)})
 	require.NoError(t, err)
 	assert.Equal(t, wire.MemberRef{ID: "U2", Name: "Bob"}, plain.Message.Author)
-	assert.Nil(t, plain.Message.Blocks)
 	assert.Nil(t, plain.Message.Attachments)
+	b, err := json.Marshal(plain.Message)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), `"blocks"`, "blocks never leave the daemon")
 }

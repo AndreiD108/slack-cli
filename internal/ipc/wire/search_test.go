@@ -42,17 +42,17 @@ func TestSearchQueryRejects(t *testing.T) {
 func TestSearchResultFieldsArePinned(t *testing.T) {
 	raw, err := json.Marshal(SearchResult{
 		Results: []SearchConversation{{Weeks: []SearchWeek{{Days: []SearchDay{{Units: []SearchUnit{{
-			Messages: []SearchMessage{{}}, Padding: &SearchPadding{},
+			Messages: []Message{{}}, Padding: &SearchPadding{},
 		}}}}}}}},
-		Footers: []SearchFooter{{}},
+		Footers: []SearchFooter{{Kind: FooterHydrating, Count: 1, Conversations: []string{"C1"}}},
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"status": "", "truncated": false, "dropped": 0, "retrieval_capped": null, "freshness": null,
 		"query_duration_ms": 0,
-		"footers": [{"kind": "", "conversations": null}],
+		"footers": [{"kind": "hydrating", "count": 1, "conversations": ["C1"]}],
 		"results": [{"conversation": "", "kind": "", "weeks": [{"week": "", "from": "", "to": "", "days": [
-			{"date": "", "units": [{"kind": "", "messages": [{"ts": "", "author": {"id": ""}, "text": "", "permalink": ""}],
+			{"date": "", "units": [{"kind": "", "messages": [{"conversation": "", "ts": "", "author": {"id": ""}, "text": "", "permalink": ""}],
 				"padding": {}}]}]}]}]
 	}`, string(raw))
 }

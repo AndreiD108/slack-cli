@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/failure"
@@ -156,9 +157,10 @@ func (m *Mutator) addSaved(ctx context.Context, l Login, id, op string, ref slac
 				return nil, nil, &mismatch{message: "the item is not in Slack's open Later list", observed: map[string]any{"found": false}}
 			}
 			if due > 0 && it.DateDue != due {
+				held := time.Unix(it.DateDue, 0).UTC().Format(time.RFC3339)
 				return nil, nil, &mismatch{
-					message:  fmt.Sprintf("Slack holds due time %d", it.DateDue),
-					observed: map[string]any{"due_unix": it.DateDue, "state": it.State},
+					message:  "Slack holds due time " + held,
+					observed: map[string]any{"due_at": held, "state": it.State},
 				}
 			}
 			return savedWritten(l, id, it, personal.KindSavedAdded)

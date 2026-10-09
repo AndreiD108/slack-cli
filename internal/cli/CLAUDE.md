@@ -44,7 +44,8 @@ content/                      conversations, members, messages, threads, reactio
   writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
-  consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
+  consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code; FlagError names --full's reads
+  full.go                     AcceptFull: --full on messages history/get and threads replies (full stored record); FullHelp
   io.go                       daemon GET/POST helpers: Get/Fetch, Write (unanswered → attempts get), WriteFlags, ListFlags, reads/writes help
   prose.go                    FiniteProse: finite command that also renders --format prose from the same payload
   reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed

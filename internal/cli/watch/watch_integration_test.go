@@ -90,6 +90,9 @@ type rec struct {
 	Dropped      int              `json:"dropped"`
 	FeedLive     bool             `json:"feed_live"`
 	Filter       wire.WatchFilter `json:"filter"`
+	Message      json.RawMessage  `json:"message"` // an event's stored message; a closing record's text
+	Member       string           `json:"member"`
+	Payload      json.RawMessage  `json:"payload"`
 }
 
 // watcher is one raw watch stream read in the background.
@@ -225,7 +228,8 @@ func TestWatchersShareTheFeedAndASlowOneOverflows(t *testing.T) {
 	slow := watch(t, e, url.Values{}, gate)
 	assert.Equal(t, bus.Groups(), slow.records()[0].Filter.Kinds)
 	thread := watch(t, e, url.Values{"thread": {"#general:" + parent}}, nil)
-	assert.Equal(t, 3, b.Len())
+	users := watch(t, e, url.Values{"kinds": {"users"}}, nil)
+	assert.Equal(t, 4, b.Len())
 
 	const n = 3000
 	base := time.Now().Unix()
@@ -235,9 +239,20 @@ func TestWatchersShareTheFeedAndASlowOneOverflows(t *testing.T) {
 	}
 	require.NoError(t, sock.Push(t.Context(), message("C2", ts(n), "")))
 	require.NoError(t, sock.Push(t.Context(), message("C1", ts(n+1), parent)))
+	require.NoError(t, sock.Push(t.Context(), map[string]any{"type": "user_change", "user": map[string]any{
+		"id": "U0PEER", "name": "peer", "real_name": "Peer Renamed", "profile": map[string]any{"display_name": "peer"},
+	}}))
 
 	thread.until(t, "thread reply", func(rs []rec) bool { return count(rs, wire.WatchEvent) == 1 })
 	r := thread.records()[1]
+	var m wire.Message
+	require.NoError(t, json.Unmarshal(r.Message, &m), "a message event carries the stored message, rendered like messages get")
+	assert.Equal(t, "live "+ts(n+1), m.Text)
+	assert.Equal(t, "U0PEER", m.Author.ID)
+	assert.NotEmpty(t, m.Author.Name, "names resolve at render time")
+	assert.Equal(t, parent, m.ThreadTS)
+	assert.Nil(t, r.Payload, "Slack's event never leaves the daemon")
+	r.Message = nil
 	assert.Equal(t, rec{Kind: "event", Type: "message", Group: "replies", Conversation: "C1", ThreadTS: parent, TS: ts(n + 1)}, r)
 
 	fast.until(t, "every general message", func(rs []rec) bool { return count(rs, wire.WatchEvent) >= n })
@@ -258,7 +273,7 @@ func TestWatchersShareTheFeedAndASlowOneOverflows(t *testing.T) {
 		}
 		return sum
 	}
-	slow.until(t, "slow reader: delivered + dropped = published", func(rs []rec) bool { return total(rs) == n+2 })
+	slow.until(t, "slow reader: delivered + dropped = published", func(rs []rec) bool { return total(rs) == n+3 })
 	gaps := 0
 	for _, r := range slow.records() {
 		if r.Kind == wire.WatchGap {
@@ -268,10 +283,12 @@ func TestWatchersShareTheFeedAndASlowOneOverflows(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, gaps, "one run of drops is one gap")
+	users.until(t, "user change", func(rs []rec) bool { return count(rs, wire.WatchEvent) == 1 })
+	assert.Equal(t, rec{Kind: "event", Type: "user_change", Group: "users", Member: "U0PEER"}, users.records()[1], "a users event names the member")
 	assert.Equal(t, n+1, historyCount(t, e, "C1"), "the store kept every event the slow reader lost, plus the parent")
 
 	sock.Drop()
-	for _, w := range []*watcher{fast, slow, thread} {
+	for _, w := range []*watcher{fast, slow, thread, users} {
 		w.until(t, "feed_disconnected gap", func(rs []rec) bool {
 			last := rs[len(rs)-1]
 			return last.Kind == wire.WatchGap && last.Reason == wire.GapFeedDisconnected
@@ -279,21 +296,29 @@ func TestWatchersShareTheFeedAndASlowOneOverflows(t *testing.T) {
 	}
 
 	fast.cancel()
-	require.Eventually(t, func() bool { return b.Len() == 2 }, 5*time.Second, 10*time.Millisecond, "a canceled watcher unsubscribes")
+	require.Eventually(t, func() bool { return b.Len() == 3 }, 5*time.Second, 10*time.Millisecond, "a canceled watcher unsubscribes")
 	require.ErrorIs(t, <-fast.done, context.Canceled)
 
 	// The CLI ends with the closing record and the failure it names.
 	cliDone := make(chan result, 1)
 	go func() { cliDone <- e.runCtx(context.Background(), "watch", "--conversation", "random") }()
-	require.Eventually(t, func() bool { return b.Len() == 3 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return b.Len() == 4 }, 5*time.Second, 10*time.Millisecond)
+	reconnect, cancelWait := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelWait()
+	require.NoError(t, sock.WaitConnected(reconnect, 2), "the feed reconnects after the drop")
+	require.NoError(t, sock.Push(t.Context(), message("C2", ts(n+2), "")))
+	slow.until(t, "random message", func(rs []rec) bool { return rs[len(rs)-1].TS == ts(n+2) })
 	require.Equal(t, 0, e.run("sync", "disable").code)
 	res := <-cliDone
 	assert.Equal(t, 6, res.code, res.stderr)
 	assert.Equal(t, "conflict", res.failure(t)["class"])
 	lines := strings.Split(strings.TrimSpace(res.stdout), "\n")
+	require.GreaterOrEqual(t, len(lines), 3, "subscribed, the event, closed")
 	assert.Contains(t, lines[0], `"kind":"subscribed"`)
+	assert.Contains(t, lines[1], `"kind":"event"`)
+	assert.Contains(t, lines[1], `"message":{`, "the CLI forwards an event whose message is a record")
 	assert.Contains(t, lines[len(lines)-1], `"kind":"closed","reason":"sync_disabled"`)
-	for _, w := range []*watcher{slow, thread} {
+	for _, w := range []*watcher{slow, thread, users} {
 		require.NoError(t, <-w.done, "stream ended by the daemon")
 		last := w.records()[len(w.records())-1]
 		assert.Equal(t, rec{Kind: wire.WatchClosed, Reason: wire.ClosedSyncDisabled}, rec{Kind: last.Kind, Reason: last.Reason})

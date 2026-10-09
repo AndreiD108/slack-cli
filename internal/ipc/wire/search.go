@@ -140,36 +140,33 @@ type SearchDay struct {
 }
 
 // SearchUnit is a thread or a run of top-level messages. Messages are the
-// matched span; Padding holds neighbours shown for context.
+// matched span, as compact message records; Padding holds neighbours shown
+// for context.
 type SearchUnit struct {
-	Kind     string          `json:"kind"`
-	ThreadTS string          `json:"thread_ts,omitempty"`
-	Messages []SearchMessage `json:"messages"`
-	Padding  *SearchPadding  `json:"padding,omitempty"`
+	Kind     string         `json:"kind"`
+	ThreadTS string         `json:"thread_ts,omitempty"`
+	Messages []Message      `json:"messages"`
+	Padding  *SearchPadding `json:"padding,omitempty"`
 }
 
 // SearchPadding is context around a unit's span, oldest first per side; a
 // thread's before side follows the opener.
 type SearchPadding struct {
-	Before []SearchMessage `json:"before,omitempty"`
-	After  []SearchMessage `json:"after,omitempty"`
+	Before []Message `json:"before,omitempty"`
+	After  []Message `json:"after,omitempty"`
 }
 
-// SearchMessage is one message in a search result.
-type SearchMessage struct {
-	TS         string    `json:"ts"`
-	ThreadTS   string    `json:"thread_ts,omitempty"`
-	ReplyCount int       `json:"reply_count,omitempty"`
-	Author     MemberRef `json:"author"`
-	Text       string    `json:"text"`
-	Files      []File    `json:"files,omitempty"`
-	Permalink  string    `json:"permalink"`
-}
+// FooterConversationsCap is how many conversation ids a footer lists.
+const FooterConversationsCap = 10
 
 // SearchFooter marks a degraded result and the conversations it concerns.
 type SearchFooter struct {
-	Kind          string   `json:"kind"`
-	Conversations []string `json:"conversations"`     // empty for addon footers: they concern every conversation
+	Kind string `json:"kind"`
+	// Count is how many conversations the footer concerns; Conversations
+	// lists at most FooterConversationsCap of them. Both are empty for
+	// addon footers: they concern every conversation.
+	Count         int      `json:"count,omitempty"`
+	Conversations []string `json:"conversations,omitempty"`
 	Reason        string   `json:"reason,omitempty"`  // semantic_unavailable only
 	Message       string   `json:"message,omitempty"` // semantic_unavailable only: what is wrong and who fixes it
 }

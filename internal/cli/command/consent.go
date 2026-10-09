@@ -32,12 +32,18 @@ func IsMutation(cmd *cobra.Command) bool {
 }
 
 // FlagError turns flag parse errors into usage failures, with a dedicated
-// message when a read is given --consent-code.
+// message when a read is given --consent-code or a command without a full
+// record form is given --full.
 func FlagError(cmd *cobra.Command, err error) error {
 	if !IsMutation(cmd) && strings.Contains(err.Error(), "--"+ConsentFlag) {
 		return failure.New(failure.Usage,
 			fmt.Sprintf("%s does not change Slack; only commands that do take --%s", cmd.CommandPath(), ConsentFlag),
 			fmt.Sprintf("rerun without --%s", ConsentFlag))
+	}
+	if !AcceptsFull(cmd) && strings.Contains(err.Error(), "--"+FullFlag) {
+		return failure.New(failure.Usage,
+			fmt.Sprintf("%s has no full record form; --%s applies to messages history, messages get, and threads replies", cmd.CommandPath(), FullFlag),
+			fmt.Sprintf("rerun without --%s", FullFlag))
 	}
 	return UsageError(cmd, err.Error())
 }

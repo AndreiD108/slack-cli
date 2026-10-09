@@ -184,19 +184,16 @@ func (s *Searcher) layout(ctx context.Context, sc reads.Scope, conv string, unit
 	if err != nil {
 		return nil, err
 	}
-	recs, err := s.Reads.MessageRecords(ctx, sc, conv, rows)
+	recs, err := s.Reads.MessageRecords(ctx, sc, conv, rows, false)
 	if err != nil {
 		return nil, err
 	}
-	byTS := make(map[string]wire.SearchMessage, len(recs))
+	byTS := make(map[string]wire.Message, len(recs))
 	for _, m := range recs {
-		byTS[m.TS] = wire.SearchMessage{
-			TS: m.TS, ThreadTS: m.ThreadTS, ReplyCount: m.ReplyCount, Author: m.Author, Text: m.Text,
-			Files: m.Files, Permalink: m.Permalink,
-		}
+		byTS[m.TS] = m
 	}
-	pick := func(tss []string) []wire.SearchMessage {
-		var out []wire.SearchMessage
+	pick := func(tss []string) []wire.Message {
+		var out []wire.Message
 		for _, ts := range tss {
 			if m, ok := byTS[ts]; ok {
 				out = append(out, m)

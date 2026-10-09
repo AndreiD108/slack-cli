@@ -10,8 +10,8 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
-func msg(ts, author, text string) wire.SearchMessage {
-	return wire.SearchMessage{TS: ts, Author: wire.MemberRef{ID: author, Name: map[string]string{"U1": "Ana"}[author]}, Text: text}
+func msg(ts, author, text string) wire.Message {
+	return wire.Message{TS: ts, Author: wire.MemberRef{ID: author, Name: map[string]string{"U1": "Ana"}[author]}, Text: text}
 }
 
 func TestRenderResults(t *testing.T) {
@@ -26,13 +26,13 @@ func TestRenderResults(t *testing.T) {
 				Days: []wire.SearchDay{{Date: "2026-10-05", Units: []wire.SearchUnit{
 					{
 						Kind: wire.UnitThread, ThreadTS: opener.TS,
-						Messages: []wire.SearchMessage{opener, msg("1791158700.000100", "U2", "fixed\nby restart")},
+						Messages: []wire.Message{opener, msg("1791158700.000100", "U2", "fixed\nby restart")},
 						Padding: &wire.SearchPadding{
-							Before: []wire.SearchMessage{msg("1791158500.000100", "U2", "looking")},
-							After:  []wire.SearchMessage{msg("1791158800.000100", "U1", "thanks")},
+							Before: []wire.Message{msg("1791158500.000100", "U2", "looking")},
+							After:  []wire.Message{msg("1791158800.000100", "U1", "thanks")},
 						},
 					},
-					{Kind: wire.UnitRun, Messages: []wire.SearchMessage{{
+					{Kind: wire.UnitRun, Messages: []wire.Message{{
 						TS: "1791160000.000100", Author: wire.MemberRef{ID: "U1", Name: "Ana"}, Text: "log attached",
 						Files: []wire.File{{ID: "F1", Name: "log.txt"}},
 					}}},
@@ -41,11 +41,11 @@ func TestRenderResults(t *testing.T) {
 			{Conversation: "D1", Kind: "dm", Members: []wire.MemberRef{{ID: "U2", Name: "bob"}}, Weeks: []wire.SearchWeek{{
 				Week: "2026-W41", From: "2026-10-05", To: "2026-10-11",
 				Days: []wire.SearchDay{{Date: "2026-10-06", Units: []wire.SearchUnit{
-					{Kind: wire.UnitRun, Messages: []wire.SearchMessage{msg("1791244800.000100", "U2", "restart again?")}},
+					{Kind: wire.UnitRun, Messages: []wire.Message{msg("1791244800.000100", "U2", "restart again?")}},
 				}}},
 			}}},
 		},
-		Footers:         []wire.SearchFooter{{Kind: wire.FooterHydrating, Conversations: []string{"D1"}}},
+		Footers:         []wire.SearchFooter{{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"D1"}}},
 		Truncated:       true,
 		Dropped:         3,
 		RetrievalCapped: []string{"lexical"},

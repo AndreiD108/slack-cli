@@ -68,6 +68,7 @@ func TestUsageErrors(t *testing.T) {
 		"bad format":         {"--format", "yaml", "version"},
 		"prose unsupported":  {"version", "--format", "prose"},
 		"consent on read":    {"version", "--consent-code", "x"},
+		"full on a list":     {"conversations", "list", "--full"},
 		"unknown in a group": {"grp", "bogus"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -84,6 +85,13 @@ func TestConsentCodeOnReadNamesTheFix(t *testing.T) {
 	e := decodeError(t, r.stderr)
 	assert.Contains(t, e["message"], "does not change Slack")
 	assert.Equal(t, "rerun without --consent-code", e["next_step"])
+}
+
+func TestFullOnOtherCommandNamesTheReads(t *testing.T) {
+	r := run(t, denyAllDependencies(t), []string{"search", "x", "--full"})
+	e := decodeError(t, r.stderr)
+	assert.Contains(t, e["message"], "messages history, messages get, and threads replies")
+	assert.Equal(t, "rerun without --full", e["next_step"])
 }
 
 func TestMutationAcceptsConsentCode(t *testing.T) {

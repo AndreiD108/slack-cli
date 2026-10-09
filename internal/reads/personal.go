@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -87,17 +86,8 @@ func SavedRecord(s Scope, it store.SavedItem) wire.SavedItem {
 	} else {
 		out.ID = it.ItemID
 	}
-	out.CreatedAt, out.CreatedUnix = times(it.DateCreated)
-	out.DueAt, out.DueUnix = times(it.DateDue)
-	out.DoneAt, out.DoneUnix = times(it.DateCompleted)
+	out.CreatedAt, out.DueAt, out.DoneAt = unix(it.DateCreated), unix(it.DateDue), unix(it.DateCompleted)
 	return out
-}
-
-func times(sec int64) (string, int64) {
-	if sec <= 0 {
-		return "", 0
-	}
-	return time.Unix(sec, 0).UTC().Format(time.RFC3339), sec
 }
 
 // Sections answers `sections list`: the sidebar in order.

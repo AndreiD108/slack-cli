@@ -22,8 +22,9 @@ type messageRaw struct {
 }
 
 // MessageRecords maps rows of one conversation to wire records with reactions,
-// files, mentions, links, author names, and permalinks.
-func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation string, rows []store.Message) ([]wire.Message, error) {
+// files, mentions, links, attachments, author names, and permalinks; full
+// adds what the compact record leaves out (--full).
+func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation string, rows []store.Message, full bool) ([]wire.Message, error) {
 	tss := make([]string, len(rows))
 	for i, m := range rows {
 		tss[i] = m.TS
@@ -39,7 +40,7 @@ func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation strin
 	out := make([]wire.Message, len(rows))
 	var users, channels []string
 	for i, m := range rows {
-		out[i] = record(s, m, reactions[m.TS], files[m.TS])
+		out[i] = record(s, m, reactions[m.TS], files[m.TS], full)
 		users = append(users, m.User)
 		for _, x := range out[i].Mentions {
 			switch x.Type {
@@ -84,18 +85,24 @@ func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation strin
 	return out, nil
 }
 
-func record(s Scope, m store.Message, reactions []store.Reaction, files []store.File) wire.Message {
+// record builds one message's wire record. Text falls back to the flattened
+// blocks when Slack sent none; a deleted message keeps no content.
+func record(s Scope, m store.Message, reactions []store.Reaction, files []store.File, full bool) wire.Message {
 	var raw messageRaw
 	_ = json.Unmarshal(m.Raw, &raw)
 	rec := wire.Message{
 		Conversation: m.Conversation, TS: m.TS, ThreadTS: m.ThreadTS, ReplyCount: m.ReplyCount,
 		LatestReply: m.LatestReply, Author: wire.MemberRef{ID: m.User, Name: firstOf(raw.BotProfile.Name, raw.Username)},
-		Subtype: m.Subtype, Text: m.Text, Deleted: m.Deleted, EditedTS: m.EditedTS,
-		Blocks: nullJSON(m.Blocks), Attachments: nullJSON(raw.Attachments), Permalink: permalink(s, m),
+		Subtype: m.Subtype, Text: firstOf(m.Text, FlattenBlocks(m.Blocks)), Deleted: m.Deleted, EditedTS: m.EditedTS,
+		Attachments: Attachments(raw.Attachments), Permalink: permalink(s, m),
 	}
 	rec.Mentions, rec.Links = references(m.Text, m.Blocks)
 	for _, f := range files {
-		rec.Files = append(rec.Files, wire.File{ID: f.ID, Name: firstOf(f.Name, f.Title), Mimetype: f.Mimetype, Size: f.Size})
+		file := wire.File{ID: f.ID, Name: firstOf(f.Name, f.Title), Mimetype: f.Mimetype, Size: f.Size}
+		if full {
+			file.Title, file.Permalink = f.Title, f.Permalink
+		}
+		rec.Files = append(rec.Files, file)
 	}
 	index := map[string]int{}
 	for _, x := range reactions {
@@ -106,7 +113,9 @@ func record(s Scope, m store.Message, reactions []store.Reaction, files []store.
 			rec.Reactions = append(rec.Reactions, wire.Reaction{Name: x.Name})
 		}
 		rec.Reactions[i].Count++
-		rec.Reactions[i].Members = append(rec.Reactions[i].Members, x.User)
+		if full {
+			rec.Reactions[i].Members = append(rec.Reactions[i].Members, x.User)
+		}
 	}
 	return rec
 }
@@ -194,13 +203,6 @@ func references(text string, blocks json.RawMessage) ([]wire.Mention, []wire.Lin
 		}
 	}
 	return mentions, links
-}
-
-func nullJSON(b json.RawMessage) json.RawMessage {
-	if len(b) == 0 || string(b) == "null" {
-		return nil
-	}
-	return b
 }
 
 func firstOf(values ...string) string {

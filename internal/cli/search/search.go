@@ -58,14 +58,16 @@ Reply:
                     then the matched replies) or run (consecutive top-level
                     messages of one day); padding.before and padding.after
                     are neighbouring messages shown for context
-    messages[]      ts, thread_ts, reply_count, author {id, name}, text
-                    (Slack mrkdwn), files [{id, name, mimetype, size}],
-                    permalink; ` + "`messages get <conversation> <ts>`" + ` shows the
-                    full message, ` + "`threads replies`" + ` the whole thread
-                    (results[].conversation is the conversation id)
-  footers[]         {kind, conversations}: hydrating (not current: history
-                    still being fetched, feed down, a gap open, or index work
-                    still queued; matches there may be missing);
+    messages[]      the message records ` + "`messages history`" + ` returns (its
+                    --help lists the fields: ts, thread_ts, author, text,
+                    files, attachments, ...); ` + "`threads replies`" + ` shows a
+                    whole thread (results[].conversation is the conversation
+                    id)
+  footers[]         {kind, count, conversations}: hydrating (not current:
+                    history still being fetched, feed down, a gap open, or
+                    index work still queued; matches there may be missing;
+                    count is how many conversations, conversations lists at
+                    most 10 of them);
                     semantic_unavailable (vector addon
                     configured but not usable now: keyword results only;
                     reason and message say why; reason validating clears

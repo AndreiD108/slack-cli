@@ -118,7 +118,7 @@ func TestOrganizationThroughDaemon(t *testing.T) {
 	due := now.Add(time.Hour).Unix()
 	var item wire.SavedWritten
 	e.run(consented("saved", "add", "#general", first, "--due", strconv.FormatInt(due, 10))...).decode(t, &item)
-	assert.Equal(t, due, item.Item.DueUnix)
+	assert.Equal(t, time.Unix(due, 0).UTC().Format(time.RFC3339), item.Item.DueAt)
 	var list wire.SavedList
 	e.run("saved", "list", "--conversation", "C1").decode(t, &list)
 	require.Len(t, list.Items, 1, "readable at once")
@@ -136,7 +136,7 @@ func TestOrganizationThroughDaemon(t *testing.T) {
 	at := now.Add(2 * time.Hour).UTC().Truncate(time.Second)
 	e.run(consented("reminders", "add", "--text", "stand up", "--at", at.Format(time.RFC3339))...).decode(t, &item)
 	assert.Equal(t, "reminder", item.Item.Type)
-	assert.Equal(t, at.Unix(), item.Item.DueUnix)
+	assert.Equal(t, at.Format(time.RFC3339), item.Item.DueAt)
 	e.run("reminders", "list").decode(t, &list)
 	require.Len(t, list.Items, 1)
 	assert.Equal(t, "stand up", list.Items[0].Text)

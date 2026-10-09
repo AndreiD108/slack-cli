@@ -27,12 +27,11 @@ func TestSavedListMapsStatesTimesAndPages(t *testing.T) {
 	assert.Equal(t, wire.SavedItem{
 		Type: "message", Conversation: "C1", TS: "1700000001.000100", State: wire.SavedOpen,
 		Permalink: "https://acme.slack.com/archives/C1/p1700000001000100",
-		CreatedAt: "2023-11-14T22:18:20Z", CreatedUnix: 1700000300,
+		CreatedAt: "2023-11-14T22:18:20Z",
 	}, first.Items[0])
 	assert.Equal(t, wire.SavedItem{
 		Type: "reminder", ID: "Sa1", State: wire.SavedCompleted, Text: "call",
-		CreatedAt: "2023-11-14T22:16:40Z", CreatedUnix: 1700000200, DueAt: "2023-11-14T22:28:20Z", DueUnix: 1700000900,
-		DoneAt: "2023-11-14T22:29:10Z", DoneUnix: 1700000950,
+		CreatedAt: "2023-11-14T22:16:40Z", DueAt: "2023-11-14T22:28:20Z", DoneAt: "2023-11-14T22:29:10Z",
 	}, first.Items[1])
 	require.NotEmpty(t, first.NextCursor)
 	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeSaved, State: wire.FreshStale}}, first.Freshness)

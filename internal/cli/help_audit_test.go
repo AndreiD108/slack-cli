@@ -89,6 +89,9 @@ func TestHelpSubcommandIsInert(t *testing.T) {
 	}
 }
 
+// fullReads are the commands whose records have a full form.
+var fullReads = []string{"slack-cli messages history", "slack-cli messages get", "slack-cli threads replies"}
+
 func TestEveryRunnableCommandDeclaresOutputMode(t *testing.T) {
 	root := NewRoot(Options{Deps: denyAllDependencies(t)})
 	modes := map[string]bool{command.ModeFinite: true, command.ModeStream: true, command.ModeService: true, command.ModeHuman: true}
@@ -107,6 +110,13 @@ func TestEveryRunnableCommandDeclaresOutputMode(t *testing.T) {
 		} else {
 			assert.Nil(t, cmd.Flags().Lookup(command.ConsentFlag),
 				"%s: only command.RequireConsent may register --consent-code", cmd.CommandPath())
+		}
+		if command.AcceptsFull(cmd) {
+			assert.Contains(t, fullReads, cmd.CommandPath(), "%s: --full is for reads with a compact and a full record", cmd.CommandPath())
+			assert.NotNil(t, cmd.Flags().Lookup(command.FullFlag), cmd.CommandPath())
+		} else {
+			assert.Nil(t, cmd.Flags().Lookup(command.FullFlag),
+				"%s: only command.AcceptFull may register --full", cmd.CommandPath())
 		}
 		for _, child := range cmd.Commands() {
 			walk(child)

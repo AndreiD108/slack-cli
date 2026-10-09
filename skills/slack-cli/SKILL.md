@@ -43,7 +43,13 @@ daemon. This skill is the map and the rules.
 | Page a list | rerun with `--cursor <next_cursor>` and the same arguments | `next_cursor` is absent on the last page |
 
 Message text is Slack mrkdwn: `<@U123>` mentions a member, `<#C123>` a channel. `members get U123`
-names an id you meet in text.
+names an id you meet in text. Bot and integration posts carry their content in `attachments[]`
+(`kind` card, link, quote, or app; `title`, `url`, `text`, `fields`): read it as part of the message.
+A `quote` is another Slack message; its `conversation` and `ts` feed `messages get`.
+
+Message records are compact. `messages history`, `messages get`, and `threads replies` take `--full`
+for the full stored record (reaction members, file title and permalink). There is no raw Slack
+message to get; `--full` is the most there is.
 
 ## Trusting a result
 
@@ -120,9 +126,10 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a larger
   `--limit` or a tighter filter.
 - `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say
-  where), or `no_match`. Footers: `hydrating` (those conversations are not current or not fully
-  indexed), `semantic_unavailable` (meaning-based matching is off right now; keyword results
-  only), `embedder_changed` (meaning-based matches may be missing while the index rebuilds).
+  where), or `no_match`. Footers: `hydrating` (`count` conversations are not current or not fully
+  indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based
+  matching is off right now; keyword results only), `embedder_changed` (meaning-based matches may
+  be missing while the index rebuilds).
 - On `no_match` or a thin result, say "not found in what is stored" unless every searched scope
   is `current`, no `hydrating` footer is present, and the time range is after each scope's
   `oldest_ts`. Search also covers only the default scope unless you widened it.
@@ -141,10 +148,11 @@ and read its stdout line by line; it never exits on its own while the feed is he
   both; an `event`'s `ts` names the message it affects, so edits and reactions repeat a `ts` and
   are not duplicates.
 - Records by `kind`: `subscribed` (first line; `feed_live: false` means events start when the feed
-  connects), `event` (`type`, `group`, `conversation`, `thread_ts`, `ts`, Slack's `payload`), `gap`
-  (events were missed: read `messages history --since <from_ts or at>` once that conversation's
-  freshness is `current`), and the last lines `login_expired` or `closed`, after which the command
-  fails with a `next_step`.
+  connects), `event` (`type`, `group`, `conversation`, `thread_ts`, `ts`, then `message` for a
+  change about a message: the stored message after the change, as `messages get` returns it; or
+  `member` for a membership or users change), `gap` (events were missed: read
+  `messages history --since <from_ts or at>` once that conversation's freshness is `current`), and
+  the last lines `login_expired` or `closed`, after which the command fails with a `next_step`.
 - Read markers are not watchable.
 
 ## Attachments

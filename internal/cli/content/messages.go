@@ -1,8 +1,6 @@
 package content
 
 import (
-	"net/url"
-
 	"github.com/spf13/cobra"
 
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
@@ -16,11 +14,17 @@ and reactions add; a top-level message's ts is the thread_ts that messages
 reply takes), thread_ts (on thread parents and replies; input to threads
 replies and messages reply),
 reply_count, latest_reply, author {id, name} (id feeds members get; B...
-ids are bots), subtype, text (Slack mrkdwn), deleted, edited_ts, mentions
+ids are bots), subtype, text (Slack mrkdwn; a bot message with no text
+shows the text of its layout blocks), deleted, edited_ts, mentions
 [{type: user|channel|usergroup|broadcast, id, name}], links [{url, label}],
-files [{id, name, mimetype, size}] (metadata only), reactions [{name,
-count, members: [member ids]}], blocks and attachments (Slack's raw
-structures), permalink.`
+files [{id, name, mimetype, size}] (metadata only; id feeds files
+download), reactions [{name, count}], attachments, permalink.
+attachments [{kind, title, url, text, fields [{label, value}], footer,
+service, author, conversation, ts}]: the content of each Slack attachment
+without its layout. kind card: a bot's or integration's card (alerts,
+notifications); link: Slack's unfurl of a URL in the text (service names
+the site); quote: a quoted Slack message (author, conversation, ts: input
+to messages get); app: an app's unfurl (service names the app).` + command.FullHelp
 
 func messagesGroup(deps Deps) *cobra.Command {
 	g := command.Group("messages", "Read stored messages; send, reply, edit, delete",
@@ -52,9 +56,10 @@ and --since before oldest_ts, may mean "not stored yet", not "none".` + messageF
 	cmd.Flags().StringVar(&since, "since", "", "oldest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
+	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
 		var err error
-		q.Conversation = args[0]
+		q.Conversation, q.Full = args[0], *full
 		if q.Since, err = command.ParseTime(cmd, "since", since, false); err != nil {
 			return nil, err
 		}
@@ -75,8 +80,10 @@ comes back with deleted true and no content. Reply: message, freshness of the
 conversation's history. An unknown ts fails not_found.` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(2),
 	}
+	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "message", func(cmd *cobra.Command, args []string) (any, error) {
-		return command.Fetch[wire.MessageReply](cmd, deps.Daemon, wire.PathMessageGet, url.Values{"conversation": {args[0]}, "ts": {args[1]}})
+		q := wire.MessageQuery{Conversation: args[0], TS: args[1], Full: *full}
+		return command.Fetch[wire.MessageReply](cmd, deps.Daemon, wire.PathMessageGet, q.Values())
 	})
 	return cmd
 }
@@ -104,8 +111,9 @@ at or before it are read; absent when unknown), freshness of the thread
 	}
 	var q wire.RepliesQuery
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultRepliesLimit)
+	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
-		q.Conversation, q.ThreadTS = args[0], args[1]
+		q.Conversation, q.ThreadTS, q.Full = args[0], args[1], *full
 		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathThreadReplies, q.Values())
 	})
 	return cmd

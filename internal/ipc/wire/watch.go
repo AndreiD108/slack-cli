@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -141,14 +140,17 @@ type WatchSubscribedRecord struct {
 }
 
 // WatchEventRecord is one applied change, published after the archive
-// stored it.
+// stored it. Message is the stored message the change is about, as
+// messages get returns it after the change; Member is the member a
+// membership or users event is about.
 type WatchEventRecord struct {
-	Type         string          `json:"type"`  // Slack's event type or message subtype
-	Group        string          `json:"group"` // the --kinds group it matched
-	Conversation string          `json:"conversation,omitempty"`
-	ThreadTS     string          `json:"thread_ts,omitempty"` // parent ts when the change is in a thread
-	TS           string          `json:"ts,omitempty"`        // the message the change is about
-	Payload      json.RawMessage `json:"payload,omitempty"`   // Slack's event
+	Type         string   `json:"type"`  // Slack's event type or message subtype
+	Group        string   `json:"group"` // the --kinds group it matched
+	Conversation string   `json:"conversation,omitempty"`
+	ThreadTS     string   `json:"thread_ts,omitempty"` // parent ts when the change is in a thread
+	TS           string   `json:"ts,omitempty"`        // the message the change is about
+	Message      *Message `json:"message,omitempty"`
+	Member       string   `json:"member,omitempty"`
 }
 
 // WatchGapRecord says events were missed between the records around it.

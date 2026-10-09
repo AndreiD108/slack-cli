@@ -169,7 +169,9 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 		}
 	}
 	if len(hydrating) > 0 {
-		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterHydrating, Conversations: hydrating})
+		out.Footers = append(out.Footers, wire.SearchFooter{
+			Kind: wire.FooterHydrating, Count: len(hydrating), Conversations: hydrating[:min(len(hydrating), wire.FooterConversationsCap)],
+		})
 	}
 	out.Footers = append(out.Footers, addon...)
 	switch {

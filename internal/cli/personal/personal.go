@@ -41,9 +41,8 @@ details.unsupported true, naming details.slack_method.`
 const itemFields = `type (message or reminder), id (a reminder's id, input to reminders
 complete/delete), conversation and ts (a saved message: input to saved
 complete/remove and messages get), state (open, completed, archived), text
-(a reminder's text), permalink, created_at/created_unix, due_at/due_unix
-(reminder time), completed_at/completed_unix; times are RFC 3339 UTC and
-Unix seconds, absent when unset`
+(a reminder's text), permalink, created_at, due_at (reminder time),
+completed_at; times are RFC 3339 UTC, absent when unset`
 
 // sectionFields describes a section record.
 const sectionFields = `id (input to the other sections commands), name, type (standard: the

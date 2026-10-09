@@ -28,7 +28,7 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	}
 	rows, more := page(rows, q.Limit)
 	out := wire.MessageList{}
-	if out.Items, err = r.MessageRecords(ctx, s, c.ID, rows); err != nil {
+	if out.Items, err = r.MessageRecords(ctx, s, c.ID, rows, q.Full); err != nil {
 		return wire.MessageList{}, err
 	}
 	if more {
@@ -47,16 +47,16 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 
 // Message answers `messages get`: one message or reply; a deleted one is
 // returned with deleted set and no content.
-func (r *Reader) Message(ctx context.Context, s Scope, conversation, ts string) (wire.MessageReply, error) {
-	c, err := r.conversation(ctx, s, conversation)
+func (r *Reader) Message(ctx context.Context, s Scope, q wire.MessageQuery) (wire.MessageReply, error) {
+	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
-	m, err := r.message(ctx, s, c.ID, ts)
+	m, err := r.message(ctx, s, c.ID, q.TS)
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
-	recs, err := r.MessageRecords(ctx, s, c.ID, []store.Message{m})
+	recs, err := r.MessageRecords(ctx, s, c.ID, []store.Message{m}, q.Full)
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
@@ -98,7 +98,7 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 		items = append([]store.Message{parent}, rows...)
 	}
 	out := wire.MessageList{}
-	if out.Items, err = r.MessageRecords(ctx, s, c.ID, items); err != nil {
+	if out.Items, err = r.MessageRecords(ctx, s, c.ID, items, q.Full); err != nil {
 		return wire.MessageList{}, err
 	}
 	if more {

@@ -69,7 +69,11 @@ func TestWatchStreamsPostAndReaction(t *testing.T) {
 		require.NotEqual(t, wire.WatchGap, ev.Kind, "no gap while the feed stays live")
 		if ev.Kind == wire.WatchEvent && ev.TS == msg.TS {
 			assert.Equal(t, general, ev.Conversation)
-			assert.NotEmpty(t, ev.Payload)
+			require.NotNil(t, ev.Message, "the event carries the stored message")
+			assert.Equal(t, msg.TS, ev.Message.TS)
+			if ev.Type == "reaction_added" {
+				assert.Equal(t, []wire.Reaction{{Name: "eyes", Count: 1}}, ev.Message.Reactions)
+			}
 			seen[ev.Type] = true
 		}
 	}

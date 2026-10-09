@@ -96,8 +96,8 @@ func ParseSavedQuery(v url.Values) (SavedQuery, error) {
 }
 
 // SavedItem is one entry of the login's Later list: a saved message
-// (Conversation and TS) or a reminder (ID and Text). Times come as RFC 3339
-// and Unix seconds; absent when unset.
+// (Conversation and TS) or a reminder (ID and Text). Times are RFC 3339
+// UTC; absent when unset.
 type SavedItem struct {
 	Type         string `json:"type"` // message or reminder
 	ID           string `json:"id,omitempty"`
@@ -107,11 +107,8 @@ type SavedItem struct {
 	Text         string `json:"text,omitempty"`
 	Permalink    string `json:"permalink,omitempty"`
 	CreatedAt    string `json:"created_at,omitempty"`
-	CreatedUnix  int64  `json:"created_unix,omitempty"`
 	DueAt        string `json:"due_at,omitempty"`
-	DueUnix      int64  `json:"due_unix,omitempty"`
 	DoneAt       string `json:"completed_at,omitempty"`
-	DoneUnix     int64  `json:"completed_unix,omitempty"`
 }
 
 // SavedList is the `saved list` and `reminders list` reply.

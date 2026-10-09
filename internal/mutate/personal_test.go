@@ -37,8 +37,7 @@ func TestSavedAddCompleteRemove(t *testing.T) {
 		wire.SavedAddRequest{AttemptID: "attempt-save-1", Conversation: "#general", TS: ts, DueUnix: due}))
 	assert.Equal(t, wire.SavedItem{
 		Type: "message", Conversation: "C1", TS: ts, State: wire.SavedOpen, Permalink: added.Item.Permalink,
-		CreatedAt: added.Item.CreatedAt, CreatedUnix: added.Item.CreatedUnix,
-		DueAt: time.Unix(due, 0).UTC().Format(time.RFC3339), DueUnix: due,
+		CreatedAt: added.Item.CreatedAt, DueAt: time.Unix(due, 0).UTC().Format(time.RFC3339),
 	}, added.Item)
 	rows := f.saved()
 	require.Len(t, rows, 1)
@@ -47,7 +46,7 @@ func TestSavedAddCompleteRemove(t *testing.T) {
 	done := decode[wire.SavedWritten](t)(f.m.SavedComplete(t.Context(), f.login,
 		wire.SavedTarget{AttemptID: "attempt-save-2", Conversation: "C1", TS: ts}))
 	assert.Equal(t, wire.SavedCompleted, done.Item.State)
-	assert.NotZero(t, done.Item.DoneUnix)
+	assert.NotEmpty(t, done.Item.DoneAt)
 	assert.Equal(t, "completed", f.saved()[0].State)
 
 	removed := decode[wire.SavedRemoved](t)(f.m.SavedRemove(t.Context(), f.login,
@@ -86,7 +85,7 @@ func TestReminderTextAddCompleteDelete(t *testing.T) {
 		wire.ReminderAddRequest{AttemptID: "attempt-rem-1", Text: " water the plants ", AtUnix: at}))
 	assert.Equal(t, "reminder", added.Item.Type)
 	assert.Equal(t, "water the plants", added.Item.Text)
-	assert.Equal(t, at, added.Item.DueUnix)
+	assert.Equal(t, time.Unix(at, 0).UTC().Format(time.RFC3339), added.Item.DueAt)
 	require.NotEmpty(t, added.Item.ID)
 	require.Len(t, f.saved(), 1)
 
@@ -114,7 +113,7 @@ func TestReminderOnMessageSavesWithDue(t *testing.T) {
 	added := decode[wire.SavedWritten](t)(f.m.ReminderAdd(t.Context(), f.login,
 		wire.ReminderAddRequest{AttemptID: "attempt-remm-1", Conversation: "C1", TS: ts, AtUnix: at}))
 	assert.Equal(t, "message", added.Item.Type)
-	assert.Equal(t, at, added.Item.DueUnix)
+	assert.Equal(t, time.Unix(at, 0).UTC().Format(time.RFC3339), added.Item.DueAt)
 	assert.Equal(t, wire.OpReminderAdd, f.attempt("attempt-remm-1").Operation)
 	assert.Empty(t, f.srv.RequestsFor("reminders.add"))
 }

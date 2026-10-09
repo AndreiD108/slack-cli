@@ -41,8 +41,11 @@ Records, by "kind":
   event          type (Slack's event type or message subtype, e.g. message,
                  message_changed, reaction_added), group (its --kinds
                  value), conversation, thread_ts (the parent, for replies),
-                 ts, payload (Slack's event; text keeps Slack markup such as
-                 <@U123>, which ` + "`slack-cli members get U123`" + ` names)
+                 ts, and one of: message (for a change about a message: the
+                 stored message after the change, with the fields
+                 ` + "`messages get`" + ` returns; deleted true for a deletion;
+                 reactions as they are now for reaction events) or member
+                 (the member id a membership or users event is about)
   gap            events are missing here. reason overflow: this reader fell
                  behind and dropped events (dropped, from_ts, to_ts).
                  reason feed_disconnected: the live feed dropped at "at";
@@ -95,21 +98,27 @@ func NewCommand(deps Deps) *cobra.Command {
 		var end error
 		err = c.Stream(cmd.Context(), client.Call{Method: http.MethodGet, Path: path, Login: command.Login(cmd)},
 			func(line []byte) error {
-				var rec wire.WatchEndRecord
 				var head struct {
 					Kind string `json:"kind"`
 				}
-				if json.Unmarshal(line, &head) != nil || json.Unmarshal(line, &rec) != nil {
+				if json.Unmarshal(line, &head) != nil {
 					return failure.New(failure.Daemon, "daemon sent a watch record that does not decode",
 						"the CLI and daemon builds differ; "+config.RestartStep())
 				}
 				if err := w.Forward(line); err != nil {
 					return err
 				}
-				switch head.Kind {
-				case wire.WatchLoginExpired:
+				if head.Kind != wire.WatchLoginExpired && head.Kind != wire.WatchClosed {
+					return nil
+				}
+				var rec wire.WatchEndRecord
+				if json.Unmarshal(line, &rec) != nil {
+					return failure.New(failure.Daemon, "daemon sent a watch record that does not decode",
+						"the CLI and daemon builds differ; "+config.RestartStep())
+				}
+				if head.Kind == wire.WatchLoginExpired {
 					end = ended(failure.Auth, rec)
-				case wire.WatchClosed:
+				} else {
 					end = ended(closedClass[rec.Reason], rec)
 				}
 				return nil

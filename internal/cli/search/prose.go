@@ -79,7 +79,7 @@ func writeUnit(b *strings.Builder, u wire.SearchUnit) {
 	} else {
 		b.WriteString("run\n")
 	}
-	var before, after []wire.SearchMessage
+	var before, after []wire.Message
 	if u.Padding != nil {
 		before, after = u.Padding.Before, u.Padding.After
 	}
@@ -99,7 +99,7 @@ func writeUnit(b *strings.Builder, u wire.SearchUnit) {
 	}
 }
 
-func writeMessage(b *strings.Builder, mark string, m wire.SearchMessage) {
+func writeMessage(b *strings.Builder, mark string, m wire.Message) {
 	fmt.Fprintf(b, "%s %s %s (%s):", mark, m.TS, nameOr(m.Author.Name, m.Author.ID), m.Author.ID)
 	for i, line := range strings.Split(m.Text, "\n") {
 		if i == 0 {
@@ -113,6 +113,43 @@ func writeMessage(b *strings.Builder, mark string, m wire.SearchMessage) {
 	}
 	for _, f := range m.Files {
 		fmt.Fprintf(b, "    [file %s: %s]\n", f.ID, f.Name)
+	}
+	for _, a := range m.Attachments {
+		writeAttachment(b, a)
+	}
+}
+
+// writeAttachment renders one attachment indented under its message: a
+// header line with kind, title, and url, then the text and fields.
+func writeAttachment(b *strings.Builder, a wire.Attachment) {
+	head := "    [" + a.Kind
+	if a.Service != "" {
+		head += " " + a.Service
+	}
+	if a.Author != "" {
+		head += " by " + a.Author
+	}
+	if a.Title != "" {
+		head += ": " + a.Title
+	}
+	if a.URL != "" {
+		head += " <" + a.URL + ">"
+	}
+	b.WriteString(head + "]\n")
+	for _, line := range strings.Split(a.Text, "\n") {
+		if line != "" {
+			b.WriteString("      " + line + "\n")
+		}
+	}
+	for _, f := range a.Fields {
+		if f.Label != "" {
+			fmt.Fprintf(b, "      %s: %s\n", f.Label, f.Value)
+		} else {
+			b.WriteString("      " + f.Value + "\n")
+		}
+	}
+	if a.Footer != "" {
+		b.WriteString("      -- " + a.Footer + "\n")
 	}
 }
 

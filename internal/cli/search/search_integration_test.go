@@ -180,6 +180,11 @@ func TestSearchThroughDaemon(t *testing.T) {
 	require.NotNil(t, thread, "the reply matched inside its thread")
 	assert.Equal(t, at(2), thread.ThreadTS)
 	assert.Equal(t, at(2), thread.Messages[0].TS, "opener first")
+	got := e.run("messages", "get", "C1", at(3))
+	require.Equal(t, 0, got.code, got.stderr)
+	var one wire.MessageReply
+	require.NoError(t, json.Unmarshal([]byte(got.stdout), &one))
+	assert.Equal(t, one.Message, thread.Messages[1], "a search message is the compact record messages get returns")
 
 	require.Eventually(t, func() bool {
 		return slices.Contains(resultIDs(e.search("deploy", "--include-unjoined")), "C2")

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/session"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // WatchQueue is how many events wait for one slow watcher before it drops.
@@ -79,10 +82,8 @@ func (h *Watch) serve(w http.ResponseWriter, r *http.Request, rt *session.Runtim
 			return
 		}
 		if it.Event != nil {
-			e := it.Event
-			if sw.Write(wire.WatchEvent, wire.WatchEventRecord{
-				Type: e.Kind, Group: bus.Group(*e), Conversation: e.Conversation, ThreadTS: e.Thread, TS: e.TS, Payload: e.Payload,
-			}) != nil {
+			rec, err := h.event(ctx, rt, *it.Event)
+			if err != nil || sw.Write(wire.WatchEvent, rec) != nil {
 				return
 			}
 			continue
@@ -106,6 +107,60 @@ func (h *Watch) serve(w http.ResponseWriter, r *http.Request, rt *session.Runtim
 			}
 		}
 	}
+}
+
+// event renders one bus event: a change about a message carries the stored
+// message as reads render it (compact); a membership or users change names
+// the member. The event's payload never leaves the daemon.
+func (h *Watch) event(ctx context.Context, rt *session.Runtime, e bus.Event) (wire.WatchEventRecord, error) {
+	rec := wire.WatchEventRecord{Type: e.Kind, Group: bus.Group(e), Conversation: e.Conversation, ThreadTS: e.Thread, TS: e.TS}
+	s := h.Scope(rt)
+	switch {
+	case e.Conversation != "" && e.TS != "":
+		m, err := h.Reads.Store.Message(ctx, s.TeamID, e.Conversation, e.TS)
+		if errors.Is(err, store.ErrNotFound) {
+			return rec, nil
+		}
+		if err != nil {
+			return rec, err
+		}
+		recs, err := h.Reads.MessageRecords(ctx, s, e.Conversation, []store.Message{m}, false)
+		if err != nil {
+			return rec, err
+		}
+		rec.Message = &recs[0]
+	case rec.Group == bus.GroupMembership || rec.Group == bus.GroupUsers:
+		rec.Member = firstOf(member(e.Payload), rt.UserID())
+	}
+	return rec, nil
+}
+
+// member reads the member an event is about: user as an id, or user.id.
+func member(payload json.RawMessage) string {
+	var e struct {
+		User json.RawMessage `json:"user"`
+	}
+	if json.Unmarshal(payload, &e) != nil {
+		return ""
+	}
+	var id string
+	if json.Unmarshal(e.User, &id) == nil {
+		return id
+	}
+	var u struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(e.User, &u)
+	return u.ID
+}
+
+func firstOf(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // filter resolves the query against rt's archive. A login without sync has
