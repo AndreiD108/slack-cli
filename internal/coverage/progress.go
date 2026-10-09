@@ -1,0 +1,56 @@
+package coverage
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// ReasonPlanLimit marks history Slack may hide because of the workspace's
+// plan: the conversation predates the plan's visible window.
+const ReasonPlanLimit = "plan_limit"
+
+// BeginPass restarts coverage for a history pass that walks back from
+// newest: nothing older is claimed until the pass reaches it.
+func BeginPass(ctx context.Context, db DB, team, conversation, newest string, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET newest_ts = ?, oldest_ts = NULL, history_exhausted = 0, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ?`, newest, now.UnixMilli(), team, conversation)
+}
+
+// Reach extends coverage back to oldest: every message from oldest to
+// newest_ts is stored. It never moves the boundary forward.
+func Reach(ctx context.Context, db DB, team, conversation, oldest string, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET oldest_ts = ?, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ? AND (oldest_ts IS NULL OR oldest_ts > ?)`,
+		oldest, now.UnixMilli(), team, conversation, oldest)
+}
+
+// FinishWindow ends hydration: coverage reaches oldest, and a hydrating
+// conversation turns stale until the feed reconciles it.
+func FinishWindow(ctx context.Context, db DB, team, conversation, oldest string, now time.Time) error {
+	if err := Reach(ctx, db, team, conversation, oldest, now); err != nil {
+		return err
+	}
+	return update(ctx, db, `UPDATE coverage SET state = ?, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ? AND state = ?`,
+		string(Stale), now.UnixMilli(), team, conversation, string(Hydrating))
+}
+
+// Exhaust records that Slack returns nothing older than the coverage
+// boundary. A non-empty reason (ReasonPlanLimit) freezes the conversation as
+// partial: older history may exist but is out of reach.
+func Exhaust(ctx context.Context, db DB, team, conversation, reason string, now time.Time) error {
+	if reason == "" {
+		return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, updated_at = ?
+			WHERE team_id = ? AND conversation_id = ?`, now.UnixMilli(), team, conversation)
+	}
+	return update(ctx, db, `UPDATE coverage SET history_exhausted = 1, state = ?, reason = ?, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ?`, string(Partial), reason, now.UnixMilli(), team, conversation)
+}
+
+func update(ctx context.Context, db DB, query string, args ...any) error {
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("update coverage: %w", err)
+	}
+	return nil
+}

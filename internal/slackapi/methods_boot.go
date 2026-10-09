@@ -34,6 +34,7 @@ type Team struct {
 	Name   string `json:"name"`
 	Domain string `json:"domain"`
 	URL    string `json:"url"`
+	Plan   string `json:"plan"` // "std" on a paid or trial workspace
 }
 
 // UserBoot is the client.userBoot bootstrap. Channels is partial: the

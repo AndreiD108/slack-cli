@@ -42,8 +42,9 @@ type Store struct {
 	reader *sql.DB // query_only pool
 	lock   *os.File
 
-	writeMu sync.Mutex
-	changed chan struct{} // pending_changes signal, buffered 1
+	writeMu  sync.Mutex
+	changed  chan struct{} // pending_changes signal, buffered 1
+	coverage broadcast     // coverage state changes
 }
 
 // Open creates or opens the database, checks FTS5, and migrates it to the

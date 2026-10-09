@@ -3,6 +3,7 @@
 package auth_test
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
@@ -27,8 +28,9 @@ const (
 )
 
 // startDaemon runs the real daemon on e's paths; the CLI and the daemon share
-// the system machine identity, as in production.
-func startDaemon(t *testing.T, e *env) {
+// the system machine identity, as in production. Its Slack clients reach
+// slackURL, or a closed local port when empty, never Slack itself.
+func startDaemon(t *testing.T, e *env, slackURL string) {
 	t.Helper()
 	sockDir, err := os.MkdirTemp("", "sc")
 	require.NoError(t, err)
@@ -42,7 +44,13 @@ func startDaemon(t *testing.T, e *env) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- daemon.Run(ctx, daemon.Options{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		done <- daemon.Run(ctx, daemon.Options{
+			Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewClient: func(o slackapi.Options) *slackapi.Client {
+				o.BaseURL, o.Interval = cmp.Or(slackURL, "http://127.0.0.1:1"), time.Millisecond
+				return slackapi.New(o)
+			},
+		})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -62,7 +70,7 @@ func TestSmokeLoginReachesRunningDaemon(t *testing.T) {
 	srv.ServeFixtures()
 
 	e := newEnv(t)
-	startDaemon(t, e)
+	startDaemon(t, e, srv.URL)
 	e.slack = func(o slackapi.Options) *slackapi.Client {
 		o.BaseURL, o.Interval = srv.URL, time.Millisecond
 		return slackapi.New(o)

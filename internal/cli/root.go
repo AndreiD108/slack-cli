@@ -14,6 +14,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/auth/ceremony"
 	"github.com/AndreiD108/slack-cli/internal/cli/auth"
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
+	synccli "github.com/AndreiD108/slack-cli/internal/cli/sync"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/client"
@@ -101,6 +102,7 @@ func NewRoot(opts Options) *cobra.Command {
 			Terminal:    opts.Deps.Terminal,
 			SlackClient: opts.Deps.SlackClient,
 		}),
+		synccli.NewGroup(synccli.Deps{Registry: opts.Deps.Registry, Daemon: opts.Deps.Daemon}),
 	)
 	return root
 }

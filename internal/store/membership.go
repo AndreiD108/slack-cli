@@ -64,6 +64,7 @@ func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
 	if err := coverage.OnMembership(t.ctx, t.tx, t.team, conversation, joined, kind == KindChannel, t.now); err != nil {
 		return false, err
 	}
+	t.MarkCoverage()
 	if TierOf(kind, joined) != TierOf(kind, !joined) {
 		if err := t.enqueue(t.team, conversation, "", "", OpTier); err != nil {
 			return false, err

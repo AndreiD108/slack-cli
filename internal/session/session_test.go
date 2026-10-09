@@ -157,6 +157,29 @@ func TestServicesFollowLifecycle(t *testing.T) {
 	assert.Equal(t, failure.NotFound, failure.From(err).Class)
 }
 
+func TestReloginWhileRunningRestartsServices(t *testing.T) {
+	m, am, tr := setup(t)
+	put(t, am, "acme", "T1")
+	put(t, am, "beta", "T2")
+	reload(t, m)
+	waitRunning(t, tr, "acme", 1)
+	waitRunning(t, tr, "beta", 1)
+
+	put(t, am, "acme", "T1")
+	reload(t, m)
+	waitRunning(t, tr, "acme", 1)
+	_, starts := tr.count("acme")
+	assert.Equal(t, 2, starts, "a new session restarts the login's services under its generation")
+	_, starts = tr.count("beta")
+	assert.Equal(t, 1, starts, "other logins keep running")
+
+	var names []string
+	for _, rt := range m.Logins() {
+		names = append(names, rt.Name())
+	}
+	assert.Equal(t, []string{"acme", "beta"}, names)
+}
+
 func TestStaleRejectionIsIgnored(t *testing.T) {
 	m, am, tr := setup(t)
 	put(t, am, "acme", "T1")

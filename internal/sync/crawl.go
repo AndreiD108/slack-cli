@@ -1,0 +1,176 @@
+package sync
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"slices"
+	stdsync "sync"
+	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/coverage"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
+)
+
+// Login is the session side of one login: session.Runtime implements it.
+type Login interface {
+	Name() string
+	TeamID() string
+	UserID() string
+	Client() *slackapi.Client
+	Scope() store.Scope
+}
+
+// Window is how far back the window class reaches.
+const Window = 30 * 24 * time.Hour
+
+// limitedPlanVisible is how much history a free workspace shows.
+const limitedPlanVisible = 90 * 24 * time.Hour
+
+// crawl is one login's hydration: the store, the login, and what bootstrap
+// learned that units share.
+type crawl struct {
+	login Login
+	scope store.Scope // the generation this crawl fetches under; a re-login starts a new crawl
+	store *store.Store
+	log   *slog.Logger
+	now   func() time.Time
+	sched *Scheduler
+
+	mu           stdsync.Mutex
+	verified     bool // auth.test answered the login's team and user
+	bootstrapped bool
+	plan         *string           // workspace plan; nil until bootstrap reads it
+	activity     map[string]string // conversation → Slack's latest message ts
+	missing      map[string]bool   // authors to fetch with users.info
+	tried        map[string]bool   // authors users.info could not resolve this run
+}
+
+func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
+	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}}
+	c.sched = NewScheduler(Options{
+		Planners: []Planner{c.planBootstrap, c.planUsers, c.planHistory},
+		Workers:  workers,
+		Changed:  st.CoverageChanged,
+		Log:      log,
+		Now:      now,
+	})
+	return c
+}
+
+func (c *crawl) write(ctx context.Context, fn func(*store.TeamTx) error) error {
+	return c.store.WriteTeam(ctx, c.scope, fn)
+}
+
+func (c *crawl) planBootstrap(context.Context) ([]Unit, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bootstrapped {
+		return nil, nil
+	}
+	return []Unit{&bootstrap{c: c}}, nil
+}
+
+func (c *crawl) planUsers(context.Context) ([]Unit, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.missing) == 0 {
+		return nil, nil
+	}
+	return []Unit{&users{c: c}}, nil
+}
+
+// planHistory gives every member conversation that is not frozen and not
+// exhausted a history unit: window while hydrating, full afterwards. Within
+// a class, the most recently active conversation comes first. Nothing is
+// fetched before auth.test confirms the session's identity.
+func (c *crawl) planHistory(ctx context.Context) ([]Unit, error) {
+	c.mu.Lock()
+	verified := c.verified
+	c.mu.Unlock()
+	if !verified {
+		return nil, nil
+	}
+	rows, err := coverage.List(ctx, c.store.Reader(), c.login.TeamID())
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	type planned struct {
+		unit     *history
+		activity string
+	}
+	var out []planned
+	for i := range rows {
+		r := &rows[i]
+		if !r.Joined || r.State == coverage.Partial {
+			continue
+		}
+		class := ClassWindow
+		if r.State != coverage.Hydrating {
+			if r.HistoryExhausted {
+				continue
+			}
+			class = ClassFull
+		}
+		out = append(out, planned{
+			unit:     &history{c: c, conversation: r.ConversationID, created: r.Created, class: class},
+			activity: max(c.activity[r.ConversationID], r.LatestTS),
+		})
+	}
+	c.mu.Unlock()
+	slices.SortStableFunc(out, func(a, b planned) int {
+		return cmp.Or(cmp.Compare(a.unit.class, b.unit.class), cmp.Compare(b.activity, a.activity))
+	})
+	units := make([]Unit, len(out))
+	for i, p := range out {
+		units[i] = p.unit
+	}
+	return units, nil
+}
+
+// noteAuthors queues authors without a users row for users.info.
+func (c *crawl) noteAuthors(ctx context.Context, authors []string) error {
+	missing, err := c.store.MissingUsers(ctx, c.login.TeamID(), authors, len(authors)+1)
+	if err != nil {
+		return err
+	}
+	c.addMissing(missing)
+	return nil
+}
+
+func (c *crawl) addMissing(ids []string) {
+	c.mu.Lock()
+	added := false
+	for _, id := range ids {
+		if !c.tried[id] && !c.missing[id] {
+			c.missing[id] = true
+			added = true
+		}
+	}
+	c.mu.Unlock()
+	if added {
+		c.sched.Replan()
+	}
+}
+
+// planLimitReason is coverage.ReasonPlanLimit when exhausted history may be
+// cut by a free plan: the conversation predates the plan's visible window
+// and nothing older than that window came back.
+func (c *crawl) planLimitReason(created int64, oldest string) string {
+	c.mu.Lock()
+	plan := c.plan
+	c.mu.Unlock()
+	if plan == nil || (*plan != "" && *plan != "free") {
+		return ""
+	}
+	cutoff := c.now().Add(-limitedPlanVisible).Unix()
+	if created <= 0 || created >= cutoff {
+		return ""
+	}
+	if oldest != "" && tsSeconds(oldest) < cutoff {
+		return ""
+	}
+	return coverage.ReasonPlanLimit
+}

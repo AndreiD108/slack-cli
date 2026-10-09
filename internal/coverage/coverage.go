@@ -64,7 +64,7 @@ func Ensure(ctx context.Context, db DB, team, conversation string, state State, 
 	return nil
 }
 
-// OnMembership applies a membership flip: joining starts hydration; leaving
+// OnMembership applies a membership flip: joining starts a new hydration; leaving
 // a public channel leaves it stale for rescans; leaving a private or group
 // conversation freezes it as partial, since it can no longer be read.
 func OnMembership(ctx context.Context, db DB, team, conversation string, joined, public bool, now time.Time) error {
@@ -79,8 +79,11 @@ func OnMembership(ctx context.Context, db DB, team, conversation string, joined,
 	if err := Ensure(ctx, db, team, conversation, state, now); err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, `UPDATE coverage SET state = ?, reason = ?, updated_at = ?
-		WHERE team_id = ? AND conversation_id = ?`, string(state), nullable(reason), now.UnixMilli(), team, conversation)
+	// A join clears newest_ts: messages arrived while unjoined, so a window
+	// pass saved before the leave is obsolete and must start again.
+	_, err := db.ExecContext(ctx, `UPDATE coverage SET state = ?, reason = ?, updated_at = ?,
+			newest_ts = CASE WHEN ? THEN NULL ELSE newest_ts END
+		WHERE team_id = ? AND conversation_id = ?`, string(state), nullable(reason), now.UnixMilli(), joined, team, conversation)
 	if err != nil {
 		return fmt.Errorf("set coverage state: %w", err)
 	}

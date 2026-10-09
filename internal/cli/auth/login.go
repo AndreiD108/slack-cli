@@ -63,7 +63,7 @@ func newLoginCmd(deps Deps) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		writeLoginResult(cmd.OutOrStdout(), res, reload(cmd.Context(), deps))
+		writeLoginResult(cmd.OutOrStdout(), res, command.Reload(cmd.Context(), deps.Daemon))
 		return nil
 	})
 	return cmd
@@ -88,7 +88,7 @@ func smokePreset(deps Deps) (*ceremony.Preset, error) {
 	return p, nil
 }
 
-func writeLoginResult(w io.Writer, res authreg.PutResult, daemon DaemonReload) {
+func writeLoginResult(w io.Writer, res authreg.PutResult, daemon command.DaemonReload) {
 	l := res.Login
 	who := l.UserName
 	if who == "" {

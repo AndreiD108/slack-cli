@@ -84,13 +84,23 @@ func (r *Runtime) Scope() store.Scope {
 	return store.Scope{TeamID: r.teamID, Generation: r.session.Generation}
 }
 
-// apply copies a registry login and its binding outcome into the runtime
-// and reports whether its services should run.
-func (r *Runtime) apply(l *auth.Login, blocked error) bool {
+// SyncEnabled reports the registry's sync setting for this login.
+func (r *Runtime) SyncEnabled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sync
+}
+
+// apply copies a registry login and its binding outcome into the runtime.
+// It reports whether its services should run, and whether the login holds a
+// new session: running services then restart so they work under its
+// generation.
+func (r *Runtime) apply(l *auth.Login, blocked error) (run, renewed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.blocked = blocked
 	// An expiry seen in memory but not yet written stays until a new session.
+	renewed = r.session.Generation != 0 && r.session.Generation != l.Generation
 	if r.session.Generation != l.Generation {
 		r.expired = ""
 	}
@@ -103,7 +113,7 @@ func (r *Runtime) apply(l *auth.Login, blocked error) bool {
 			r.expired = "invalid_auth"
 		}
 	}
-	return r.sync && r.expired == "" && r.blocked == nil
+	return r.sync && r.expired == "" && r.blocked == nil, renewed
 }
 
 // start runs every service under a context derived from base, once the

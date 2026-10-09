@@ -1,0 +1,31 @@
+# daemon
+
+The long-running process: `Run` wires paths, socket, store, sessions, and the sync service, and
+`httpapi` holds the routes. Route types live in `internal/ipc/wire`; rules are in the Daemon IPC
+contract of `../../CLAUDE.md`.
+
+## Scope
+
+Everything under `internal/daemon/`. No nested CLAUDE.md.
+
+## File tree
+
+Use this tree as a map — scan it to find the parts your task touches, then go straight there.
+
+<!-- BEGIN FILE TREE -->
+```
+daemon.go                     Run: paths, listen, open store, sync service, load sessions, routes (smoke only on smoke root), serve
+daemon_test.go                Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
+integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
+server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain
+httpapi/                      routes and middleware; route types live in ipc/wire
+  daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
+  httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
+  middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
+  smoke.go                    SmokeRoutes: GET /v1/smoke/bootstrap, raw auth.test + every conversations/users page
+  smoke_integration_test.go   (integration) bootstrap over fakeslack returns every raw page
+  stream.go                   Streaming wrapper (ends on shutdown), NDJSON flushed writer
+  sync.go                     GET /v1/sync/status: every login or ?login=
+  workspaces.go               POST /v1/workspaces/purge: delete a login's workspace archive (local, no consent)
+```
+<!-- END FILE TREE -->

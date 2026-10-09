@@ -16,10 +16,11 @@ var ErrStaleGeneration = errors.New("write tagged with a replaced credential gen
 
 // Tx is one write transaction. It is valid only inside the Write callback.
 type Tx struct {
-	ctx      context.Context
-	tx       *sql.Tx
-	now      time.Time
-	enqueued bool
+	ctx             context.Context
+	tx              *sql.Tx
+	now             time.Time
+	enqueued        bool
+	coverageChanged bool
 }
 
 // SQL is the underlying transaction, for packages that own their own tables
@@ -77,6 +78,9 @@ func (s *Store) Write(ctx context.Context, fn func(*Tx) error) error {
 	}
 	if t.enqueued {
 		s.signal()
+	}
+	if t.coverageChanged {
+		s.coverage.fire()
 	}
 	return nil
 }

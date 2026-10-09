@@ -30,3 +30,7 @@ func (s *Store) Checkpoint(ctx context.Context, team, conversation, kind string)
 	}
 	return cursor, true, nil
 }
+
+// RepliesCheckpoint is the checkpoint kind holding the latest_reply a
+// thread's replies were last fetched up to.
+func RepliesCheckpoint(parentTS string) string { return "replies:" + parentTS }

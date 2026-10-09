@@ -1,0 +1,67 @@
+package wire
+
+// PathSyncStatus reports each login's synchronization progress. Query
+// parameter login narrows the reply to one login.
+const PathSyncStatus = "/v1/sync/status"
+
+// SyncStatus is the GET /v1/sync/status reply.
+type SyncStatus struct {
+	Logins []SyncLogin `json:"logins"`
+}
+
+// Sync states of a login.
+const (
+	SyncSyncing  = "syncing"  // units pending
+	SyncIdle     = "idle"     // running with nothing to fetch until the feed or a rescan
+	SyncStarting = "starting" // enabled, not yet planned
+	SyncDisabled = "disabled"
+	SyncExpired  = "expired"
+	SyncBlocked  = "blocked"
+)
+
+// SyncLogin is one login's synchronization progress.
+type SyncLogin struct {
+	Login     string `json:"login"`
+	Workspace string `json:"workspace"`
+	TeamID    string `json:"team_id"`
+	State     string `json:"state"`
+	NextStep  string `json:"next_step,omitempty"`
+	// Phase is the priority class being worked: bootstrap, window, full, ...
+	Phase    string    `json:"phase,omitempty"`
+	Tiers    SyncTiers `json:"tiers"`
+	Messages int64     `json:"messages"`
+	// OldestTS is the oldest Slack timestamp any member conversation's
+	// coverage reaches.
+	OldestTS       string         `json:"oldest_ts,omitempty"`
+	PaceIntervalMS int64          `json:"pace_interval_ms"`
+	LastError      *SyncLastError `json:"last_error,omitempty"`
+}
+
+// SyncTiers counts conversations per stage of the sync priority.
+type SyncTiers struct {
+	// Window: member conversations with their latest 30 days stored, and
+	// those still hydrating.
+	Window SyncProgress `json:"window"`
+	// Full: member conversations stored back to the oldest message Slack
+	// returns (partial ones included), and those still going back.
+	Full SyncProgress `json:"full"`
+	// Partial: member conversations whose coverage is frozen, by reason.
+	Partial map[string]int `json:"partial,omitempty"`
+	// UnjoinedMetadata: unjoined public channels with name, topic, and
+	// purpose stored; their history is not fetched.
+	UnjoinedMetadata int `json:"unjoined_metadata"`
+}
+
+// SyncProgress is done and remaining conversations of one stage.
+type SyncProgress struct {
+	Done      int `json:"done"`
+	Remaining int `json:"remaining"`
+}
+
+// SyncLastError is the login's most recent sync failure; units retry with
+// backoff on their own.
+type SyncLastError struct {
+	Unit    string `json:"unit"`
+	Message string `json:"message"`
+	At      string `json:"at"` // RFC 3339
+}

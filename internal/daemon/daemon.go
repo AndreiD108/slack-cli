@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
@@ -15,13 +16,18 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	slacksync "github.com/AndreiD108/slack-cli/internal/sync"
 )
 
 // Options configure one daemon process.
 type Options struct {
 	Version string
 	Log     *slog.Logger
+	// NewClient builds each login's Slack client; tests point it at a fake.
+	// Default slackapi.New.
+	NewClient func(slackapi.Options) *slackapi.Client
 }
 
 // Run binds the socket from config, serves until ctx is canceled, then shuts
@@ -46,11 +52,14 @@ func Run(ctx context.Context, opts Options) error {
 	defer func() { _ = db.Close() }()
 
 	sessions := session.New(ctx, session.Options{
-		Auth:  auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
-		Store: db,
-		Log:   opts.Log,
+		Auth:      auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
+		Store:     db,
+		Log:       opts.Log,
+		NewClient: opts.NewClient,
 	})
 	defer sessions.Close()
+	syncer := slacksync.NewSyncer(slacksync.SyncerOptions{Store: db, Log: opts.Log})
+	sessions.Register("sync", syncer.Service)
 	if _, err := sessions.Reload(ctx); err != nil {
 		// Serve anyway: commands report the registry problem, and a reload
 		// after the human fixes it recovers without a restart.
@@ -67,6 +76,20 @@ func Run(ctx context.Context, opts Options) error {
 		}, err
 	}}
 	workspaces.Routes(mux)
+	syncRoutes := &httpapi.Sync{Status: func(ctx context.Context, login string) (wire.SyncStatus, error) {
+		logins := sessions.Logins()
+		if login != "" {
+			logins = slices.DeleteFunc(logins, func(rt *session.Runtime) bool { return rt.Name() != login })
+		}
+		if len(logins) == 0 {
+			// No such login, none at all, or an unreadable registry.
+			if _, err := sessions.Login(login); err != nil {
+				return wire.SyncStatus{}, err
+			}
+		}
+		return syncer.Status(ctx, logins)
+	}}
+	syncRoutes.Routes(mux)
 	if config.SmokeRoot(paths, os.Getenv) {
 		httpapi.SmokeRoutes(mux, sessions)
 		opts.Log.Info("smoke endpoints enabled")

@@ -142,6 +142,9 @@ func (c *Client) reportInvalid(err error) error {
 // Rotations counts d cookies Slack has offered this client.
 func (c *Client) Rotations() int64 { return c.rotations.Load() }
 
+// Interval is the pace clock's minimum spacing of request starts.
+func (c *Client) Interval() time.Duration { return c.pace.interval }
+
 // Mode says whether a method may be retried automatically.
 type Mode int
 

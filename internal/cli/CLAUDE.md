@@ -30,6 +30,7 @@ auth/                         `auth` group: login (human), list, status, use, re
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code
+  reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed
 daemon.go                     `daemon` command: foreground service loop
 help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
@@ -37,6 +38,11 @@ paths.go                      hidden `paths` document: socket, data, config dirs
 paths_test.go                 paths document and resolution failure
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
+sync/                         `sync` group: enable, disable (registry flag + reload), status (daemon)
+  helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
+  sync.go                     NewGroup, sync_setting and sync_status documents
+  sync_integration_test.go    (integration) real daemon over a fakeslack workspace: idle status, tiers, disable
+  sync_test.go                enable/disable without daemon (note), failures: unknown login, consent flag, prose, daemon
 version.go                    `version` document
 ```
 <!-- END FILE TREE -->

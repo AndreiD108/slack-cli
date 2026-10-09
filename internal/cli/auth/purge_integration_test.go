@@ -15,7 +15,7 @@ import (
 // the purge frees the team and the daemon binds it to the new user.
 func TestPurgeWorkspaceFreesTeamForNewUser(t *testing.T) {
 	e := newEnv(t)
-	startDaemon(t, e)
+	startDaemon(t, e, "")
 	e.put("first", "T1", "U1")
 	require.Equal(t, true, e.run("auth", "use", "first").doc(t)["daemon"].(map[string]any)["reloaded"])
 

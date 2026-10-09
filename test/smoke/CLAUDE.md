@@ -27,6 +27,7 @@ auth_test.go        login lane: smoke-cookie login, auth status/list, daemon hea
 bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner; task 010 replaces it
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace rebinds the login
+sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)
 ```
 <!-- END FILE TREE -->
 

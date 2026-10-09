@@ -25,8 +25,8 @@ type Logins struct {
 
 // LoginChange is the document of a command that wrote the registry.
 type LoginChange struct {
-	Login  authreg.Summary `json:"login"`
-	Daemon DaemonReload    `json:"daemon"`
+	Login  authreg.Summary      `json:"login"`
+	Daemon command.DaemonReload `json:"daemon"`
 }
 
 func newListCmd(deps Deps) *cobra.Command {
@@ -97,7 +97,7 @@ change when it starts.`,
 		if err != nil {
 			return nil, err
 		}
-		return LoginChange{Login: sum, Daemon: reload(cmd.Context(), deps)}, nil
+		return LoginChange{Login: sum, Daemon: command.Reload(cmd.Context(), deps.Daemon)}, nil
 	})
 	return cmd
 }
@@ -149,7 +149,7 @@ counts the deleted rows per table.`,
 			}
 			return nil, err
 		}
-		return LoginChange{Login: sum, Daemon: reload(cmd.Context(), deps)}, nil
+		return LoginChange{Login: sum, Daemon: command.Reload(cmd.Context(), deps.Daemon)}, nil
 	})
 	return cmd
 }

@@ -1,0 +1,74 @@
+package sync
+
+import (
+	"context"
+	"errors"
+
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
+)
+
+// users fetches message authors missing from the store with users.info, one
+// per step, under the login's pace clock, until no stored author lacks a
+// users row. It runs in the bootstrap class:
+// identity comes before more history.
+type users struct{ c *crawl }
+
+func (u *users) Key() string  { return "users" }
+func (u *users) Class() Class { return ClassBootstrap }
+
+func (u *users) Step(ctx context.Context) (bool, error) {
+	c := u.c
+	c.mu.Lock()
+	var id string
+	for m := range c.missing {
+		id = m
+		break
+	}
+	c.mu.Unlock()
+	if id == "" {
+		more, err := u.refill(ctx)
+		return !more, err
+	}
+	info, err := c.login.Client().UsersInfo(ctx, id)
+	if _, ok := errors.AsType[*slackapi.SlackError](err); ok {
+		// user_not_found and the like: Slack cannot name this author now.
+		c.mu.Lock()
+		delete(c.missing, id)
+		c.tried[id] = true
+		c.mu.Unlock()
+		c.log.Info("users.info could not resolve a message author", "user", id, "error", err)
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := c.write(ctx, func(tx *store.TeamTx) error { return tx.UpsertUser(user(info)) }); err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	delete(c.missing, id)
+	c.mu.Unlock()
+	return false, nil
+}
+
+// refill queues the next batch of stored authors without a users row,
+// skipping those users.info could not resolve, and reports whether any came.
+func (u *users) refill(ctx context.Context) (bool, error) {
+	c := u.c
+	c.mu.Lock()
+	tried := len(c.tried)
+	c.mu.Unlock()
+	missing, err := c.store.MissingUsers(ctx, c.login.TeamID(), nil, tried+missingUsersBatch)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range missing {
+		if !c.tried[id] {
+			c.missing[id] = true
+		}
+	}
+	return len(c.missing) > 0, nil
+}

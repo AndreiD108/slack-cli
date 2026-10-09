@@ -56,6 +56,7 @@ func (t *TeamTx) UpsertConversation(c Conversation) error {
 		if err := coverage.Ensure(t.ctx, t.tx, t.team, c.ID, coverage.Stale, t.now); err != nil {
 			return err
 		}
+		t.MarkCoverage()
 	} else if TierOf(oldKind, joined == 1) != TierOf(c.Kind, joined == 1) {
 		if err := t.enqueue(t.team, c.ID, "", "", OpTier); err != nil {
 			return err

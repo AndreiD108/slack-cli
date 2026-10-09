@@ -31,11 +31,20 @@ type Conversation struct {
 	IsPrivate     bool            `json:"is_private"`
 	IsArchived    bool            `json:"is_archived"`
 	IsGeneral     bool            `json:"is_general"`
-	IsMember      bool            `json:"is_member"`
+	IsMember      bool            `json:"is_member"` // absent on IMs and in client.userBoot
+	IsExtShared   bool            `json:"is_ext_shared"`
+	Topic         Text            `json:"topic"`
+	Purpose       Text            `json:"purpose"`
+	NumMembers    int             `json:"num_members"`
 	Created       int64           `json:"created"`
 	Updated       int64           `json:"updated"`
 	ContextTeamID string          `json:"context_team_id"`
 	Raw           json.RawMessage `json:"-"`
+}
+
+// Text is a conversation topic or purpose.
+type Text struct {
+	Value string `json:"value"`
 }
 
 // UnmarshalJSON keeps the raw object in Raw.

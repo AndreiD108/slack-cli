@@ -42,15 +42,37 @@ func (m *Message) sameContent(stored *Message) bool {
 // carries an older edit than the stored row. A change bumps the revision and
 // queues an insert or edit for the search index in the same transaction.
 func (t *TeamTx) UpsertMessage(m Message) (bool, error) {
+	changed, _, err := t.upsertMessage(m)
+	return changed, err
+}
+
+// WriteMessage upserts m and replaces its reactions and files, unless the
+// stored row is a tombstone or carries a newer edit: then nothing changes,
+// so a late replay cannot pair stale reactions with newer content.
+func (t *TeamTx) WriteMessage(m Message, reactions []Reaction, files []File) (bool, error) {
+	changed, superseded, err := t.upsertMessage(m)
+	if err != nil || superseded {
+		return false, err
+	}
+	if err := t.SetReactions(m.Conversation, m.TS, reactions); err != nil {
+		return false, err
+	}
+	return changed, t.SetFiles(m.Conversation, m.TS, files)
+}
+
+func (t *TeamTx) upsertMessage(m Message) (changed, superseded bool, err error) {
 	stored, err := t.message(m.Conversation, m.TS)
 	isNew := errors.Is(err, ErrNotFound)
 	if err != nil && !isNew {
-		return false, err
+		return false, false, err
 	}
 	op := OpInsert
 	if !isNew {
-		if stored.Deleted || compareTS(m.EditedTS, stored.EditedTS) < 0 || m.sameContent(&stored) {
-			return false, nil
+		if stored.Deleted || compareTS(m.EditedTS, stored.EditedTS) < 0 {
+			return false, true, nil
+		}
+		if m.sameContent(&stored) {
+			return false, false, nil
 		}
 		op = OpEdit
 	}
@@ -65,9 +87,9 @@ func (t *TeamTx) UpsertMessage(m Message) (bool, error) {
 		t.team, m.Conversation, m.TS, nullable(m.ThreadTS), nullable(m.User), nullable(m.Subtype), m.Text,
 		nullableJSON(m.Blocks), nullableJSON(m.Files), nullable(m.EditedTS), m.ReplyCount, nullable(m.LatestReply),
 		rawJSON(m.Raw), t.now.UnixMilli()); err != nil {
-		return false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
+		return false, false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
 	}
-	return true, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
+	return true, false, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
 }
 
 // DeleteMessage turns a message into a tombstone: deleted set, body, blocks,
@@ -225,4 +247,46 @@ func compareTS(a, b string) int {
 		bf += "0"
 	}
 	return strings.Compare(af, bf)
+}
+
+// ThreadTarget is a thread parent whose latest_reply is newer than the
+// replies fetched for it.
+type ThreadTarget struct {
+	TS          string
+	LatestReply string
+	Fetched     string // latest_reply of the last completed fetch; "" when never
+}
+
+// ThreadTargets returns up to limit parents in conversation, newest first,
+// whose replies need a fetch.
+func (s *Store) ThreadTargets(ctx context.Context, team, conversation string, limit int) ([]ThreadTarget, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.ts, p.latest_reply, COALESCE(k.cursor, '')
+		FROM messages p LEFT JOIN checkpoints k ON k.team_id = p.team_id AND k.conversation_id = p.conversation_id
+			AND k.kind = 'replies:' || p.ts
+		WHERE p.team_id = ? AND p.conversation_id = ? AND p.thread_ts = p.ts AND p.reply_count > 0
+			AND p.deleted = 0 AND p.latest_reply > COALESCE(k.cursor, '')
+		ORDER BY p.ts DESC LIMIT ?`, team, conversation, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read thread targets: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ThreadTarget
+	for rows.Next() {
+		var t ThreadTarget
+		if err := rows.Scan(&t.TS, &t.LatestReply, &t.Fetched); err != nil {
+			return nil, fmt.Errorf("read thread targets: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// MessageCount counts the team's stored messages, tombstones excluded.
+func (s *Store) MessageCount(ctx context.Context, team string) (int64, error) {
+	var n int64
+	if err := s.reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM messages WHERE team_id = ? AND deleted = 0", team).
+		Scan(&n); err != nil {
+		return 0, fmt.Errorf("count messages: %w", err)
+	}
+	return n, nil
 }

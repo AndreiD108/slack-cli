@@ -19,11 +19,12 @@ migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
-checkpoints_repo.go         SetCheckpoint / Checkpoint: durable sync cursors ("" conversation = team-wide)
+checkpoints_repo.go         SetCheckpoint / Checkpoint: durable sync cursors ("" = team-wide), RepliesCheckpoint kind
+coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation, UpsertConversation (joined via SetMembership, kind→tier change), SetMembers
 membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
-messages_repo.go            Message upsert (idempotent, edit order, revision), tombstone delete, reactions, files
+messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
 open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, start signal
@@ -31,7 +32,7 @@ open_test.go                migrate, permissions, URI chars in path, second owne
 pending.go                  Op, enqueue in the change's tx, Changed signal, PendingChanges, AckChanges, Collapse
 pending_test.go             per-container collapse, consumer writing during drain, drain on start after a crash
 purge.go                    Purge: delete a team from every table with team_id, counts per table
-users_repo.go               UpsertUser
+users_repo.go               UpsertUser, MissingUsers (message authors without a users row)
 wal_integration_test.go     (integration) readers see whole batches during a write burst
 writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope
 ```

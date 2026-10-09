@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
@@ -105,7 +107,11 @@ func (m *Manager) reloadLocked(ctx context.Context) (uint64, error) {
 			rt = m.newRuntime(l)
 			m.runtimes[l.Name] = rt
 		}
-		if rt.apply(l, blocked[l.Name]) {
+		run, renewed := rt.apply(l, blocked[l.Name])
+		if run {
+			if renewed {
+				halting = append(halting, rt.halt())
+			}
 			rt.start(m.base, services, m.serviceExit(rt))
 		} else {
 			halting = append(halting, rt.halt())
@@ -191,6 +197,18 @@ func (m *Manager) Login(name string) (*Runtime, error) {
 		return nil, err
 	}
 	return rt, nil
+}
+
+// Logins returns every login's runtime, ordered by name.
+func (m *Manager) Logins() []*Runtime {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*Runtime, 0, len(m.runtimes))
+	for _, rt := range m.runtimes {
+		out = append(out, rt)
+	}
+	slices.SortFunc(out, func(a, b *Runtime) int { return strings.Compare(a.name, b.name) })
+	return out
 }
 
 // Revision is the registry revision last loaded.

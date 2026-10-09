@@ -7,8 +7,8 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`,
-`test/smoke/CLAUDE.md`.
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
+`internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
 
@@ -40,25 +40,16 @@ internal/                application packages
     coverage.go          State, Row, Ensure, OnMembership (hydrating / stale / partial left_private), Get
     coverage_test.go     missing row, gap close keeps the first close time
     gaps.go              OpenGap, CloseGap
-  daemon/                long-running process
-    daemon.go            Run: paths, listen, open store, load sessions, routes (smoke only on a smoke root), serve
-    daemon_test.go       Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
-    integration_test.go  (integration) health/reload via client, flush per NDJSON line, shutdown drain
-    server.go            Serve: http.Server on the listener; streams end at shutdown, finite requests drain
-    httpapi/             routes and middleware; route types live in ipc/wire
-      daemon.go          Lifecycle: GET /v1/health, POST /v1/reload
-      httpapi_test.go    protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
-      middleware.go      Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
-      smoke.go           SmokeRoutes: GET /v1/smoke/bootstrap, raw auth.test + every conversations/users page
-      smoke_integration_test.go  (integration) bootstrap over fakeslack returns every raw page
-      stream.go          Streaming wrapper (ends on shutdown), NDJSON flushed writer
-      workspaces.go      POST /v1/workspaces/purge: delete a login's workspace archive (local, no consent)
+    list.go              List: coverage rows with kind, joined, created, newest stored ts
+    progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit → partial)
+  daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
   fakeslack/             fake Slack HTTP server for integration tests (any package)
     fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
     fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
     fixtures.go          Fixture loader for testdata/; ServeFixtures wires every wrapper's method
     testdata/            synthetic Slack replies per method, paged where Slack pages (ids, names, text invented)
     webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
+    workspace.go         Workspace simulator: conversations, history (latest/oldest/inclusive/cursor), threads, plan cutoff
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
@@ -73,6 +64,7 @@ internal/                application packages
       daemon.go          health and reload paths and replies, login header
       error.go           error envelope, class → HTTP status, WriteJSON/WriteError
       smoke.go           smoke bootstrap path and reply (raw Slack pages)
+      sync.go            sync status path and reply: per-login state, tiers, messages, last error
       workspaces.go      workspace purge path, request, reply (deleted rows per table)
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
@@ -86,9 +78,10 @@ internal/                application packages
     http.go              LoginOf header, consent Verify (1 s failure delay), Route for login-scoped endpoints
     runtime.go           Runtime: Credentials, client, Scope, service start/halt (no overlap), expiry/blocked stop services
     runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
-    session.go           Manager: Register services, Reload from registry, expire (one place), Login, Close
+    session.go           Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
     session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
+  sync/                  per-login hydration: scheduler, coverage-derived planners, bootstrap/history/users units — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
@@ -132,7 +125,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 3 (workspace purge route).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 4 (sync status route).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
