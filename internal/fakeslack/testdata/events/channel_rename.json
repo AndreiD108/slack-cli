@@ -1,0 +1,12 @@
+{
+  "type": "channel_rename",
+  "channel": {
+    "id": "C0EVT010000",
+    "is_channel": true,
+    "is_mpim": false,
+    "name": "events-new",
+    "name_normalized": "events-new",
+    "created": 1791515734
+  },
+  "event_ts": "1700000113.001400"
+}

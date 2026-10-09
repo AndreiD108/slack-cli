@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
+
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -54,7 +56,7 @@ func (u *users) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := c.write(ctx, func(tx *store.TeamTx) error { return tx.UpsertUser(user(info)) }); err != nil {
+	if err := c.write(ctx, func(tx *store.TeamTx) error { return tx.UpsertUser(apply.User(info)) }); err != nil {
 		return false, err
 	}
 	c.mu.Lock()

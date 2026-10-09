@@ -18,13 +18,15 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
   harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Finish, RequireTeam
   harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
-  lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), Unsupported
+  lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), DropFeed, FeedFrames, Unsupported
   process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
   redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
   runid.go          RunID per run; Name prefixes fixture names
   team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner; task 010 replaces it
+feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
+feed_test.go        feed lane: post seen from the feed, client-side drop, edit while down, gap closed by reconcile
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace rebinds the login
 sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)

@@ -217,6 +217,9 @@ func scanMessage(row *sql.Row, conversation, ts string) (Message, error) {
 	return m, nil
 }
 
+// CompareTS orders Slack timestamps like compareTS.
+func CompareTS(a, b string) int { return compareTS(a, b) }
+
 // compareTS orders Slack timestamps ("1712345678.123456") numerically; ""
 // sorts first. Malformed values compare as text.
 func compareTS(a, b string) int {
@@ -277,6 +280,29 @@ func (s *Store) ThreadTargets(ctx context.Context, team, conversation string, li
 			return nil, fmt.Errorf("read thread targets: %w", err)
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ThreadTargetConversations lists the team's conversations holding at least
+// one thread target.
+func (s *Store) ThreadTargetConversations(ctx context.Context, team string) (map[string]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT p.conversation_id
+		FROM messages p LEFT JOIN checkpoints k ON k.team_id = p.team_id AND k.conversation_id = p.conversation_id
+			AND k.kind = 'replies:' || p.ts
+		WHERE p.team_id = ? AND p.thread_ts = p.ts AND p.reply_count > 0 AND p.deleted = 0
+			AND p.latest_reply > COALESCE(k.cursor, '')`, team)
+	if err != nil {
+		return nil, fmt.Errorf("read thread targets: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read thread targets: %w", err)
+		}
+		out[id] = true
 	}
 	return out, rows.Err()
 }

@@ -69,9 +69,14 @@ func smokeMux(t *testing.T, srv *fakeslack.Server) *http.ServeMux {
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
-	httpapi.SmokeRoutes(mux, sessions)
+	httpapi.SmokeRoutes(mux, sessions, noFeed{})
 	return mux
 }
+
+type noFeed struct{}
+
+func (noFeed) DropFeed(*session.Runtime) bool                { return false }
+func (noFeed) FeedFrames(*session.Runtime) []json.RawMessage { return nil }
 
 func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
 	srv := fakeslack.New(smokeXOXC, smokeXOXD)
@@ -113,7 +118,7 @@ func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, call("", join).Code, "no consent code")
 	assert.Equal(t, http.StatusForbidden, call("wrong", join).Code)
-	assert.Equal(t, http.StatusBadRequest, call("ok", wire.SmokeCall{Method: "chat.delete"}).Code, "not on the allow-list")
+	assert.Equal(t, http.StatusBadRequest, call("ok", wire.SmokeCall{Method: "users.admin.setInactive"}).Code, "not on the allow-list")
 	assert.Empty(t, srv.Requests(), "refused calls never reach Slack")
 
 	rec := call("ok", join)

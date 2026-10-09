@@ -1,11 +1,12 @@
 # sync
 
-The daemon's per-login hydration: a priority scheduler whose work units are planned from the store's
-coverage rows, and the bootstrap, history, and users units that fill the archive from Slack.
+The daemon's per-login synchronization: a priority scheduler whose work units are planned from the store's
+coverage rows; the bootstrap, history, users, and reconcile units that fill and repair the archive from
+Slack; and, in `live/`, the websocket feed that applies changes as they happen.
 
 ## Scope
 
-Everything under `internal/sync/`. No nested CLAUDE.md.
+Everything under `internal/sync/`, `live/` included. No nested CLAUDE.md.
 
 ## File tree
 
@@ -14,18 +15,27 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 bootstrap.go                  auth.test, userBoot plan, client.counts, conversations.list (membership), users.list
-convert.go                    Slack conversation/user/message → store rows, reactions, file metadata, ts helpers
-crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, history planner, plan limit
+crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, history and reconcile planners, live flag
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
 history.go                    one unit per conversation: window/full passes, kept range merge on join, commits fenced by membership revision
 integrity_test.go             write fence by generation, older replay, rejoin restarts window, identity gate, cursors, authors
-membership.go                 conversations listing (bootstrap + hourly refresh), absent private/group conversations left
+live/                         per-login feed: slackws connection, frames applied through internal/apply, disconnect gaps
+  decode.go                   frame → apply.Event kind (message subtypes), conversation and ts a frame touches
+  feed.go                     Feed: Run, Status (state, since, unhandled types), Drop, Frames (smoke); apply failure opens a gap, feed goes on
+  feed_test.go                startup gap, applied event + drop gap from live checkpoint, unhandled/failed/unknown, stale session
+  fixtures_test.go            replays every testdata/events capture in order: handled, no gaps, end state
+  gaps.go                     OpenDisconnectGaps (every member conversation, one tx), apply_failed gap
+live_integration_test.go      (integration) fake socket: live events, drop, Slack changed while down, reconciled back to current
+membership.go                 conversations listing (bootstrap + hourly refresh, relist on unknown), absent private/group left
+reconcile.go                  reconcile unit: history from gap start, absence tombstones, changed/target threads, Reconciled
+reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop
-service.go                    Syncer: session service per login, Status (state, tiers, messages, oldest, last error)
+service.go                    Syncer: crawl + feed per login, Status (state, tiers, feed, messages, oldest, last error), DropFeed, FeedFrames
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
+ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner
 unjoined_integration_test.go  (integration) join, public leave, private leave observed by later runs; nothing refetched
 unjoined_test.go              join keeps coverage, leave→rescans, private freeze, rescan period, gating, preemption, flip fence, thread refusal
@@ -41,4 +51,7 @@ users.go                      users.info for message authors missing locally, on
 - History paging steps `latest` down to the stored floor, not Slack's cursor; the floor and coverage commit with each page.
 - A history unit reads the membership revision (`store.MembershipCheckpoint`) before anything else and commits every write,
   thread pages included, through `history.commit`, which drops the write when a flip bumped the revision.
+- Reconcile units run only while the feed is live, in the first planning group. A feed down transition (start included)
+  opens a disconnect gap per member conversation before reconnecting; a reconciliation closes only gaps opened before it
+  started, so a later outage keeps its own gap.
 - Thread targets come from the database (`latest_reply` newer than the `replies:<ts>` checkpoint); a pass finishes only after its threads drain.

@@ -83,14 +83,23 @@ func (t *TeamTx) SetMembers(conversation string, users []string) error {
 
 // Conversation reads one conversation.
 func (s *Store) Conversation(ctx context.Context, team, id string) (Conversation, error) {
+	return scanConversation(s.reader.QueryRowContext(ctx, conversationQuery, team, id), id)
+}
+
+// Conversation reads one conversation inside the transaction.
+func (t *TeamTx) Conversation(id string) (Conversation, error) {
+	return scanConversation(t.queryRow(conversationQuery, t.team, id), id)
+}
+
+const conversationQuery = `SELECT kind, name, topic, purpose, dm_user_id, joined, archived, is_ext_shared, created, raw
+	FROM conversations WHERE team_id = ? AND id = ?`
+
+func scanConversation(row *sql.Row, id string) (Conversation, error) {
 	c := Conversation{ID: id}
 	var dmUser sql.NullString
 	var joined, archived, shared int
 	var raw string
-	err := s.reader.QueryRowContext(ctx, `SELECT kind, name, topic, purpose, dm_user_id, joined, archived,
-			is_ext_shared, created, raw
-		FROM conversations WHERE team_id = ? AND id = ?`, team, id).
-		Scan(&c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared, &c.Created, &raw)
+	err := row.Scan(&c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared, &c.Created, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Conversation{}, fmt.Errorf("conversation %s: %w", id, ErrNotFound)
 	}

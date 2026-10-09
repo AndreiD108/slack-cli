@@ -29,6 +29,7 @@ type SyncLogin struct {
 	// Phase is the priority class being worked: bootstrap, window, full, ...
 	Phase    string    `json:"phase,omitempty"`
 	Tiers    SyncTiers `json:"tiers"`
+	Feed     SyncFeed  `json:"feed"`
 	Messages int64     `json:"messages"`
 	// OldestTS is the oldest Slack timestamp any member conversation's
 	// coverage reaches.
@@ -65,6 +66,30 @@ type SyncUnjoined struct {
 	// OldestRescanAt is the earliest time any readable channel's newest
 	// messages were last read (RFC 3339); none when no channel was read yet.
 	OldestRescanAt string `json:"oldest_rescan_at,omitempty"`
+}
+
+// Feed states.
+const (
+	FeedLive       = "live"       // changes are stored as they happen
+	FeedConnecting = "connecting" // not connected yet since sync started
+	FeedDown       = "down"       // the connection dropped; reconnecting
+	FeedOff        = "off"        // sync is not running for this login
+)
+
+// SyncFeed is the login's live change feed and how far member conversations
+// are reconciled with it.
+type SyncFeed struct {
+	State string `json:"state"`
+	Since string `json:"since,omitempty"` // RFC 3339; when State began
+	// Current: member conversations whose stored history matches Slack up to
+	// the feed.
+	Current int `json:"current"`
+	// Reconciling: member conversations past their window that wait for a
+	// reconciliation with Slack (after hydration or a feed outage); their
+	// recent changes may be missing until it runs.
+	Reconciling int `json:"reconciling"`
+	// IgnoredEvents counts event types the feed received and does not store.
+	IgnoredEvents map[string]int `json:"ignored_events,omitempty"`
 }
 
 // SyncProgress is done and remaining conversations of one stage.

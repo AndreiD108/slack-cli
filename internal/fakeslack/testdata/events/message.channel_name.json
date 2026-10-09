@@ -1,0 +1,12 @@
+{
+  "type": "message",
+  "subtype": "channel_name",
+  "channel": "C0EVT010000",
+  "text": "invented text 5",
+  "user": "U0EVT010000",
+  "name": "events-new",
+  "old_name": "events-old",
+  "team": "T0EVT010000",
+  "event_ts": "1700000114.001500",
+  "ts": "1700000114.001500"
+}

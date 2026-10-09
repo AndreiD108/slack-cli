@@ -10,7 +10,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
@@ -20,6 +22,9 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/store"
 	slacksync "github.com/AndreiD108/slack-cli/internal/sync"
 )
+
+// smokeFrames is how many raw feed frames a smoke-root daemon keeps.
+const smokeFrames = 500
 
 // Options configure one daemon process.
 type Options struct {
@@ -58,7 +63,13 @@ func Run(ctx context.Context, opts Options) error {
 		NewClient: opts.NewClient,
 	})
 	defer sessions.Close()
-	syncer := slacksync.NewSyncer(slacksync.SyncerOptions{Store: db, Log: opts.Log})
+	events := bus.New()
+	smoke := config.SmokeRoot(paths, os.Getenv)
+	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: apply.New(db, events, apply.Slack())}
+	if smoke {
+		syncOpts.KeepFrames = smokeFrames
+	}
+	syncer := slacksync.NewSyncer(syncOpts)
 	sessions.Register("sync", syncer.Service)
 	if _, err := sessions.Reload(ctx); err != nil {
 		// Serve anyway: commands report the registry problem, and a reload
@@ -90,8 +101,8 @@ func Run(ctx context.Context, opts Options) error {
 		return syncer.Status(ctx, logins)
 	}}
 	syncRoutes.Routes(mux)
-	if config.SmokeRoot(paths, os.Getenv) {
-		httpapi.SmokeRoutes(mux, sessions)
+	if smoke {
+		httpapi.SmokeRoutes(mux, sessions, syncer)
 		opts.Log.Info("smoke endpoints enabled")
 	}
 

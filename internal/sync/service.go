@@ -2,17 +2,21 @@ package sync
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	stdsync "sync"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
+	"github.com/AndreiD108/slack-cli/internal/slackws"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	"github.com/AndreiD108/slack-cli/internal/sync/live"
 )
 
 // SyncerOptions configure a Syncer.
@@ -22,15 +26,22 @@ type SyncerOptions struct {
 	Now   func() time.Time // default time.Now
 	// Workers bounds each login's units in flight; default 2.
 	Workers int
+	// Applier applies feed events; nil runs no feed, so nothing reconciles.
+	Applier *apply.Applier
+	// Socket overrides the feed's connection settings.
+	Socket slackws.Options
+	// KeepFrames is each feed's live.Options.Keep.
+	KeepFrames int
 }
 
-// Syncer runs the crawl of every login the session starts it for and
-// reports their progress.
+// Syncer runs the crawl and the feed of every login the session starts it
+// for and reports their progress.
 type Syncer struct {
 	opts SyncerOptions
 
 	mu     stdsync.Mutex
-	crawls map[string]*crawl // by login name; the latest run, also once stopped
+	crawls map[string]*crawl     // by login name; the latest run, also once stopped
+	feeds  map[string]*live.Feed // by login name; nil without an Applier
 }
 
 // NewSyncer builds a Syncer; register Service with the session manager.
@@ -38,7 +49,7 @@ func NewSyncer(opts SyncerOptions) *Syncer {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Syncer{opts: opts, crawls: map[string]*crawl{}}
+	return &Syncer{opts: opts, crawls: map[string]*crawl{}, feeds: map[string]*live.Feed{}}
 }
 
 // Service is the session.Service that hydrates one login until ctx ends.
@@ -46,12 +57,65 @@ func (s *Syncer) Service(ctx context.Context, rt *session.Runtime) error {
 	return s.run(ctx, rt)
 }
 
+// run crawls until ctx ends, with the feed beside it. A feed that stops
+// early (a replaced or rejected session) leaves the crawl running without
+// reconciliation; the session restarts both on a new generation.
 func (s *Syncer) run(ctx context.Context, login Login) error {
-	c := newCrawl(login, s.opts.Store, s.opts.Log.With("login", login.Name()), s.opts.Now, s.opts.Workers)
+	log := s.opts.Log.With("login", login.Name())
+	c := newCrawl(login, s.opts.Store, log, s.opts.Now, s.opts.Workers)
+	var f *live.Feed
+	if s.opts.Applier != nil {
+		f = live.New(login, live.Options{
+			Store: s.opts.Store, Applier: s.opts.Applier, Log: log, Now: s.opts.Now,
+			OnLive: c.setLive, OnUnknown: c.relist, Socket: s.opts.Socket, Keep: s.opts.KeepFrames,
+		})
+	}
 	s.mu.Lock()
 	s.crawls[login.Name()] = c
+	s.feeds[login.Name()] = f
 	s.mu.Unlock()
-	return c.run(ctx)
+	if f == nil {
+		return c.run(ctx)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := f.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("feed stopped", "err", err)
+		}
+		c.setLive(false)
+	}()
+	err := c.run(ctx)
+	cancel()
+	<-done
+	return err
+}
+
+// DropFeed ends rt's live feed connection as a network failure would.
+// Reports false when the login has no live feed.
+func (s *Syncer) DropFeed(rt *session.Runtime) bool {
+	f := s.feed(rt)
+	return f != nil && f.Drop()
+}
+
+// FeedFrames returns the raw frames rt's feed kept; nil without a feed.
+func (s *Syncer) FeedFrames(rt *session.Runtime) []json.RawMessage {
+	if f := s.feed(rt); f != nil {
+		return f.Frames()
+	}
+	return nil
+}
+
+// feed is rt's feed; nil when rt runs none.
+func (s *Syncer) feed(rt *session.Runtime) *live.Feed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.crawls[rt.Name()]; c == nil || c.login != Login(rt) {
+		return nil
+	}
+	return s.feeds[rt.Name()]
 }
 
 // Status reports every login in logins; one login when only one is given.
@@ -73,11 +137,19 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		PaceIntervalMS: rt.Client().Interval().Milliseconds(),
 	}
 	s.mu.Lock()
-	c := s.crawls[rt.Name()]
+	c, f := s.crawls[rt.Name()], s.feeds[rt.Name()]
 	s.mu.Unlock()
 	var snap Snapshot
+	l.Feed.State = wire.FeedOff
 	if c != nil && c.login == Login(rt) {
 		snap = c.sched.Snapshot()
+		if f != nil && snap.Running {
+			fs := f.Status()
+			l.Feed.State, l.Feed.Since = string(fs.State), fs.Since.UTC().Format(time.RFC3339)
+			if len(fs.Unhandled) > 0 {
+				l.Feed.IgnoredEvents = fs.Unhandled
+			}
+		}
 	}
 	switch {
 	case rt.Blocked() != nil:
@@ -105,6 +177,7 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		return l, err
 	}
 	l.Tiers, l.OldestTS = tiers(rows)
+	l.Feed.Current, l.Feed.Reconciling = freshness(rows)
 	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
 	if l.Messages, err = s.opts.Store.MessageCount(ctx, rt.TeamID()); err != nil {
 		return l, err
@@ -158,6 +231,21 @@ func tiers(rows []coverage.Listed) (wire.SyncTiers, string) {
 		t.Unjoined.OldestRescanAt = rescanned.UTC().Format(time.RFC3339)
 	}
 	return t, oldest
+}
+
+// freshness counts member conversations that are current and those waiting
+// for reconciliation.
+func freshness(rows []coverage.Listed) (current, reconciling int) {
+	for i := range rows {
+		switch r := &rows[i]; {
+		case !r.Joined:
+		case r.State == coverage.Current:
+			current++
+		case r.State == coverage.Stale || r.State == coverage.Gap:
+			reconciling++
+		}
+	}
+	return current, reconciling
 }
 
 // unjoined counts one unjoined public channel and lowers *rescanned to its

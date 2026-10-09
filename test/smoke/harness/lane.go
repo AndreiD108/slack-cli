@@ -87,6 +87,26 @@ func (l *Lane) SlackCall(ctx context.Context, method string, params map[string]s
 	return raw, nil
 }
 
+// DropFeed ends the daemon's live feed connection for the lane's login, as a
+// network failure would. It reports false when the feed was not live.
+func (l *Lane) DropFeed(ctx context.Context) (bool, error) {
+	var reply wire.SmokeFeedDrop
+	if err := l.Daemon().Do(ctx, client.Call{Method: http.MethodPost, Path: wire.PathSmokeFeedDrop}, &reply); err != nil {
+		return false, fmt.Errorf("drop feed: %s", l.Redact(err.Error()))
+	}
+	return reply.Dropped, nil
+}
+
+// FeedFrames returns the raw websocket frames the daemon's feed kept for the
+// lane's login, oldest first. They hold message text: never print them.
+func (l *Lane) FeedFrames(ctx context.Context) ([]json.RawMessage, error) {
+	var reply wire.SmokeFeedFrames
+	if err := l.Daemon().Do(ctx, client.Call{Method: http.MethodGet, Path: wire.PathSmokeFeedFrames}, &reply); err != nil {
+		return nil, fmt.Errorf("feed frames: %s", l.Redact(err.Error()))
+	}
+	return reply.Frames, nil
+}
+
 // Run runs the CLI and fails the lane only if it could not start; the
 // caller checks Exit.
 func (l *Lane) Run(args ...string) Result {

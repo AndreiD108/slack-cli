@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
+
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -36,7 +38,7 @@ func (l *listing) step(ctx context.Context, c *crawl) (bool, error) {
 	self := c.login.UserID()
 	if err := c.write(ctx, func(tx *store.TeamTx) error {
 		for i := range page.Conversations {
-			conv := conversation(&page.Conversations[i])
+			conv := apply.Conversation(&page.Conversations[i])
 			l.seen[conv.ID] = true
 			if err := tx.UpsertConversation(conv); err != nil {
 				return err
@@ -109,6 +111,21 @@ func (r *refresh) Key() string  { return "conversations" }
 func (r *refresh) Class() Class { return ClassBootstrap }
 
 func (r *refresh) Step(ctx context.Context) (bool, error) { return r.l.step(ctx, r.c) }
+
+// relist brings the next listing refresh forward for a conversation an
+// event named that the store lacks, once per conversation per crawl.
+func (c *crawl) relist(conversation string) {
+	c.mu.Lock()
+	due := c.bootstrapped && !c.relisted[conversation]
+	if due {
+		c.relisted[conversation] = true
+		c.listedAt = time.Time{}
+	}
+	c.mu.Unlock()
+	if due {
+		c.sched.Replan()
+	}
+}
 
 // planListing returns bootstrap until it finished, then the refresh unit
 // when due, and when the next refresh comes due. Callers hold c.mu.

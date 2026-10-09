@@ -25,7 +25,18 @@ cmd/                     executable entrypoints only
     setup.go             process dependency wiring (side-effect free)
 docs/                    pre-implementation design docs; read-only, deleted when milestone 1 closes
 internal/                application packages
+  apply/                 one path from a normalized change to store + bus: handler registry, Slack event handlers
+    apply.go             Event, Target, Result, Registry (one handler per kind), Applier: write in team tx, publish after commit
+    apply_test.go        message kinds, duplicates, older edit, reply order, unknown message → gap, membership, unknown conversation
+    conversations.go     membership (own only), joined/left/created/rename/archive, im/mpim open; id-or-object channel field
+    conversations_test.go  created/joined/archive, private-channel equivalents, im and group-DM opens
+    convert.go           Slack conversation/user/message → store rows, reactions, file metadata; WriteMessage
+    messages.go          message, message_changed/deleted/replied; parent reply state; live checkpoint; event-only keys stripped
+    slack.go             Slack() registry, reactions, user_change/team_join, known, openGap (joined, inside coverage)
   auth/                  encrypted login registry and `auth login` ceremony — see internal/auth/CLAUDE.md
+  bus/                   in-daemon event bus for watchers
+    bus.go               Event (kind, login, workspace, conversation, thread, ts, payload), Subscribe, Publish
+    bus_test.go          fan-out, cancel, nil bus
   cli/                   command tree, global flags, output modes, `auth` group — see internal/cli/CLAUDE.md
   config/                path resolution, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
@@ -39,17 +50,18 @@ internal/                application packages
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
     coverage.go          State, Row, Ensure, OnMembership (hydrating / stale / partial left_private; newest kept), Get
     coverage_test.go     missing row, gap close keeps the first close time
-    gaps.go              OpenGap, CloseGap
+    gaps.go              gap reasons; OpenGap (turns current/stale → gap), CloseGap, OpenGaps, GapFence, Reconciled (id fence)
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
     progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Rescanned, Freeze (not_member)
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
   fakeslack/             fake Slack HTTP server for integration tests (any package)
     fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
     fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
-    fixtures.go          Fixture loader for testdata/; ServeFixtures wires every wrapper's method
-    testdata/            synthetic Slack replies per method, paged where Slack pages (ids, names, text invented)
+    fixtures.go          Fixture loader for testdata/, EventFixtures (testdata/events); ServeFixtures wires every wrapper's method
+    testdata/            synthetic Slack replies per method, paged where Slack pages; events/: sanitized live websocket events
+    socket.go            websocket side: getWebSocketURL, credential check, hello, pongs; Push, Drop, Silence, WaitConnected
     webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
-    workspace.go         Workspace simulator: conversations, membership flips, members-only refusal, history paging, threads, plan cutoff
+    workspace.go         Workspace simulator: conversations, membership flips, members-only refusal, history paging, threads, edit/delete, plan cutoff
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
@@ -63,8 +75,8 @@ internal/                application packages
     wire/                every type that crosses the socket; one file per endpoint group
       daemon.go          health and reload paths and replies, login header
       error.go           error envelope, class → HTTP status, WriteJSON/WriteError
-      smoke.go           smoke bootstrap reply (raw Slack pages), raw call body (method, params)
-      sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), messages, last error
+      smoke.go           smoke bootstrap reply (raw Slack pages), raw call body (method, params), feed drop and frames replies
+      sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
       workspaces.go      workspace purge path, request, reply (deleted rows per table)
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
@@ -80,8 +92,11 @@ internal/                application packages
     runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
     session.go           Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
     session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
+  slackws/               one login's websocket: handshake, hello, pings, reconnect_url, backoff, drop; frames to caller
+    slackws.go           Run, Endpoint, Options (OnDown/OnLive/OnFrame/Fatal), missed pong, goodbye/error, scrubbed dial errors
+    slackws_test.go      hello and frames, down before reconnect, missed pong, reconnect_url, rejected session, backoff
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
-  sync/                  per-login hydration: scheduler, coverage-derived planners, bootstrap/history/users units — see internal/sync/CLAUDE.md
+  sync/                  per-login sync: scheduler, coverage planners, crawl and reconcile units, live feed — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
@@ -125,7 +140,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 5 (sync status unjoined tier).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 6 (sync status feed block).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

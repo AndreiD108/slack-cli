@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
+
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -100,7 +102,7 @@ func (b *bootstrap) Step(ctx context.Context) (bool, error) {
 		}
 		if err := c.write(ctx, func(tx *store.TeamTx) error {
 			for i := range page.Members {
-				if err := tx.UpsertUser(user(&page.Members[i])); err != nil {
+				if err := tx.UpsertUser(apply.User(&page.Members[i])); err != nil {
 					return err
 				}
 			}

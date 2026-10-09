@@ -30,6 +30,7 @@ type testLogin struct {
 }
 
 func (l *testLogin) Name() string             { return "sim" }
+func (l *testLogin) Workspace() string        { return "sim.slack.com" }
 func (l *testLogin) TeamID() string           { return testTeam }
 func (l *testLogin) UserID() string           { return testUser }
 func (l *testLogin) Client() *slackapi.Client { return l.client }

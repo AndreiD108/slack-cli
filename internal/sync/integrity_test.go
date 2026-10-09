@@ -41,7 +41,7 @@ func TestOlderReplayKeepsNewerReactions(t *testing.T) {
 		return &m
 	}
 	write := func(m *slackapi.Message) {
-		require.NoError(t, c.write(t.Context(), func(tx *store.TeamTx) error { return writeMessage(tx, "C1", m) }))
+		require.NoError(t, c.write(t.Context(), func(tx *store.TeamTx) error { return writeMsg(tx, "C1", m) }))
 	}
 	write(msg("2", "newer"))
 	write(msg("1", "older"))

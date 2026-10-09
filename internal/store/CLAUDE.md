@@ -17,6 +17,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
+  0002_live.sql             gaps.from_ts (where reconciliation pages from), thread-parent partial index
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
@@ -24,7 +25,8 @@ coverage_signal.go          CoverageChanged broadcast after commits that change 
 conversations_repo.go       Conversation, UpsertConversation (joined via SetMembership, kind→tier change), SetMembers
 membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
-messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets
+live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
+messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets(+Conversations)
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
 open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, start signal

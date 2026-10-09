@@ -1,0 +1,35 @@
+{
+  "type": "message",
+  "subtype": "message_deleted",
+  "previous_message": {
+    "user": "U0EVT010000",
+    "type": "message",
+    "ts": "1700000106.000700",
+    "text": "invented text 3",
+    "team": "T0EVT010000",
+    "thread_ts": "1700000104.000500",
+    "parent_user_id": "U0EVT010000",
+    "blocks": [
+      {
+        "type": "rich_text",
+        "block_id": "blk1",
+        "elements": [
+          {
+            "type": "rich_text_section",
+            "elements": [
+              {
+                "type": "text",
+                "text": "invented text 3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "channel": "C0EVT010000",
+  "hidden": true,
+  "deleted_ts": "1700000106.000700",
+  "event_ts": "1700000111.001200",
+  "ts": "1700000111.001200"
+}

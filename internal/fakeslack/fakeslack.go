@@ -36,6 +36,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	webTeam  string
+	socket   *Socket
 	handlers map[string]Handler
 	faults   map[string][]Fault
 	requests []Request
@@ -115,6 +116,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/"+webPage && r.Method == http.MethodGet {
 		s.serveWebPage(w, r)
 		return
+	}
+	if r.URL.Path == socketPath {
+		s.mu.Lock()
+		k := s.socket
+		s.mu.Unlock()
+		if k != nil {
+			k.serve(w, r)
+			return
+		}
 	}
 	method, ok := strings.CutPrefix(r.URL.Path, "/api/")
 	if !ok || r.Method != http.MethodPost {

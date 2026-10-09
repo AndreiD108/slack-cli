@@ -14,7 +14,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-daemon.go                     Run: paths, listen, open store, sync service, load sessions, routes (smoke only on smoke root), serve
+daemon.go                     Run: paths, listen, open store, event bus + applier, sync service, sessions, routes (smoke gated), serve
 daemon_test.go                Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
 integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
 server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain
@@ -22,7 +22,7 @@ httpapi/                      routes and middleware; route types live in ipc/wir
   daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
-  smoke.go                    SmokeRoutes: GET /v1/smoke/bootstrap raw pages; POST /v1/smoke/call allow-listed method (consent)
+  smoke.go                    SmokeRoutes: bootstrap raw pages; call allow-listed method (consent); POST feed/drop; GET feed/frames
   smoke_integration_test.go   (integration) bootstrap returns every raw page; call needs consent, refuses unlisted methods
   stream.go                   Streaming wrapper (ends on shutdown), NDJSON flushed writer
   sync.go                     GET /v1/sync/status: every login or ?login=

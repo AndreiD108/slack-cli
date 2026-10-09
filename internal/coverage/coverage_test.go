@@ -25,7 +25,7 @@ func TestGapsAndMissingRow(t *testing.T) {
 	var id int64
 	require.NoError(t, s.Write(t.Context(), func(tx *store.Tx) error {
 		var err error
-		if id, err = coverage.OpenGap(tx.Context(), tx.SQL(), "T1", "feed", "reconnect", now); err != nil {
+		if id, err = coverage.OpenGap(tx.Context(), tx.SQL(), "T1", "feed", "reconnect", "", now); err != nil {
 			return err
 		}
 		if err := coverage.CloseGap(tx.Context(), tx.SQL(), id, now.Add(time.Minute)); err != nil {

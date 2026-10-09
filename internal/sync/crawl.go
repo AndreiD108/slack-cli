@@ -16,6 +16,7 @@ import (
 // Login is the session side of one login: session.Runtime implements it.
 type Login interface {
 	Name() string
+	Workspace() string
 	TeamID() string
 	UserID() string
 	Client() *slackapi.Client
@@ -43,17 +44,19 @@ type crawl struct {
 
 	mu           stdsync.Mutex
 	verified     bool // auth.test answered the login's team and user
+	live         bool // the feed is connected; reconciliation waits for it
 	bootstrapped bool
 	plan         *string           // workspace plan; nil until bootstrap reads it
 	activity     map[string]string // conversation → Slack's latest message ts
 	missing      map[string]bool   // authors to fetch with users.info
 	tried        map[string]bool   // authors users.info could not resolve this run
 	listedAt     time.Time         // last complete conversations listing
+	relisted     map[string]bool   // unknown conversations that brought a listing forward
 	wake         *time.Timer       // re-plans when the next refresh or rescan comes due
 }
 
 func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
-	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}}
+	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}, relisted: map[string]bool{}}
 	c.sched = NewScheduler(Options{
 		Planners: []Planner{c.planAll},
 		Workers:  workers,
@@ -94,6 +97,17 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 		return nil, err
 	}
 	units = append(units, c.planHistory(rows)...)
+	if c.isLive() {
+		gaps, err := coverage.OpenGaps(ctx, c.store.Reader(), c.login.TeamID())
+		if err != nil {
+			return nil, err
+		}
+		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID())
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, c.planReconcile(rows, gaps, threads)...)
+	}
 	if len(units) == 0 {
 		var rescan time.Time
 		units, rescan = c.planUnjoined(rows)
@@ -154,6 +168,41 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		units[i] = p.unit
 	}
 	return units
+}
+
+// planReconcile gives every member conversation past its window that is
+// stale, has an open gap, or holds a thread with unfetched replies a
+// reconcile unit. It runs only while the feed is live: a reconciliation then
+// leaves nothing between its end and the feed.
+func (c *crawl) planReconcile(rows []coverage.Listed, gaps map[string][]coverage.KnownGap, threads map[string]bool) []Unit {
+	var units []Unit
+	for i := range rows {
+		r := &rows[i]
+		if !r.Joined || r.State == coverage.Hydrating {
+			continue
+		}
+		if r.State == coverage.Stale || r.State == coverage.Gap || len(gaps[r.ConversationID]) > 0 || threads[r.ConversationID] {
+			units = append(units, &reconcile{c: c, conversation: r.ConversationID})
+		}
+	}
+	return units
+}
+
+// setLive records whether the feed is live and re-plans.
+func (c *crawl) setLive(live bool) {
+	c.mu.Lock()
+	changed := c.live != live
+	c.live = live
+	c.mu.Unlock()
+	if changed {
+		c.sched.Replan()
+	}
+}
+
+func (c *crawl) isLive() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.live
 }
 
 // noteAuthors queues authors without a users row for users.info.

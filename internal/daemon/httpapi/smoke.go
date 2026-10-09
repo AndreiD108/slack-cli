@@ -15,19 +15,39 @@ import (
 // smokeMethods are the Slack methods the smoke harness may call raw, to make
 // fixtures that no command makes yet.
 var smokeMethods = map[string]slackapi.Mode{
-	"conversations.create":  slackapi.Mutation,
-	"conversations.join":    slackapi.Mutation,
-	"conversations.leave":   slackapi.Mutation,
-	"conversations.archive": slackapi.Mutation,
-	"chat.postMessage":      slackapi.Mutation,
-	"conversations.history": slackapi.Read,
+	"conversations.create":   slackapi.Mutation,
+	"conversations.join":     slackapi.Mutation,
+	"conversations.leave":    slackapi.Mutation,
+	"conversations.archive":  slackapi.Mutation,
+	"chat.postMessage":       slackapi.Mutation,
+	"chat.update":            slackapi.Mutation,
+	"chat.delete":            slackapi.Mutation,
+	"conversations.rename":   slackapi.Mutation,
+	"reactions.add":          slackapi.Mutation,
+	"reactions.remove":       slackapi.Mutation,
+	"conversations.history":  slackapi.Read,
+	"client.getWebSocketURL": slackapi.Read,
+}
+
+// SmokeFeed is the smoke side of the logins' live feeds.
+type SmokeFeed interface {
+	// DropFeed ends a login's live feed connection; false when not live.
+	DropFeed(rt *session.Runtime) bool
+	// FeedFrames returns the raw frames a login's feed kept.
+	FeedFrames(rt *session.Runtime) []json.RawMessage
 }
 
 // SmokeRoutes registers the smoke-only endpoints. The daemon calls it only
 // under a smoke root.
-func SmokeRoutes(mux *http.ServeMux, sessions *session.Manager) {
+func SmokeRoutes(mux *http.ServeMux, sessions *session.Manager, feed SmokeFeed) {
 	mux.Handle("GET "+wire.PathSmokeBootstrap, sessions.Route(smokeBootstrap))
 	mux.Handle("POST "+wire.PathSmokeCall, consent.Require(sessions, session.LoginOf, sessions.Route(smokeCall)))
+	mux.Handle("POST "+wire.PathSmokeFeedDrop, sessions.Route(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
+		wire.WriteJSON(w, http.StatusOK, wire.SmokeFeedDrop{Dropped: feed.DropFeed(rt)})
+	}))
+	mux.Handle("GET "+wire.PathSmokeFeedFrames, sessions.Route(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
+		wire.WriteJSON(w, http.StatusOK, wire.SmokeFeedFrames{Frames: feed.FeedFrames(rt)})
+	}))
 }
 
 func smokeBootstrap(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {

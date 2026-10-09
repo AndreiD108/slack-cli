@@ -40,9 +40,18 @@ type SimConversation struct {
 
 // SimMessage is one message; TS must be unique in its conversation.
 type SimMessage struct {
-	TS   string
-	User string
-	Text string
+	TS     string
+	User   string
+	Text   string
+	Edited string // ts of the last edit; "" when never edited
+}
+
+func (m SimMessage) object() map[string]any {
+	o := map[string]any{"type": "message", "ts": m.TS, "user": m.User, "text": m.Text}
+	if m.Edited != "" {
+		o["edited"] = map[string]any{"user": m.User, "ts": m.Edited}
+	}
+	return o
 }
 
 type simConv struct {
@@ -103,6 +112,44 @@ func (w *Workspace) Reply(conv, parent string, m SimMessage) {
 		}
 	}
 	panic("fakeslack: no parent " + parent)
+}
+
+// Edit changes a message or reply's text and stamps the edit at edited.
+func (w *Workspace) Edit(conv, ts, text, edited string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.each(conv, func(m *SimMessage) bool {
+		if m.TS != ts {
+			return false
+		}
+		m.Text, m.Edited = text, edited
+		return true
+	})
+}
+
+// Delete removes a message, its thread with it, or a reply.
+func (w *Workspace) Delete(conv, ts string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	c := w.conv(conv)
+	c.messages = slices.DeleteFunc(c.messages, func(m *simMsg) bool { return m.TS == ts })
+	for _, p := range c.messages {
+		p.replies = slices.DeleteFunc(p.replies, func(r SimMessage) bool { return r.TS == ts })
+	}
+}
+
+// each calls fn on every message and reply of conv until it returns true.
+func (w *Workspace) each(conv string, fn func(*SimMessage) bool) {
+	for _, p := range w.conv(conv).messages {
+		if fn(&p.SimMessage) {
+			return
+		}
+		for i := range p.replies {
+			if fn(&p.replies[i]) {
+				return
+			}
+		}
+	}
 }
 
 // SetMember joins or leaves a channel or private channel.
@@ -277,7 +324,9 @@ func (w *Workspace) replies(r Request) any {
 		}
 		for _, rep := range p.replies {
 			if oldest == "" || compareTS(rep.TS, oldest) > 0 {
-				objs = append(objs, map[string]any{"type": "message", "ts": rep.TS, "user": rep.User, "text": rep.Text, "thread_ts": p.TS})
+				o := rep.object()
+				o["thread_ts"] = p.TS
+				objs = append(objs, o)
 			}
 		}
 		page, next := pageOf(objs, r)
@@ -290,7 +339,7 @@ func (w *Workspace) replies(r Request) any {
 }
 
 func (m *simMsg) object() map[string]any {
-	o := map[string]any{"type": "message", "ts": m.TS, "user": m.User, "text": m.Text}
+	o := m.SimMessage.object()
 	if n := len(m.replies); n > 0 {
 		o["thread_ts"], o["reply_count"], o["latest_reply"] = m.TS, n, m.replies[n-1].TS
 	}

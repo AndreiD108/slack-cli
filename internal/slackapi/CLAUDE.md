@@ -23,6 +23,7 @@ methods_boot.go               auth.test, client.userBoot, client.counts
 methods_conversations.go      conversations.list/history/replies, page iterators, HistoryLimit=999
 methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3xx = cookie_rejected
 methods_users.go              users.list (paged), users.info
+methods_ws.go                 client.getWebSocketURL → dial URL (token, gateway_server); handshake: wss://*.slack.com only, d cookie
 pace.go                       per-login pace clock: 1.25 s spacing, Retry-After push, Clock seam
 pace_test.go                  interval, push wakes sleepers, never shrinks, cancel holds no slot
 page.go                       Pages cursor iterator (repeat guard), raw-preserving decode

@@ -1,0 +1,13 @@
+{
+  "type": "reaction_added",
+  "user": "U0EVT010000",
+  "reaction": "eyes",
+  "item": {
+    "type": "message",
+    "channel": "C0EVT010000",
+    "ts": "1700000104.000500"
+  },
+  "item_user": "U0EVT010000",
+  "event_ts": "1700000107.000800",
+  "ts": "1700000107.000800"
+}

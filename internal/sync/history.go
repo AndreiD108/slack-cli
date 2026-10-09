@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/apply"
+
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -210,7 +212,7 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 	next.Floor = floor
 	if err := h.commit(ctx, &next, func(tx *store.TeamTx) error {
 		for i := range page.Messages {
-			if err := writeMessage(tx, h.conversation, &page.Messages[i]); err != nil {
+			if err := writeMsg(tx, h.conversation, &page.Messages[i]); err != nil {
 				return err
 			}
 		}
@@ -296,4 +298,10 @@ func authors(messages []slackapi.Message) []string {
 		}
 	}
 	return out
+}
+
+// writeMsg stores one history or replies message.
+func writeMsg(tx *store.TeamTx, conversation string, m *slackapi.Message) error {
+	_, err := apply.WriteMessage(tx, conversation, m)
+	return err
 }

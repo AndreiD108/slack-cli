@@ -1,18 +1,16 @@
-package sync
+package apply
 
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
-	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// conversation maps a conversations.list object. Slack lists IMs and MPIMs
+// Conversation maps a Slack conversation object. Slack lists IMs and MPIMs
 // only for their members and omits is_member on IMs, so both are joined.
-func conversation(c *slackapi.Conversation) store.Conversation {
+func Conversation(c *slackapi.Conversation) store.Conversation {
 	kind := store.KindChannel
 	switch {
 	case c.IsIM:
@@ -29,7 +27,8 @@ func conversation(c *slackapi.Conversation) store.Conversation {
 	}
 }
 
-func user(u *slackapi.User) store.User {
+// User maps a Slack user object.
+func User(u *slackapi.User) store.User {
 	return store.User{
 		ID: u.ID, Name: u.Name, RealName: firstNonEmpty(u.RealName, u.Profile.RealName),
 		DisplayName: u.Profile.DisplayName, Deleted: u.Deleted, Bot: u.IsBot, Raw: u.Raw,
@@ -40,7 +39,7 @@ func user(u *slackapi.User) store.User {
 type parts struct {
 	Blocks    json.RawMessage `json:"blocks"`
 	Files     json.RawMessage `json:"files"`
-	Reactions []struct {
+	Reactions *[]struct {
 		Name  string   `json:"name"`
 		Users []string `json:"users"`
 	} `json:"reactions"`
@@ -56,64 +55,62 @@ type fileMeta struct {
 	Permalink  string `json:"permalink"`
 }
 
-// writeMessage stores one history or replies message with its reactions and
-// file metadata.
-func writeMessage(tx *store.TeamTx, conversation string, m *slackapi.Message) error {
+// row is a Slack message as store rows. HasReactions is false when Slack
+// sent no reactions field, which an edit event may omit.
+type row struct {
+	Message      store.Message
+	Reactions    []store.Reaction
+	HasReactions bool
+	Files        []store.File
+}
+
+func messageRow(conversation string, m *slackapi.Message) (row, error) {
 	var p parts
 	if err := json.Unmarshal(m.Raw, &p); err != nil {
-		return fmt.Errorf("decode message %s/%s: %w", conversation, m.TS, err)
+		return row{}, fmt.Errorf("decode message %s/%s: %w", conversation, m.TS, err)
 	}
-	row := store.Message{
+	r := row{Message: store.Message{
 		Conversation: conversation, TS: m.TS, ThreadTS: m.ThreadTS, User: firstNonEmpty(m.User, m.BotID),
 		Subtype: m.Subtype, Text: m.Text, Blocks: p.Blocks, Files: p.Files, ReplyCount: m.ReplyCount,
 		LatestReply: m.LatestReply, Raw: m.Raw,
-	}
+	}}
 	if m.Edited != nil {
-		row.EditedTS = m.Edited.TS
+		r.Message.EditedTS = m.Edited.TS
 	}
-	var reactions []store.Reaction
-	for _, r := range p.Reactions {
-		for _, u := range r.Users {
-			reactions = append(reactions, store.Reaction{Name: r.Name, User: u})
+	if p.Reactions != nil {
+		r.HasReactions = true
+		for _, x := range *p.Reactions {
+			for _, u := range x.Users {
+				r.Reactions = append(r.Reactions, store.Reaction{Name: x.Name, User: u})
+			}
 		}
 	}
 	var files []fileMeta
 	if len(p.Files) > 0 {
 		if err := json.Unmarshal(p.Files, &files); err != nil {
-			return fmt.Errorf("decode files of %s/%s: %w", conversation, m.TS, err)
+			return row{}, fmt.Errorf("decode files of %s/%s: %w", conversation, m.TS, err)
 		}
 	}
-	meta := make([]store.File, 0, len(files))
 	for _, f := range files {
 		if f.ID == "" {
 			continue
 		}
-		meta = append(meta, store.File{
+		r.Files = append(r.Files, store.File{
 			ID: f.ID, Name: f.Name, Title: f.Title, Mimetype: f.Mimetype,
 			Size: f.Size, URLPrivate: f.URLPrivate, Permalink: f.Permalink,
 		})
 	}
-	_, err := tx.WriteMessage(row, reactions, meta)
-	return err
+	return r, nil
 }
 
-// slackTS is t as a Slack timestamp at second precision.
-func slackTS(t time.Time) string { return fmt.Sprintf("%010d.000000", t.Unix()) }
-
-// tsSeconds is the whole-second part of a Slack timestamp; 0 when malformed.
-func tsSeconds(ts string) int64 {
-	whole := ts
-	for i := range len(ts) {
-		if ts[i] == '.' {
-			whole = ts[:i]
-			break
-		}
-	}
-	n, err := strconv.ParseInt(whole, 10, 64)
+// WriteMessage stores one Slack message with its reactions and file
+// metadata, and reports whether the row changed.
+func WriteMessage(tx *store.TeamTx, conversation string, m *slackapi.Message) (bool, error) {
+	r, err := messageRow(conversation, m)
 	if err != nil {
-		return 0
+		return false, err
 	}
-	return n
+	return tx.WriteMessage(r.Message, r.Reactions, r.Files)
 }
 
 func firstNonEmpty(values ...string) string {

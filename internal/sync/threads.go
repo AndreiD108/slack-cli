@@ -47,7 +47,7 @@ func (h *history) threadPage(ctx context.Context) error {
 	last := page.Metadata.NextCursor == ""
 	if err := h.commit(ctx, nil, func(tx *store.TeamTx) error {
 		for i := range page.Messages {
-			if err := writeMessage(tx, h.conversation, &page.Messages[i]); err != nil {
+			if err := writeMsg(tx, h.conversation, &page.Messages[i]); err != nil {
 				return err
 			}
 		}
