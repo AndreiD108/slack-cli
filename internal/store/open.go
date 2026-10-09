@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,12 +33,15 @@ type Options struct {
 	Dir string
 	// Now is the clock for local timestamps; default time.Now.
 	Now func() time.Time
+	// Log receives migration progress; default discards.
+	Log *slog.Logger
 }
 
 // Store is the open database. The daemon owns the only one.
 type Store struct {
 	path   string
 	now    func() time.Time
+	log    *slog.Logger
 	writer *sql.DB // one connection; every write goes through writeMu
 	reader *sql.DB // query_only pool
 	lock   *os.File
@@ -53,6 +57,9 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.DiscardHandler)
+	}
 	path, err := prepareFile(opts.Dir)
 	if err != nil {
 		return nil, err
@@ -61,7 +68,7 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{path: path, now: opts.Now, lock: lock, changed: make(chan struct{}, 1)}
+	s := &Store{path: path, now: opts.Now, log: opts.Log, lock: lock, changed: make(chan struct{}, 1)}
 	if s.writer, err = openDB(path, 1, "journal_mode(WAL)", "synchronous(NORMAL)"); err != nil {
 		_ = lock.Close()
 		return nil, err
@@ -84,7 +91,7 @@ func (s *Store) init(ctx context.Context) error {
 	if err := checkFTS5(ctx, s.writer); err != nil {
 		return err
 	}
-	if err := migrate(ctx, s.writer, migrations); err != nil {
+	if err := migrate(ctx, s.writer, migrations, s.log); err != nil {
 		return err
 	}
 	for _, suffix := range []string{"-wal", "-shm"} {

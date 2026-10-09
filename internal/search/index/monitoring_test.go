@@ -8,17 +8,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AndreiD108/slack-cli/internal/normalize"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // card is a bot's raw message carrying one alert card.
+// card is a bot's alert card as the store holds it after normalize.Message.
 func card(conv, at, title string) store.Message {
-	raw := map[string]any{"bot_id": "B1", "username": "alertbot", "text": "", "attachments": []map[string]any{{
+	raw, _ := json.Marshal(map[string]any{"bot_id": "B1", "username": "alertbot", "text": "", "attachments": []map[string]any{{
 		"title": title, "title_link": "https://alerts.example.test/" + at, "text": "*Severity:* critical",
 		"fields": []map[string]string{{"title": "namespace", "value": "kube-system"}},
-	}}}
-	b, _ := json.Marshal(raw)
-	return store.Message{Conversation: conv, TS: at, User: "B1", Text: "", BotPost: true, Raw: b}
+	}}})
+	return written(conv, at, "B1", raw, true)
+}
+
+// written maps a Slack message's JSON to the row apply would write.
+func written(conv, at, user string, raw json.RawMessage, botPost bool) store.Message {
+	c := normalize.Message(raw)
+	return store.Message{
+		Conversation: conv, TS: at, User: user, Text: c.Text, BotName: c.BotName,
+		Attachments: normalize.AttachmentsJSON(c.Attachments), BotPost: botPost,
+	}
 }
 
 func TestAttachmentsRenderAndEmptyMessagesAreNotChunked(t *testing.T) {
@@ -29,9 +39,9 @@ func TestAttachmentsRenderAndEmptyMessagesAreNotChunked(t *testing.T) {
 	imageOnly, _ := json.Marshal(map[string]any{"bot_id": "B1", "attachments": []map[string]any{{"image_url": "https://x/pic.png"}}})
 	f.add(
 		card("C1", ts(1), "[FIRING:1] HighErrorRate"),
-		store.Message{Conversation: "C1", TS: ts(2), User: "U1", Text: "see this", Raw: link},
+		written("C1", ts(2), "U1", link, false),
 		store.Message{Conversation: "C1", TS: ts(3), User: "U2", Text: ""},
-		store.Message{Conversation: "C1", TS: ts(4), User: "B1", Text: "", BotPost: true, Raw: imageOnly},
+		written("C1", ts(4), "B1", imageOnly, true),
 		store.Message{Conversation: "C1", TS: ts(5), User: "U1", Text: "after"},
 	)
 	f.drain()

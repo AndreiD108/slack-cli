@@ -143,8 +143,8 @@ func TestMigrationsApplyInOrderAndEachIsAtomic(t *testing.T) {
 	steps := mustLoadMigrations(fstest.MapFS{
 		"migrations/0001_a.sql": {Data: []byte("CREATE TABLE a (x INTEGER);")},
 		"migrations/0002_b.sql": {Data: []byte("CREATE TABLE b (x INTEGER); INSERT INTO nope VALUES (1);")},
-	})
-	require.Error(t, migrate(ctx, db, steps))
+	}, nil)
+	require.Error(t, migrate(ctx, db, steps, nil))
 	var v int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_migrations").Scan(&v))
 	assert.Equal(t, 1, v)
@@ -154,11 +154,14 @@ func TestMigrationsApplyInOrderAndEachIsAtomic(t *testing.T) {
 
 func TestMigrationNamesMustBeContiguous(t *testing.T) {
 	assert.Panics(t, func() {
-		mustLoadMigrations(fstest.MapFS{"migrations/0002_b.sql": {Data: []byte("SELECT 1;")}})
+		mustLoadMigrations(fstest.MapFS{"migrations/0002_b.sql": {Data: []byte("SELECT 1;")}}, nil)
 	})
 	assert.Panics(t, func() {
-		mustLoadMigrations(fstest.MapFS{"migrations/1_b.sql": {Data: []byte("SELECT 1;")}})
+		mustLoadMigrations(fstest.MapFS{"migrations/1_b.sql": {Data: []byte("SELECT 1;")}}, nil)
 	})
+	assert.Panics(t, func() {
+		mustLoadMigrations(fstest.MapFS{"migrations/0001_a.sql": {Data: []byte("SELECT 1;")}}, map[int]goStep{2: backfillMessageContent})
+	}, "a Go step needs its file")
 }
 
 func TestFTS5Available(t *testing.T) {

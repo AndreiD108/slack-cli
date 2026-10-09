@@ -235,6 +235,22 @@ log_command() {
 	fi
 }
 
+stop_command() {
+	if [ "$PLATFORM" = darwin ]; then
+		echo "launchctl bootout gui/\$(id -u)/$LAUNCHD_LABEL"
+	else
+		echo "systemctl --user stop $SYSTEMD_UNIT"
+	fi
+}
+
+start_command() {
+	if [ "$PLATFORM" = darwin ]; then
+		echo "launchctl bootstrap gui/\$(id -u) $LAUNCHD_DIR/$LAUNCHD_LABEL.plist"
+	else
+		echo "systemctl --user start $SYSTEMD_UNIT"
+	fi
+}
+
 # wait_health polls `slack-cli health` until it answers; sets RUNNING_VERSION.
 wait_health() {
 	local deadline=$((SECONDS + HEALTH_SECONDS)) doc
@@ -292,6 +308,8 @@ summary() {
 		log "  - give agents the companion skill: ln -s \"$skill\" \"$target\""
 	fi
 	log "  - optional semantic search: set the vector settings in $ENV_FILE, then: $(restart_command)"
+	log "  - when the log says a migration freed space, return it with the daemon stopped (needs free space of the archive's size):"
+	log "      $(stop_command) && slack-cli vacuum && $(start_command)"
 	log "  - upgrade: rerun scripts/install/install.sh; remove: scripts/install/install.sh --uninstall"
 	if [ "$PLATFORM" = darwin ]; then
 		warn "the macOS install path is untested on a real Mac; report anything above that failed"

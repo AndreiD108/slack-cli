@@ -111,6 +111,7 @@ func NewRoot(opts Options) *cobra.Command {
 		newDaemonCmd(opts.Deps),
 		newPathsCmd(opts.Deps),
 		newHealthCmd(opts.Deps),
+		newVacuumCmd(opts.Deps),
 		auth.NewGroup(auth.Deps{
 			Paths:       opts.Deps.Paths,
 			Getenv:      opts.Deps.Getenv,

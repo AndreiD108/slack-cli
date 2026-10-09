@@ -7,9 +7,9 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`,
-`internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
-`internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/config/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`,
+`internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`, `internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`,
+`internal/session/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
 
@@ -31,9 +31,9 @@ internal/                application packages
     apply_test.go        message kinds, duplicates, older edit, reply order, unknown message → gap, membership, unknown conversation
     conversations.go     membership (own only), joined/left/created/rename/archive, im/mpim open; id-or-object channel field
     conversations_test.go  created/joined/archive, private-channel equivalents, im and group-DM opens
-    convert.go           Slack conversation/user/message → store rows, reactions, file metadata, bot_post; WriteMessage
-    convert_test.go      bot_post: bot message without quote/link/app attachment; members and link posts excluded
-    messages.go          message, message_changed/deleted/replied; parent reply state; live checkpoint; event-only keys stripped
+    convert.go           Slack conversation/user/message → store rows (content via normalize), reactions, files, bot_post; WriteMessage
+    convert_test.go      bot_post rule; content columns (folded text, bot name, summaries); metadata-only replay keeps the revision
+    messages.go          message, message_changed/deleted/replied; parent reply state; live checkpoint
     slack.go             Slack() registry, reactions, user_change/team_join, known, openGap (joined, inside coverage)
   attach/                file bodies to and from Slack: external upload + share, download to a path; bodies never stored
     attach_test.go       download to dir/file, no clobber, no temp left, refusals, sign-in page (auth vs not_found), host check
@@ -49,17 +49,7 @@ internal/                application packages
     queue.go             Queue: per-watcher bounded buffer; drops past size → one Gap per run; feed marks never dropped
     queue_test.go        overflow → one gap with count and ts range, gap before next event, marks merged, Next wait/cancel
   cli/                   command tree, global flags, output modes, `auth`/`sync`/read/`files` groups, `watch`, `search` — see internal/cli/CLAUDE.md
-  config/                path resolution, daemon settings, smoke-root detection, daemon start/restart next steps
-    paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
-    paths_test.go        resolution table per platform, rejected values
-    service.go           StartStep/RestartStep: systemctl --user / launchctl commands; unit and label names install.sh uses
-    service_test.go      step text per platform; names match install.sh and its templates
-    settings.go          daemon settings: per-file upload cap (SLACK_CLI_UPLOAD_LIMIT_MB, default 100 MB)
-    settings_test.go     upload cap default, MB values, rejected values
-    smoke.go             smoke env names, SmokeRoot: SLACK_CLI_SMOKE=1 + config override + .smoke-root marker
-    smoke_test.go        smoke root accepted only with all three conditions
-    vector.go            vector addon settings: DSN + embedder socket, Problem instead of start failure
-    vector_test.go       off, socket default, explicit values, each problem case
+  config/                path resolution, daemon settings, smoke-root detection, daemon start/restart/vacuum next steps — see internal/config/CLAUDE.md
   consent/               consent seam for mutation routes
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
@@ -76,6 +66,16 @@ internal/                application packages
     failure_test.go      pinned exit codes, stderr shape, conversion rules
   ipc/                   CLI↔daemon transport: socket, client, wire types — see internal/ipc/CLAUDE.md
   mutate/                remote writes: reserve attempt → send once → read back → record → apply locally — see internal/mutate/CLAUDE.md
+  normalize/             Slack message JSON → stored content: text with blocks folded in, bot name, attachment summaries
+    attachments.go       Attachments: raw attachments → wire summary per kind (card, link, quote, app); text/fields/footer rules
+    attachments_test.go  one fixture attachment per kind (fakeslack testdata/attachments.json), edge cases
+    blocks.go            FlattenBlocks: header/section/context/rich text → mrkdwn lines; users, channels, links as tokens
+    blocks_test.go       every block and rich text element renders; non-text elements leave nothing
+    measure_test.go      (build tag measure) references equal before/after the fold over a sample of the archive copy; decode cost per row
+    message.go           Content, Message(raw), BotName (profile name, else username), AttachmentsJSON/DecodeAttachments
+    message_test.go      content from a bot message, username fallback, junk JSON, attachments column round trip
+    references.go        References(text): mentions and links in mrkdwn; Text(text, blocks): block-only references appended as tokens
+    references_test.go   fold: new mentions then links once, unchanged when nothing new, empty text takes the blocks, labels kept
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
@@ -90,16 +90,7 @@ internal/                application packages
     refresh_test.go      refresh over fakeslack: every filter read, vanished removed, raced restart, markers, sidebar replaced
   reads/                 read commands from the store: rows → wire records, cursors, freshness per scope, resolvers — see internal/reads/CLAUDE.md
   search/                search: chunker, index, keyword + dense legs, fusion, grouping, vector addon — see internal/search/CLAUDE.md
-  session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
-    archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
-    archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
-    expiry_integration_test.go  (integration) invalid_auth from fakeslack expires login, Route answers auth
-    http.go              LoginOf header, consent Verify (1 s failure delay), Consented (verified scope pinned), Route
-    http_test.go         Consented: missing/wrong code or unknown login refused before the body; verified generation passed
-    runtime.go           Runtime: Credentials, client, Scope, service start/halt (no overlap), expiry/blocked stop services
-    runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
-    session.go           Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
-    session_test.go      lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify
+  session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding — see internal/session/CLAUDE.md
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
   sync/                  per-login sync: scheduler, coverage planners, crawl and reconcile units, live feed — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md

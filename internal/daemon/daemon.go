@@ -64,7 +64,7 @@ func Run(ctx context.Context, opts Options) error {
 	// Opened under the socket lock, so only one daemon ever writes it. A stop
 	// during the open or the attempt sweep lets them finish; Serve then
 	// returns at once.
-	db, err := store.Open(context.WithoutCancel(ctx), store.Options{Dir: paths.DataDir})
+	db, err := store.Open(context.WithoutCancel(ctx), store.Options{Dir: paths.DataDir, Log: opts.Log})
 	if err != nil {
 		return err
 	}

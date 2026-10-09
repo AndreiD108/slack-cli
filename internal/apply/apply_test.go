@@ -122,7 +122,6 @@ func TestNewMessageIsStoredOncePublishedAfterCommit(t *testing.T) {
 	assert.True(t, storedAtPublish)
 	m := f.message("C1", "1700000000.000100")
 	assert.Equal(t, "hi", m.Text)
-	assert.NotContains(t, string(m.Raw), "event_ts")
 	assert.Equal(t, "1700000000.000100", f.checkpoint("C1", store.LiveCheckpoint))
 }
 

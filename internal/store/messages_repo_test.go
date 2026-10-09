@@ -66,13 +66,26 @@ func ops(changes []Change) []Op {
 
 func TestUpsertMessageIdempotent(t *testing.T) {
 	s, sc := withChannel(t)
-	m := Message{Conversation: "C1", TS: "1700000000.000100", User: "U1", Text: "hi", Raw: json.RawMessage(`{"a":1}`)}
+	m := Message{
+		Conversation: "C1", TS: "1700000000.000100", User: "B1", Text: "hi", BotName: "Deploy Bot",
+		Attachments: json.RawMessage(`[{"kind":"card","title":"T"}]`), BotPost: true,
+	}
 	assert.True(t, upsert(t, s, sc, m))
 	assert.False(t, upsert(t, s, sc, m), "replay changes nothing")
 	got := getMessage(t, s, m.TS)
 	assert.Equal(t, int64(1), got.Revision)
 	assert.Equal(t, "hi", got.Text)
+	assert.Equal(t, "Deploy Bot", got.BotName)
+	assert.JSONEq(t, `[{"kind":"card","title":"T"}]`, string(got.Attachments))
+	assert.True(t, got.BotPost)
 	assert.Equal(t, []Op{OpInsert}, ops(drainAll(t, s)))
+
+	m.BotName = "Deploy Bot v2"
+	assert.True(t, upsert(t, s, sc, m), "a bot rename is content")
+	m.Attachments = nil
+	assert.True(t, upsert(t, s, sc, m), "attachments gone is content")
+	assert.Equal(t, int64(3), getMessage(t, s, m.TS).Revision)
+	assert.Nil(t, getMessage(t, s, m.TS).Attachments)
 }
 
 func TestUpsertMessageEditOrdering(t *testing.T) {
@@ -112,8 +125,7 @@ func TestDeleteMessageLeavesTombstone(t *testing.T) {
 	s, sc := withChannel(t)
 	m := Message{
 		Conversation: "C1", TS: "1700000000.000200", ThreadTS: "1700000000.000100", User: "U1", Text: "secret",
-		Blocks: json.RawMessage(`[{"type":"rich_text"}]`), Files: json.RawMessage(`[{"id":"F1"}]`),
-		Raw: json.RawMessage(`{"text":"secret"}`),
+		BotName: "bot", Attachments: json.RawMessage(`[{"kind":"card","text":"secret"}]`), Files: json.RawMessage(`[{"id":"F1"}]`),
 	}
 	upsert(t, s, sc, m)
 	write(t, s, sc, func(tx *TeamTx) error {
@@ -134,9 +146,9 @@ func TestDeleteMessageLeavesTombstone(t *testing.T) {
 	got := getMessage(t, s, m.TS)
 	assert.True(t, got.Deleted)
 	assert.Empty(t, got.Text)
-	assert.Nil(t, got.Blocks)
+	assert.Empty(t, got.BotName)
+	assert.Nil(t, got.Attachments, "the summaries lose the body too")
 	assert.Nil(t, got.Files)
-	assert.JSONEq(t, `{}`, string(got.Raw), "the raw payload loses the body too")
 	assert.Equal(t, "1700000000.000100", got.ThreadTS, "tombstone keeps its thread for gap reasoning")
 	assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM reactions"))
 	assert.Zero(t, count(t, s, "SELECT COUNT(*) FROM files"))

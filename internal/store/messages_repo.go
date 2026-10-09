@@ -18,8 +18,9 @@ type Message struct {
 	ThreadTS     string // parent ts for replies and for a parent with replies
 	User         string // author: user id, or bot id when there is no user
 	Subtype      string
-	Text         string
-	Blocks       json.RawMessage
+	Text         string          // Slack's text, else the flattened blocks, with block-only references folded in (normalize.Text)
+	BotName      string          // a bot's display name (normalize.BotName); "" for a member's message
+	Attachments  json.RawMessage // JSON array of wire.Attachment summaries; nil when none
 	Files        json.RawMessage
 	EditedTS     string
 	Deleted      bool
@@ -28,16 +29,16 @@ type Message struct {
 	// BotPost: a bot's message with no quote, link, or app attachment; the
 	// messages the monitoring rule counts.
 	BotPost  bool
-	Raw      json.RawMessage
 	Revision int64
 }
 
 // sameContent reports whether a write of m onto stored changes nothing.
+// Slack metadata outside these columns never bumps the revision.
 func (m *Message) sameContent(stored *Message) bool {
 	return m.ThreadTS == stored.ThreadTS && m.User == stored.User && m.Subtype == stored.Subtype &&
-		m.Text == stored.Text && bytes.Equal(m.Blocks, stored.Blocks) && bytes.Equal(m.Files, stored.Files) &&
-		m.EditedTS == stored.EditedTS && m.ReplyCount == stored.ReplyCount &&
-		m.LatestReply == stored.LatestReply && rawJSON(m.Raw) == rawJSON(stored.Raw)
+		m.Text == stored.Text && m.BotName == stored.BotName && bytes.Equal(m.Attachments, stored.Attachments) &&
+		bytes.Equal(m.Files, stored.Files) && m.EditedTS == stored.EditedTS && m.ReplyCount == stored.ReplyCount &&
+		m.LatestReply == stored.LatestReply && m.BotPost == stored.BotPost
 }
 
 // UpsertMessage stores Slack's view of a message and reports whether the row
@@ -80,24 +81,24 @@ func (t *TeamTx) upsertMessage(m Message) (changed, superseded bool, err error) 
 		op = OpEdit
 	}
 	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, user_id, subtype, text,
-			blocks, files, edited_ts, reply_count, latest_reply, bot_post, raw, revision, updated_at)
+			bot_name, attachments, files, edited_ts, reply_count, latest_reply, bot_post, revision, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
 		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET thread_ts = excluded.thread_ts,
-			user_id = excluded.user_id, subtype = excluded.subtype, text = excluded.text, blocks = excluded.blocks,
-			files = excluded.files, edited_ts = excluded.edited_ts, reply_count = excluded.reply_count,
-			latest_reply = excluded.latest_reply, bot_post = excluded.bot_post, raw = excluded.raw,
+			user_id = excluded.user_id, subtype = excluded.subtype, text = excluded.text, bot_name = excluded.bot_name,
+			attachments = excluded.attachments, files = excluded.files, edited_ts = excluded.edited_ts,
+			reply_count = excluded.reply_count, latest_reply = excluded.latest_reply, bot_post = excluded.bot_post,
 			revision = messages.revision + 1, updated_at = excluded.updated_at`,
-		t.team, m.Conversation, m.TS, nullable(m.ThreadTS), nullable(m.User), nullable(m.Subtype), m.Text,
-		nullableJSON(m.Blocks), nullableJSON(m.Files), nullable(m.EditedTS), m.ReplyCount, nullable(m.LatestReply),
-		boolInt(m.BotPost), rawJSON(m.Raw), t.now.UnixMilli()); err != nil {
+		t.team, m.Conversation, m.TS, nullable(m.ThreadTS), nullable(m.User), nullable(m.Subtype), m.Text, m.BotName,
+		nullableJSON(m.Attachments), nullableJSON(m.Files), nullable(m.EditedTS), m.ReplyCount, nullable(m.LatestReply),
+		boolInt(m.BotPost), t.now.UnixMilli()); err != nil {
 		return false, false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
 	}
 	return true, false, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
 }
 
-// DeleteMessage turns a message into a tombstone: deleted set, body, blocks,
-// files, raw JSON, reactions, and file rows cleared, revision bumped, delete
-// queued.
+// DeleteMessage turns a message into a tombstone: deleted set, body, bot
+// name, attachments, files, reactions, and file rows cleared, revision
+// bumped, delete queued.
 // A delete for an unseen message stores a tombstone so a late replay of the
 // original cannot resurrect it. Reports whether anything changed.
 func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) {
@@ -113,8 +114,8 @@ func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) 
 	}
 	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, deleted, revision, updated_at)
 		VALUES (?, ?, ?, ?, 1, 1, ?)
-		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET deleted = 1, text = '', blocks = NULL,
-			files = NULL, bot_post = 0, raw = '{}', revision = messages.revision + 1, updated_at = excluded.updated_at`,
+		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET deleted = 1, text = '', bot_name = '',
+			attachments = NULL, files = NULL, bot_post = 0, revision = messages.revision + 1, updated_at = excluded.updated_at`,
 		t.team, conversation, ts, nullable(threadTS), t.now.UnixMilli()); err != nil {
 		return false, fmt.Errorf("delete message %s/%s: %w", conversation, ts, err)
 	}
@@ -193,31 +194,32 @@ func (s *Store) Message(ctx context.Context, team, conversation, ts string) (Mes
 	return scanMessage(s.reader.QueryRowContext(ctx, messageQuery, team, conversation, ts), conversation, ts)
 }
 
-const messageQuery = `SELECT COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,
-	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), bot_post, raw, revision
+const messageQuery = `SELECT COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text, bot_name,
+	attachments, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), bot_post, revision
 	FROM messages WHERE team_id = ? AND conversation_id = ? AND ts = ?`
 
 func scanMessage(row *sql.Row, conversation, ts string) (Message, error) {
 	m := Message{Conversation: conversation, TS: ts}
-	var blocks, files sql.NullString
+	var attachments, files sql.NullString
 	var deleted, botPost int
-	var raw string
-	err := row.Scan(&m.ThreadTS, &m.User, &m.Subtype, &m.Text, &blocks, &files, &m.EditedTS, &deleted,
-		&m.ReplyCount, &m.LatestReply, &botPost, &raw, &m.Revision)
+	err := row.Scan(&m.ThreadTS, &m.User, &m.Subtype, &m.Text, &m.BotName, &attachments, &files, &m.EditedTS, &deleted,
+		&m.ReplyCount, &m.LatestReply, &botPost, &m.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, fmt.Errorf("message %s/%s: %w", conversation, ts, ErrNotFound)
 	}
 	if err != nil {
 		return Message{}, fmt.Errorf("read message %s/%s: %w", conversation, ts, err)
 	}
-	if blocks.Valid {
-		m.Blocks = json.RawMessage(blocks.String)
-	}
-	if files.Valid {
-		m.Files = json.RawMessage(files.String)
-	}
-	m.Deleted, m.BotPost, m.Raw = deleted == 1, botPost == 1, json.RawMessage(raw)
+	m.Attachments, m.Files = nullableRaw(attachments), nullableRaw(files)
+	m.Deleted, m.BotPost = deleted == 1, botPost == 1
 	return m, nil
+}
+
+func nullableRaw(v sql.NullString) json.RawMessage {
+	if !v.Valid {
+		return nil
+	}
+	return json.RawMessage(v.String)
 }
 
 // CompareTS orders Slack timestamps like compareTS.

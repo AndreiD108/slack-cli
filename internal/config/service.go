@@ -29,6 +29,20 @@ func restartStep(goos string) string {
 		"repository's scripts/install/install.sh restarts it", serviceCommand(goos, true))
 }
 
+// VacuumStep is the human's step to return the space a migration freed:
+// stop the daemon, vacuum the archive, start it again.
+func VacuumStep() string { return vacuumStep(runtime.GOOS) }
+
+func vacuumStep(goos string) string {
+	stop, start := "systemctl --user stop "+SystemdUnit, serviceCommand(goos, false)
+	if goos == "darwin" {
+		// KeepAlive would restart a killed agent; unload it instead.
+		stop = "launchctl bootout gui/$(id -u)/" + LaunchdLabel
+		start = "launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/" + LaunchdLabel + ".plist"
+	}
+	return fmt.Sprintf("ask the human to stop the daemon with `%s`, run `slack-cli vacuum`, then start it with `%s`", stop, start)
+}
+
 func serviceCommand(goos string, restart bool) string {
 	if goos == "darwin" {
 		if restart {

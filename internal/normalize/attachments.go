@@ -1,4 +1,4 @@
-package reads
+package normalize
 
 import (
 	"encoding/json"

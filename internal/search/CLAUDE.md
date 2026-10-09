@@ -25,7 +25,8 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   index.go             Indexer: Run (version check, drain on signal, retry), Drain, plan, apply (ack in write tx), affected
   index_integration_test.go  (integration) Run woken by commits: edits, replies, deletes, join → joined FTS, leave → back
   index_test.go        metadata, one-thread edit, deletes, parent leaving timeline, 999-row page, replay, tiers, rebuild
-  load.go              read + render a conversation's messages (names, files, bot names, attachments; empty ones left out)
+  load.go              read + render a conversation's messages from the content columns (names, files; empty ones left out)
+  migration_integration_test.go  (integration) schema-10 archive with raw rows migrated: records equal apply's, chunk input unchanged
   measure_test.go      (build tag measure) rule verdict per conversation and a full rebuild (time, chunks per tier) over ~/tmp/slack-cli-measure
   monitoring.go        the monitoring rule (95% bot posts over 100 messages), writer.classify per pass → SetMonitoringAuto
   monitoring_test.go   cards render, empty messages unchunked, rule table, auto tier move and back, override moves, no adds

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 )
 
@@ -60,7 +59,7 @@ func (s *Store) NewestTS(ctx context.Context, team, conversation, threadTS strin
 }
 
 const messageListQuery = `SELECT ts, COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,
-	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), raw, revision
+	bot_name, attachments, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), bot_post, revision
 	FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0`
 
 func (s *Store) messages(ctx context.Context, q string, args ...any) ([]Message, error) {
@@ -73,20 +72,14 @@ func (s *Store) messages(ctx context.Context, q string, args ...any) ([]Message,
 	var out []Message
 	for rows.Next() {
 		m := Message{Conversation: conversation}
-		var blocks, files sql.NullString
-		var deleted int
-		var raw string
-		if err := rows.Scan(&m.TS, &m.ThreadTS, &m.User, &m.Subtype, &m.Text, &blocks, &files, &m.EditedTS, &deleted,
-			&m.ReplyCount, &m.LatestReply, &raw, &m.Revision); err != nil {
+		var attachments, files sql.NullString
+		var deleted, botPost int
+		if err := rows.Scan(&m.TS, &m.ThreadTS, &m.User, &m.Subtype, &m.Text, &m.BotName, &attachments, &files,
+			&m.EditedTS, &deleted, &m.ReplyCount, &m.LatestReply, &botPost, &m.Revision); err != nil {
 			return nil, fmt.Errorf("read messages of %s: %w", conversation, err)
 		}
-		if blocks.Valid {
-			m.Blocks = json.RawMessage(blocks.String)
-		}
-		if files.Valid {
-			m.Files = json.RawMessage(files.String)
-		}
-		m.Deleted, m.Raw = deleted == 1, json.RawMessage(raw)
+		m.Attachments, m.Files = nullableRaw(attachments), nullableRaw(files)
+		m.Deleted, m.BotPost = deleted == 1, botPost == 1
 		out = append(out, m)
 	}
 	return out, rows.Err()

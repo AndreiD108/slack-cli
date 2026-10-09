@@ -140,7 +140,7 @@ func TestBotPostBackfillFollowsAttachmentKinds(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := t.Context()
-	require.NoError(t, migrate(ctx, db, migrations[:8]))
+	require.NoError(t, migrate(ctx, db, migrations[:8], nil))
 	_, err = db.ExecContext(ctx, `INSERT INTO workspaces (team_id, host, updated_at) VALUES ('T1', 'w', 0);
 		INSERT INTO conversations (team_id, id, kind, name, updated_at) VALUES ('T1', 'C1', 'channel', 'c', 0)`)
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestBotPostBackfillFollowsAttachmentKinds(t *testing.T) {
 			VALUES ('T1', 'C1', ?, 'X', json_extract(?2, '$.subtype'), COALESCE(json_extract(?2, '$.text'), ''), ?2, 1, 0)`, r.ts, r.raw)
 		require.NoError(t, err)
 	}
-	require.NoError(t, migrate(ctx, db, migrations))
+	require.NoError(t, migrate(ctx, db, migrations, nil))
 	for _, r := range rows {
 		var got int
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT bot_post FROM messages WHERE ts = ?", r.ts).Scan(&got))

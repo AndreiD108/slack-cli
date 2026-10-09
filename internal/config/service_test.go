@@ -17,6 +17,8 @@ func TestServiceSteps(t *testing.T) {
 	for _, step := range []string{startStep("linux"), restartStep("darwin")} {
 		assert.Contains(t, step, "scripts/install/install.sh")
 	}
+	assert.Contains(t, vacuumStep("linux"), "`systemctl --user stop slack-cli.service`, run `slack-cli vacuum`, then start it with `systemctl --user start slack-cli.service`")
+	assert.Contains(t, vacuumStep("darwin"), "`launchctl bootout gui/$(id -u)/com.slack-cli.daemon`, run `slack-cli vacuum`, then start it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.slack-cli.daemon.plist`")
 }
 
 // The install script and its templates must name the service the steps name.

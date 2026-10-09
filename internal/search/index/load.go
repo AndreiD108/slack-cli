@@ -3,11 +3,9 @@ package index
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"strings"
 
-	"github.com/AndreiD108/slack-cli/internal/reads"
+	"github.com/AndreiD108/slack-cli/internal/normalize"
 	"github.com/AndreiD108/slack-cli/internal/search/chunker"
 )
 
@@ -37,7 +35,7 @@ type loader struct {
 // names caches display names per team for one drain.
 type names map[string]map[string]string
 
-const messageColumns = `ts, COALESCE(user_id, ''), text, revision, raw`
+const messageColumns = `ts, COALESCE(user_id, ''), text, revision, bot_name, COALESCE(attachments, '')`
 
 func (l *loader) query(ctx context.Context, where string, args ...any) (page, error) {
 	rows, err := l.db.QueryContext(ctx, "SELECT "+messageColumns+` FROM messages
@@ -47,14 +45,14 @@ func (l *loader) query(ctx context.Context, where string, args ...any) (page, er
 		return page{}, fmt.Errorf("read messages of %s: %w", l.conv, err)
 	}
 	defer func() { _ = rows.Close() }()
-	type raw struct {
-		ts, user, text, raw string
-		revision            int64
+	type row struct {
+		ts, user, text, botName, attachments string
+		revision                             int64
 	}
-	var got []raw
+	var got []row
 	for rows.Next() {
-		var r raw
-		if err := rows.Scan(&r.ts, &r.user, &r.text, &r.revision, &r.raw); err != nil {
+		var r row
+		if err := rows.Scan(&r.ts, &r.user, &r.text, &r.revision, &r.botName, &r.attachments); err != nil {
 			return page{}, fmt.Errorf("read messages of %s: %w", l.conv, err)
 		}
 		got = append(got, r)
@@ -90,12 +88,11 @@ func (l *loader) query(ctx context.Context, where string, args ...any) (page, er
 			users = append(users, id)
 			return l.mention(id)
 		}
-		m := parseRaw(r.raw)
 		author := l.mention(r.user)
 		if author == "" {
-			author = firstNonEmpty(m.botName(), r.user, "unknown")
+			author = firstNonEmpty(r.botName, r.user, "unknown")
 		}
-		text := chunker.Render(author, r.text, reads.Attachments(m.Attachments), files[r.ts], mention)
+		text := chunker.Render(author, r.text, normalize.DecodeAttachments([]byte(r.attachments)), files[r.ts], mention)
 		if text == "" {
 			continue
 		}
@@ -165,28 +162,6 @@ func (l *loader) loadNames(ctx context.Context) error {
 }
 
 func (l *loader) mention(id string) string { return l.names[l.team][id] }
-
-// rawMessage is the part of a message's raw JSON the index renders.
-type rawMessage struct {
-	Username   string `json:"username"`
-	BotProfile struct {
-		Name string `json:"name"`
-	} `json:"bot_profile"`
-	BotID       string          `json:"bot_id"`
-	Attachments json.RawMessage `json:"attachments"`
-}
-
-func parseRaw(raw string) rawMessage {
-	var m rawMessage
-	_ = json.Unmarshal([]byte(raw), &m)
-	return m
-}
-
-// botName is a bot message's author label: username, bot profile name, or
-// bot id; "" for a member's message.
-func (m rawMessage) botName() string {
-	return firstNonEmpty(strings.TrimSpace(m.Username), strings.TrimSpace(m.BotProfile.Name), m.BotID)
-}
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

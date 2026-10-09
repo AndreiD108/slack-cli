@@ -62,6 +62,8 @@ health_test.go                health document over a fake socket; absent daemon 
 help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
 paths.go                      hidden `paths` document: socket, data, config dirs for scripts
+vacuum.go                     hidden `vacuum` document: archive rebuild with the daemon stopped (store.Vacuum); refusals by class
+vacuum_test.go                not_found without an archive, daemon-class while locked, document shape, --consent-code refused
 paths_test.go                 paths document and resolution failure
 personal/                     `saved`, `reminders`, `read`, `sections` groups: Later items, read markers, sidebar (local reads, consented writes)
   helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding

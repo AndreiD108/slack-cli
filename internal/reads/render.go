@@ -2,24 +2,12 @@ package reads
 
 import (
 	"context"
-	"encoding/json"
-	"maps"
-	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/normalize"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
-
-// messageRaw is the part of a stored raw message records use.
-type messageRaw struct {
-	Attachments json.RawMessage `json:"attachments"`
-	Username    string          `json:"username"`
-	BotProfile  struct {
-		Name string `json:"name"`
-	} `json:"bot_profile"`
-}
 
 // MessageRecords maps rows of one conversation to wire records with reactions,
 // files, mentions, links, attachments, author names, and permalinks; full
@@ -85,18 +73,16 @@ func (r *Reader) MessageRecords(ctx context.Context, s Scope, conversation strin
 	return out, nil
 }
 
-// record builds one message's wire record. Text falls back to the flattened
-// blocks when Slack sent none; a deleted message keeps no content.
+// record builds one message's wire record from the stored columns; a deleted
+// message keeps no content.
 func record(s Scope, m store.Message, reactions []store.Reaction, files []store.File, full bool) wire.Message {
-	var raw messageRaw
-	_ = json.Unmarshal(m.Raw, &raw)
 	rec := wire.Message{
 		Conversation: m.Conversation, TS: m.TS, ThreadTS: m.ThreadTS, ReplyCount: m.ReplyCount,
-		LatestReply: m.LatestReply, Author: wire.MemberRef{ID: m.User, Name: firstOf(raw.BotProfile.Name, raw.Username)},
-		Subtype: m.Subtype, Text: firstOf(m.Text, FlattenBlocks(m.Blocks)), Deleted: m.Deleted, EditedTS: m.EditedTS,
-		Attachments: Attachments(raw.Attachments), Permalink: permalink(s, m),
+		LatestReply: m.LatestReply, Author: wire.MemberRef{ID: m.User, Name: m.BotName},
+		Subtype: m.Subtype, Text: m.Text, Deleted: m.Deleted, EditedTS: m.EditedTS,
+		Attachments: normalize.DecodeAttachments(m.Attachments), Permalink: permalink(s, m),
 	}
-	rec.Mentions, rec.Links = references(m.Text, m.Blocks)
+	rec.Mentions, rec.Links = normalize.References(m.Text)
 	for _, f := range files {
 		file := wire.File{ID: f.ID, Name: firstOf(f.Name, f.Title), Mimetype: f.Mimetype, Size: f.Size}
 		if full {
@@ -127,82 +113,6 @@ func permalink(s Scope, m store.Message) string {
 		link += "?thread_ts=" + m.ThreadTS + "&cid=" + m.Conversation
 	}
 	return link
-}
-
-var token = regexp.MustCompile(`<([^<>|]+)(?:\|([^<>]*))?>`)
-
-// references finds the mentions and links in mrkdwn text and in blocks
-// (rich-text elements and mrkdwn text objects), each once, in order of
-// appearance.
-func references(text string, blocks json.RawMessage) ([]wire.Mention, []wire.Link) {
-	var mentions []wire.Mention
-	var links []wire.Link
-	seen := map[string]bool{}
-	mention := func(kind, id, name string) {
-		if id != "" && !seen[kind+" "+id] {
-			seen[kind+" "+id] = true
-			mentions = append(mentions, wire.Mention{Type: kind, ID: id, Name: name})
-		}
-	}
-	link := func(url, label string) {
-		if url != "" && !seen["link "+url] {
-			seen["link "+url] = true
-			links = append(links, wire.Link{URL: url, Label: label})
-		}
-	}
-	mrkdwn := func(text string) {
-		for _, t := range token.FindAllStringSubmatch(text, -1) {
-			target, label := t[1], t[2]
-			switch {
-			case strings.HasPrefix(target, "@"):
-				mention(wire.MentionUser, target[1:], "")
-			case strings.HasPrefix(target, "#"):
-				mention(wire.MentionChannel, target[1:], label)
-			case strings.HasPrefix(target, "!subteam^"):
-				mention(wire.MentionUsergroup, strings.TrimPrefix(target, "!subteam^"), strings.TrimPrefix(label, "@"))
-			case target == "!here" || target == "!channel" || target == "!everyone":
-				mention(wire.MentionBroadcast, target[1:], "")
-			case strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:"):
-				link(target, label)
-			}
-		}
-	}
-	mrkdwn(text)
-	var walk func(v any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		case map[string]any:
-			str := func(k string) string { s, _ := x[k].(string); return s }
-			switch str("type") {
-			case "user":
-				mention(wire.MentionUser, str("user_id"), "")
-			case "channel":
-				mention(wire.MentionChannel, str("channel_id"), "")
-			case "usergroup":
-				mention(wire.MentionUsergroup, str("usergroup_id"), "")
-			case "broadcast":
-				mention(wire.MentionBroadcast, str("range"), "")
-			case "link":
-				link(str("url"), str("text"))
-			case "mrkdwn":
-				mrkdwn(str("text"))
-			}
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(x[k])
-			}
-		}
-	}
-	if len(blocks) > 0 {
-		var v any
-		if json.Unmarshal(blocks, &v) == nil {
-			walk(v)
-		}
-	}
-	return mentions, links
 }
 
 func firstOf(values ...string) string {

@@ -25,8 +25,12 @@ migrations/                 numbered schema steps, embedded; append only
   0007_history_cap.sql      coverage.history_capped: the pass stopped at the login's history floor, not at Slack's end
   0008_drop_gap_before.sql  coverage rebuilt without gap_before_from/to (a CHECK named them): closed gaps rows are the downtime record
   0009_monitoring.sql       conversations.monitoring (+auto), messages.bot_post backfilled from raw, chunk tables rebuilt with a monitoring tier
+  0010_message_content.sql  messages.bot_name + attachments (summaries JSON), backfill_progress (0011's resume point)
+  0011_drop_message_raw.sql after the Go backfill: drop backfill_progress, DROP COLUMN raw and blocks
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
+backfill.go                 0011's Go step: text with blocks folded in, bot_name, attachments from raw, batched by rowid, resumable
+backfill_test.go            interrupted backfill resumes from its progress row; columns filled, raw and blocks dropped, tombstone empty
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table but archive has team_id
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx) / Checkpoints (one kind, by conversation): durable sync cursors ("" = team-wide)
@@ -36,14 +40,15 @@ files_repo.go               FileShares: stored live messages sharing a file id, 
 history_repo.go             History (top-level, newest first), Replies (after ts), NewestTS, Reactions, MessageFiles per message
 membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
-messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision, bot_post), tombstones, children, ThreadTargets
+messages_repo.go            Message upsert/WriteMessage (idempotent on the content columns, edit order, revision), tombstones, children, ThreadTargets
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
 markers_repo.go             read markers per conversation ("" thread) and thread: ReplaceReadMarkers (whole set), SetReadMarker, ReadMarker
+measure_test.go             (build tag measure) migrates the archive copy at ~/tmp/slack-cli-measure (destructive) and vacuums it, timing both
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
-migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
+migrate.go                  embedded migrations, optional Go step per version (own transactions, resumable), refuse a newer database
 monitoring.go               Monitoring setting (auto|on|off), Monitored/Tier, SetMonitoring (queues tier), BotPosts, SetMonitoringAuto
-monitoring_test.go          effective flag table, override queues tier moves, auto moves only under auto, bot post counts, 0009 backfill
-open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, start signal
+monitoring_test.go          effective flag table, override queues tier moves, auto moves only under auto, bot post counts, 0009→0011 backfill
+open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, migration log, start signal
 open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5
 pending.go                  Op (user: names changed), enqueue in change tx, Changed, PendingChanges, Ack/RequireChanges, Collapse
 pending_test.go             per-container collapse, consumer writing during drain, drain after a crash, user name changes
@@ -54,6 +59,8 @@ search_repo.go              search reads: TopLevelTS (day span), ThreadTS, Messa
 saved_repo.go               Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
 sections_repo.go            sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
 users_repo.go               UpsertUser (new/renamed → user change), Users (filters, handle/id paging), User, MissingUsers (authors without a row)
+vacuum.go                   Vacuum (`slack-cli vacuum`): lock, free-space and schema checks, VACUUM, file size before/after
+vacuum_test.go              refusals (no archive, daemon holds the lock, low disk, unmigrated), freed pages returned
 wal_integration_test.go     (integration) readers see whole batches during a write burst
 writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope
 ```

@@ -165,6 +165,7 @@ test_linux_install_upgrade_uninstall() {
 	[ "$CODE" = 0 ] || fail_case "upgrade exit $CODE: $ERR"
 	assert_contains "$(calls)" 'systemctl --user restart slack-cli.service'
 	assert_contains "$OUT" 'slack-cli v2 installed'
+	assert_contains "$OUT" 'systemctl --user stop slack-cli.service && slack-cli vacuum && systemctl --user start slack-cli.service'
 	[ "$(cat "$T/state/running")" = v2 ] || fail_case "running $(cat "$T/state/running"), want v2"
 
 	CASE=linux_stale_daemon_restarted

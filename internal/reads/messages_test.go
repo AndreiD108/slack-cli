@@ -130,14 +130,12 @@ func TestRepliesParentFirstThenPaged(t *testing.T) {
 func TestMessageRecordRendering(t *testing.T) {
 	r, s := seeded(t)
 	ctx := t.Context()
-	blocks := `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[` +
-		`{"type":"user","user_id":"U3"},{"type":"user","user_id":"U1"},{"type":"link","url":"https://y.test"}]}]}]`
 	write(t, r.Store, func(tx *store.TeamTx) error {
 		_, err := tx.WriteMessage(store.Message{
 			Conversation: "D1", TS: ts(1), User: "B1", EditedTS: ts(2),
-			Text:   "hi <@U1> see <#C1|old-name> <https://x.test|site> <!here> <!subteam^S1|@devs> <https://x.test>",
-			Blocks: json.RawMessage(blocks),
-			Raw:    json.RawMessage(`{"bot_profile":{"name":"Deploy Bot"},"attachments":[{"text":"a"}]}`),
+			Text:        "hi <@U1> see <#C1|old-name> <https://x.test|site> <!here> <!subteam^S1|@devs> <https://x.test>\n<@U3> <https://y.test>",
+			BotName:     "Deploy Bot",
+			Attachments: json.RawMessage(`[{"kind":"card","text":"a"}]`),
 		}, []store.Reaction{{Name: "thumbsup", User: "U1"}, {Name: "eyes", User: "U2"}, {Name: "thumbsup", User: "U2"}},
 			[]store.File{{ID: "F1", Title: "Report", Mimetype: "application/pdf", Size: 10}})
 		return err
@@ -152,7 +150,7 @@ func TestMessageRecordRendering(t *testing.T) {
 		{Type: wire.MentionBroadcast, ID: "here"},
 		{Type: wire.MentionUsergroup, ID: "S1", Name: "devs"},
 		{Type: wire.MentionUser, ID: "U3", Name: "bob"},
-	}, m.Mentions, "text then blocks, each once; stored names win over labels")
+	}, m.Mentions, "in text order, each once; stored names win over labels")
 	assert.Equal(t, []wire.Link{{URL: "https://x.test", Label: "site"}, {URL: "https://y.test"}}, m.Links)
 	assert.Equal(t, []wire.Reaction{
 		{Name: "thumbsup", Count: 2, Members: []string{"U1", "U2"}},
@@ -171,18 +169,14 @@ func TestMessageRecordRendering(t *testing.T) {
 	assert.Equal(t, m.Text, compact.Message.Text)
 
 	write(t, r.Store, func(tx *store.TeamTx) error {
-		_, err := tx.WriteMessage(store.Message{
-			Conversation: "D1", TS: ts(2), User: "B1",
-			Blocks: json.RawMessage(`[{"type":"section","text":{"type":"mrkdwn","text":"ping <@U2> <https://z.test|z>"}}]`),
-		}, nil, nil)
+		_, err := tx.WriteMessage(store.Message{Conversation: "D1", TS: ts(2), User: "B1", Text: "ping <@U2> <https://z.test|z>"}, nil, nil)
 		return err
 	})
-	blockOnly, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "D1", TS: ts(2)})
+	bot, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "D1", TS: ts(2)})
 	require.NoError(t, err)
-	assert.Equal(t, []wire.Mention{{Type: wire.MentionUser, ID: "U2", Name: "Bob"}}, blockOnly.Message.Mentions,
-		"mrkdwn text objects inside blocks")
-	assert.Equal(t, []wire.Link{{URL: "https://z.test", Label: "z"}}, blockOnly.Message.Links)
-	assert.Equal(t, "ping <@U2> <https://z.test|z>", blockOnly.Message.Text, "empty text falls back to the blocks")
+	assert.Equal(t, []wire.Mention{{Type: wire.MentionUser, ID: "U2", Name: "Bob"}}, bot.Message.Mentions)
+	assert.Equal(t, []wire.Link{{URL: "https://z.test", Label: "z"}}, bot.Message.Links)
+	assert.Equal(t, wire.MemberRef{ID: "B1"}, bot.Message.Author, "no stored bot name: id only")
 
 	plain, err := r.Message(ctx, s, wire.MessageQuery{Conversation: "C1", TS: ts(1)})
 	require.NoError(t, err)

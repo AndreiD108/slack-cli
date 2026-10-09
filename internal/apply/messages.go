@@ -18,10 +18,6 @@ const (
 	KindMessageReplied = "message_replied"
 )
 
-// eventOnly are keys an event adds to a message that history replies lack;
-// stripping them keeps a later history page of the same message a no-op.
-var eventOnly = []string{"channel", "event_ts", "channel_type", "suppress_notification", "hidden"}
-
 // newMessage stores a new message or thread reply. A reply stored for the
 // first time moves its stored parent's reply count and latest reply; a new message in a joined
 // conversation advances the conversation's live checkpoint.
@@ -36,12 +32,8 @@ func newMessage(env Env, ev Event) (Result, error) {
 	if err != nil || !ok {
 		return Result{Unknown: head.Channel}, err
 	}
-	raw, err := strip(ev.Raw)
-	if err != nil {
-		return Result{}, err
-	}
 	var m slackapi.Message
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := json.Unmarshal(ev.Raw, &m); err != nil {
 		return Result{}, fmt.Errorf("decode message event: %w", err)
 	}
 	_, err = env.Tx.Message(conv.ID, m.TS)
@@ -177,18 +169,6 @@ func thread(m *store.Message) string {
 		return ""
 	}
 	return m.ThreadTS
-}
-
-// strip removes the event-only keys from a message event.
-func strip(raw json.RawMessage) (json.RawMessage, error) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, fmt.Errorf("decode message event: %w", err)
-	}
-	for _, k := range eventOnly {
-		delete(obj, k)
-	}
-	return json.Marshal(obj)
 }
 
 func advanceLive(tx *store.TeamTx, conversation, ts string) error {
