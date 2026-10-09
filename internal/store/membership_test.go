@@ -24,7 +24,8 @@ func TestTierOf(t *testing.T) {
 		{KindGroupDM, true, TierJoined},
 		{KindGroupDM, false, TierJoined},
 	} {
-		assert.Equal(t, c.want, TierOf(c.kind, c.joined), "%s joined=%v", c.kind, c.joined)
+		assert.Equal(t, c.want, TierOf(c.kind, c.joined, false), "%s joined=%v", c.kind, c.joined)
+		assert.Equal(t, TierMonitoring, TierOf(c.kind, c.joined, true), "%s joined=%v monitoring", c.kind, c.joined)
 	}
 }
 

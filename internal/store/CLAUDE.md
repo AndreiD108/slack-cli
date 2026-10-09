@@ -24,6 +24,7 @@ migrations/                 numbered schema steps, embedded; append only
   0006_archive.sql          archive: one random id per archive (keys its rows in the shared vector database)
   0007_history_cap.sql      coverage.history_capped: the pass stopped at the login's history floor, not at Slack's end
   0008_drop_gap_before.sql  coverage rebuilt without gap_before_from/to (a CHECK named them): closed gaps rows are the downtime record
+  0009_monitoring.sql       conversations.monitoring (+auto), messages.bot_post backfilled from raw, chunk tables rebuilt with a monitoring tier
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
@@ -33,13 +34,15 @@ coverage_signal.go          CoverageChanged broadcast after commits that change 
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
 history_repo.go             History (top-level, newest first), Replies (after ts), NewestTS, Reactions, MessageFiles per message
-membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
+membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
+messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision, bot_post), tombstones, children, ThreadTargets
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
 markers_repo.go             read markers per conversation ("" thread) and thread: ReplaceReadMarkers (whole set), SetReadMarker, ReadMarker
-messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets(+Conversations)
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, schema_migrations table, refuse a newer database
+monitoring.go               Monitoring setting (auto|on|off), Monitored/Tier, SetMonitoring (queues tier), BotPosts, SetMonitoringAuto
+monitoring_test.go          effective flag table, override queues tier moves, auto moves only under auto, bot post counts, 0009 backfill
 open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, start signal
 open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5
 pending.go                  Op (user: names changed), enqueue in change tx, Changed, PendingChanges, Ack/RequireChanges, Collapse

@@ -15,10 +15,12 @@ Conversation fields: id (input to messages history, threads replies,
 messages get, conversations get, messages send, search --channel, and
 watch --conversation), name (empty for DMs), kind (channel,
 private, dm, group_dm), joined, archived, topic, purpose, member_count,
-external (shared with another organization), created, and for DMs and group
-DMs members [{id, name}] (ids feed members get). Until sync reads a group
-DM's members, they come from its name: id is empty for a handle the archive
-does not know.`
+external (shared with another organization), created, monitoring (true when
+its messages are searched only by search --monitoring; see conversations
+monitoring), monitoring_override (on or off when set by conversations
+monitoring; absent under auto), and for DMs and group DMs members [{id,
+name}] (ids feed members get). Until sync reads a group DM's members, they
+come from its name: id is empty for a handle the archive does not know.`
 
 func conversationsGroup(deps Deps) *cobra.Command {
 	g := command.Group("conversations", "List, inspect, and resolve conversations; open, join, and leave",
@@ -29,8 +31,36 @@ name into an id with `+"`conversations resolve`"+`. Writes, search, and watch
 also accept an exact name. open, join, and leave change Slack and need the
 consent code.`)
 	g.AddCommand(conversationsListCmd(deps), conversationsGetCmd(deps), conversationsResolveCmd(deps),
+		conversationsMonitoringCmd(deps),
 		conversationOpenCmd(deps), conversationMembershipCmd(deps, true), conversationMembershipCmd(deps, false))
 	return g
+}
+
+func conversationsMonitoringCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "monitoring <conversation> on|off|auto",
+		Short: "Set whether a conversation is searched only by search --monitoring",
+		Long: `Set the conversation's monitoring tier choice. A monitoring conversation
+(alert feeds, deploy and CI notifications) is left out of search by default
+and searched by search --monitoring, keyword-only. Under auto the archive
+decides from the stored messages: nearly all of them (95% of at least 100)
+are bot posts. on and off override that; auto returns the decision to the
+rule. The setting is local to this machine's archive, changes nothing in
+Slack, and needs no consent code. The index moves the conversation's
+chunks on its next pass; search reflects it within a minute.
+<conversation> is an id or exact name. Reply: the conversations get reply;
+read monitoring and monitoring_override from conversation.` + conversationFields + command.ReadsHelp,
+		Args: cobra.ExactArgs(2),
+	}
+	command.Finite(cmd, "conversation", func(cmd *cobra.Command, args []string) (any, error) {
+		mode := args[1]
+		if mode != wire.MonitoringOn && mode != wire.MonitoringOff && mode != wire.MonitoringAuto {
+			return nil, command.UsageError(cmd, mode+" is not on, off, or auto")
+		}
+		return command.Post[wire.ConversationReply](cmd, deps.Daemon, wire.PathConversationMonitoring,
+			url.Values{"id": {args[0]}, "mode": {mode}})
+	})
+	return cmd
 }
 
 func conversationsListCmd(deps Deps) *cobra.Command {

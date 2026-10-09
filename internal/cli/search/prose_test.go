@@ -19,7 +19,7 @@ func TestRenderResults(t *testing.T) {
 	opener := msg("1791158400.000100", "U1", "incident in the cluster")
 	opener.ThreadTS, opener.ReplyCount = opener.TS, 5
 	r := wire.SearchResult{
-		Status: wire.SearchDegraded,
+		Status: wire.SearchDegraded, Tiers: []string{wire.TierJoined, wire.TierUnjoined},
 		Results: []wire.SearchConversation{
 			{Conversation: "C1", Kind: "channel", Name: "general", Weeks: []wire.SearchWeek{{
 				Week: "2026-W41", From: "2026-10-05", To: "2026-10-11",
@@ -79,6 +79,7 @@ run
 
 ---
 status: degraded
+tiers: joined, unjoined
 hydrating: D1 (not current or still being indexed; matches there may be missing)
 truncated: dropped 3; retrieval capped: lexical (more matches may exist: pass a larger --limit or a tighter filter)
 freshness: C1 current oldest_ts=1700000000.000000 older_remaining=false
@@ -90,6 +91,7 @@ query: 7 ms
 func TestRenderNoMatch(t *testing.T) {
 	r := wire.SearchResult{
 		Status:    wire.SearchNoMatch,
+		Tiers:     []string{wire.TierMonitoring},
 		Footers:   []wire.SearchFooter{},
 		Freshness: []wire.Freshness{{Conversation: "C2", State: wire.FreshPartial, Reason: "not_member", PartialByDesign: true}},
 	}
@@ -99,6 +101,7 @@ func TestRenderNoMatch(t *testing.T) {
 
 ---
 status: no_match
+tiers: monitoring
 freshness: C2 partial (not_member) unjoined
 query: 0 ms
 `, buf.String())

@@ -7,6 +7,16 @@ const (
 	PathConversations       = "/v1/conversations"         // list; ConversationsQuery
 	PathConversationGet     = "/v1/conversations/get"     // ?id=
 	PathConversationResolve = "/v1/conversations/resolve" // ?q=
+	// PathConversationMonitoring sets the login's monitoring override; POST
+	// ?id=&mode=; a local setting, no consent. Reply: ConversationReply.
+	PathConversationMonitoring = "/v1/conversations/monitoring"
+)
+
+// Monitoring overrides; auto clears the override.
+const (
+	MonitoringAuto = "auto"
+	MonitoringOn   = "on"
+	MonitoringOff  = "off"
 )
 
 // Conversation kinds.
@@ -72,6 +82,14 @@ type Conversation struct {
 	MemberCount *int   `json:"member_count,omitempty"` // channels; as Slack last reported it
 	External    bool   `json:"external"`               // shared with another organization (Slack Connect)
 	Created     string `json:"created,omitempty"`      // RFC 3339
+	// Monitoring is the effective search tier choice: true when the
+	// conversation's chunks sit in the keyword-only monitoring tier that
+	// `search --monitoring` reads and default search skips. Set by the rule
+	// (nearly all stored messages are bot posts) unless overridden.
+	Monitoring bool `json:"monitoring"`
+	// MonitoringOverride is the login's `conversations monitoring` setting,
+	// on or off; absent under auto.
+	MonitoringOverride string `json:"monitoring_override,omitempty"`
 	// Members are the participants of a DM or group DM.
 	Members []MemberRef `json:"members,omitempty"`
 }

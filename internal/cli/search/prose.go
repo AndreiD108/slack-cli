@@ -31,6 +31,7 @@ func render(w io.Writer, r wire.SearchResult) error {
 	}
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "status: %s\n", r.Status)
+	fmt.Fprintf(&b, "tiers: %s\n", strings.Join(r.Tiers, ", "))
 	for _, f := range r.Footers {
 		switch f.Kind {
 		case wire.FooterHydrating:

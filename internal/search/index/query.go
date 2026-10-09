@@ -60,9 +60,9 @@ func Lexical(ctx context.Context, db Querier, q LexicalQuery) ([]Candidate, erro
 	if len(q.Terms) == 0 || q.Limit <= 0 {
 		return nil, nil
 	}
-	table := "chunks_fts_joined"
-	if q.Tier == store.TierUnjoined {
-		table = "chunks_fts_unjoined"
+	table := "chunks_fts_" + string(q.Tier)
+	if q.Tier == "" {
+		table = "chunks_fts_joined"
 	}
 	quoted := make([]string, len(q.Terms))
 	for i, t := range q.Terms {

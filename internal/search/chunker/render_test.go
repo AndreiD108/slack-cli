@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
 func TestRender(t *testing.T) {
@@ -29,6 +31,44 @@ func TestRender(t *testing.T) {
 		{"", []string{"q3.pdf"}, "@bob:\nq3.pdf"},
 	}
 	for _, c := range cases {
-		assert.Equal(t, c.want, Render("bob", c.text, c.files, name), c.text)
+		assert.Equal(t, c.want, Render("bob", c.text, nil, c.files, name), c.text)
+	}
+}
+
+func TestRenderAttachments(t *testing.T) {
+	name := func(string) string { return "" }
+	card := wire.Attachment{
+		Kind: wire.AttachmentCard, Title: "[FIRING:1] HighErrorRate", URL: "https://alerts.example.test/",
+		Text: "*Alert:* HighErrorRate\n*Graph:* <https://g.example.test/x|:chart:>", Footer: "Grafana",
+	}
+	fields := wire.Attachment{
+		Kind: wire.AttachmentCard, Title: "9k2m7xpq",
+		Fields: []wire.AttachmentField{{Label: "Application", Value: "Nightly Export"}, {Value: "*Status*: failed"}},
+	}
+	link := wire.Attachment{Kind: wire.AttachmentLink, Title: "Docs", URL: "https://docs.example.test/", Service: "docs"}
+	cases := []struct {
+		text        string
+		attachments []wire.Attachment
+		files       []string
+		want        string
+	}{
+		{
+			"",
+			[]wire.Attachment{card},
+			nil,
+			"@bob:\n[FIRING:1] HighErrorRate\n*Alert:* HighErrorRate\n*Graph:* :chart: (https://g.example.test/x)",
+		},
+		{
+			"look",
+			[]wire.Attachment{fields, link},
+			[]string{"a.png"},
+			"@bob: look\n9k2m7xpq\nApplication: Nightly Export\n*Status*: failed\nDocs\na.png",
+		},
+		{"", []wire.Attachment{{Kind: wire.AttachmentCard, URL: "https://only.example.test/"}}, nil, ""},
+		{"", nil, nil, ""},
+		{" ", nil, nil, ""},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, Render("bob", c.text, c.attachments, c.files, name), c.text)
 	}
 }

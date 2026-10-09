@@ -65,7 +65,7 @@ func (s *Searcher) validate(ctx context.Context, db index.Querier, team string, 
 			continue
 		}
 		conv, ok := convs[c.Conversation]
-		if !ok || store.TierOf(conv.Kind, conv.Joined) != tier || !p.allows(conv) {
+		if !ok || conv.Tier() != tier || !p.allows(conv) {
 			continue
 		}
 		chunks[c.ID] = c

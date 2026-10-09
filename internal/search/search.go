@@ -33,7 +33,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	if limit == 0 {
 		limit = wire.DefaultSearchLimit
 	}
-	out := wire.SearchResult{Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
+	out := wire.SearchResult{Tiers: p.tierList(), Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
 	chunks := map[int64]chunk{}
 	convs := map[string]store.Conversation{}
 	// One snapshot for retrieval and the revision check: the index keeps a

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -37,9 +39,10 @@ func User(u *slackapi.User) store.User {
 
 // parts are the message fields slackapi.Message leaves in Raw.
 type parts struct {
-	Blocks    json.RawMessage `json:"blocks"`
-	Files     json.RawMessage `json:"files"`
-	Reactions *[]struct {
+	Blocks      json.RawMessage `json:"blocks"`
+	Files       json.RawMessage `json:"files"`
+	Attachments json.RawMessage `json:"attachments"`
+	Reactions   *[]struct {
 		Name  string   `json:"name"`
 		Users []string `json:"users"`
 	} `json:"reactions"`
@@ -72,7 +75,7 @@ func messageRow(conversation string, m *slackapi.Message) (row, error) {
 	r := row{Message: store.Message{
 		Conversation: conversation, TS: m.TS, ThreadTS: m.ThreadTS, User: firstNonEmpty(m.User, m.BotID),
 		Subtype: m.Subtype, Text: m.Text, Blocks: p.Blocks, Files: p.Files, ReplyCount: m.ReplyCount,
-		LatestReply: m.LatestReply, Raw: m.Raw,
+		LatestReply: m.LatestReply, BotPost: botPost(m, p.Attachments), Raw: m.Raw,
 	}}
 	if m.Edited != nil {
 		r.Message.EditedTS = m.Edited.TS
@@ -101,6 +104,20 @@ func messageRow(conversation string, m *slackapi.Message) (row, error) {
 		})
 	}
 	return r, nil
+}
+
+// botPost reports whether m is a bot's message carrying no quote, link, or
+// app attachment: the messages the monitoring rule counts.
+func botPost(m *slackapi.Message, attachments json.RawMessage) bool {
+	if m.BotID == "" && m.Subtype != "bot_message" {
+		return false
+	}
+	for _, a := range reads.Attachments(attachments) {
+		if a.Kind != wire.AttachmentCard {
+			return false
+		}
+	}
+	return true
 }
 
 // WriteMessage stores one Slack message with its reactions and file

@@ -16,7 +16,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 attachments.go       Attachments: Slack raw attachments → wire summary per kind (card, link, quote, app); text/fields/footer rules
 attachments_test.go  one fixture attachment per kind (fakeslack testdata/attachments.json), edge cases, FlattenBlocks rendering
 blocks.go            FlattenBlocks: header/section/context/rich text → mrkdwn lines; users, channels, links as tokens
-conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members
+conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members, monitoring
 directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
 freshness.go         freshness blocks: conversation (stale without live feed), directory (current if listed since feed live)
 freshness_test.go    block per state, feed off, history cap, unjoined partial by design, directory; batch equals per-conversation

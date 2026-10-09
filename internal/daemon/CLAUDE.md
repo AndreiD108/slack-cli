@@ -19,7 +19,7 @@ daemon_test.go                Run lifecycle on temp socket/data/config dirs; smo
 integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
 server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain
 httpapi/                      routes and middleware; route types live in ipc/wire
-  content.go                  Content: read routes (conversations, members, messages, threads) and search for the request's login
+  content.go                  Content: read routes (conversations, members, messages, threads), search, conversations/monitoring override (no consent)
   daemon.go                   Lifecycle: GET /v1/health (+ vector addon state), POST /v1/reload
   files.go                    GET /v1/files/download: attach.Fetch for the request's login (Streaming, no consent)
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush

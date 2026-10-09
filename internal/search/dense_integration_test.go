@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/search/index"
 	"github.com/AndreiD108/slack-cli/internal/search/vector"
 	"github.com/AndreiD108/slack-cli/internal/search/vector/pgtest"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func TestMain(m *testing.M) { pgtest.Main(m) }
@@ -75,6 +77,50 @@ func TestFusionThroughVectorAddon(t *testing.T) {
 	r = f.search(wire.SearchQuery{Query: "deploy", Limit: 2})
 	assert.Equal(t, []string{"C1", "P1"}, convIDs(r))
 	assert.Equal(t, []string{"lexical", "dense"}, r.RetrievalCapped)
+}
+
+// chunkIDs lists the chunk ids the dense leg returns for text over every tier.
+func (f *fixture) denseChunks(a *vector.Addon, text string) []int64 {
+	f.t.Helper()
+	res, err := a.Dense(f.t.Context(), vector.Query{
+		TeamID: team, Text: text, Tiers: []string{"joined", "unjoined", "monitoring"}, Limit: 100,
+	})
+	require.NoError(f.t, err)
+	var got []int64
+	for _, h := range res.Hits {
+		got = append(got, h.ChunkID)
+	}
+	return got
+}
+
+func TestMonitoringTierHoldsNoVectors(t *testing.T) {
+	f := newFixture(t)
+	f.addAlerts("")
+	f.add(post("C1", at(0, 10), "U2", "deploy deploy release"), post("C3", at(0, 20), "U2", "disk full on db-1"))
+	f.drain()
+	a, _ := f.startAddon()
+	f.s.Dense = a
+	require.Len(t, f.denseChunks(a, "disk"), 2, "both joined chunks embedded")
+
+	f.write(func(tx *store.TeamTx) error {
+		_, err := tx.SetMonitoring("C3", store.MonitoringOn)
+		return err
+	})
+	f.drain()
+	var alert int64
+	require.NoError(t, f.st.Reader().QueryRow("SELECT id FROM chunks WHERE conversation_id = 'C3'").Scan(&alert))
+	require.Eventually(t, func() bool { return !slices.Contains(f.denseChunks(a, "disk"), alert) },
+		30*time.Second, 50*time.Millisecond, "the vector of a chunk moved to the monitoring tier is dropped")
+	r := f.search(wire.SearchQuery{Query: "disk", Monitoring: true})
+	assert.Equal(t, []string{"C3"}, convIDs(r), "keyword only, still found")
+
+	f.write(func(tx *store.TeamTx) error {
+		_, err := tx.SetMonitoring("C3", store.MonitoringOff)
+		return err
+	})
+	f.drain()
+	require.Eventually(t, func() bool { return slices.Contains(f.denseChunks(a, "disk"), alert) },
+		30*time.Second, 50*time.Millisecond, "off re-embeds the chunk")
 }
 
 func TestChunkerVersionRebuildReusesVectors(t *testing.T) {

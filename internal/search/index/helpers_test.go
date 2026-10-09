@@ -177,10 +177,10 @@ func (f *fixture) requireMatchesRebuild(conv string) {
 // full-text tables hold exactly the chunks of their tier.
 func (f *fixture) requireCovered() {
 	f.t.Helper()
-	require.Zero(f.t, f.count(`SELECT COUNT(*) FROM messages m WHERE m.deleted = 0 AND NOT EXISTS
+	require.Zero(f.t, f.count(`SELECT COUNT(*) FROM messages m WHERE m.deleted = 0 AND m.text <> '' AND NOT EXISTS
 		(SELECT 1 FROM chunk_messages c WHERE c.team_id = m.team_id AND c.conversation_id = m.conversation_id
-		AND c.ts = m.ts)`), "every message is chunked")
-	for _, tier := range []string{"joined", "unjoined"} {
+		AND c.ts = m.ts)`), "every message with text is chunked")
+	for _, tier := range []string{"joined", "unjoined", "monitoring"} {
 		table := "chunks_fts_" + tier
 		require.Equal(f.t, f.count("SELECT COUNT(*) FROM chunks WHERE tier = ?", tier),
 			f.count("SELECT COUNT(*) FROM "+table+"_docsize"), tier)

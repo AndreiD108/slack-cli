@@ -2,27 +2,47 @@ package chunker
 
 import (
 	"strings"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
 var entities = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
 
 // Render is one message's line group: "@author: text", Slack markup turned
-// into plain text, then one line per attached file name. name resolves a
+// into plain text; then each attachment's title, text, and "label: value"
+// fields, one per line; then one line per attached file name. A message
+// with none of these renders to "": it is not content. name resolves a
 // mentioned user id to a display name; "" keeps the id.
-func Render(author, text string, files []string, name func(id string) string) string {
-	var b strings.Builder
-	b.WriteString("@")
-	b.WriteString(author)
-	b.WriteString(":")
-	if body := plain(text, name); body != "" {
-		b.WriteString(" ")
-		b.WriteString(body)
+func Render(author, text string, attachments []wire.Attachment, files []string, name func(id string) string) string {
+	var lines []string
+	add := func(s string) {
+		if s = plain(s, name); s != "" {
+			lines = append(lines, s)
+		}
+	}
+	for _, a := range attachments {
+		add(a.Title)
+		add(a.Text)
+		for _, f := range a.Fields {
+			if f.Label != "" {
+				add(f.Label + ": " + f.Value)
+			} else {
+				add(f.Value)
+			}
+		}
 	}
 	for _, f := range files {
-		b.WriteString("\n")
-		b.WriteString(f)
+		add(f)
 	}
-	return b.String()
+	body := plain(text, name)
+	if body == "" && len(lines) == 0 {
+		return ""
+	}
+	head := "@" + author + ":"
+	if body != "" {
+		head += " " + body
+	}
+	return strings.Join(append([]string{head}, lines...), "\n")
 }
 
 // plain resolves <...> references: user and channel mentions, special

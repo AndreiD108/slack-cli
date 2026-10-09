@@ -96,7 +96,7 @@ func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
 		"Slack refused conversations.history without membership; unjoined channels keep metadata only")
 	require.True(t, left.probe, "the unjoined read stored the probe message: %+v", left)
 	assert.True(t, left.rescanned, "the unjoined read stamps its rescan time")
-	assert.Equal(t, store.TierUnjoined, store.TierOf(store.Kind(left.kind), left.joined))
+	assert.Equal(t, store.TierUnjoined, store.TierOf(store.Kind(left.kind), left.joined, false))
 	requireProbeIndexed(t, db, id, msg.TS, store.TierUnjoined)
 
 	_, err = l.SlackCall(t.Context(), "conversations.join", map[string]string{"channel": id})
@@ -107,7 +107,7 @@ func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
 		joined = read()
 		return joined.joined && (joined.state == "stale" || joined.state == "current")
 	}, 5*time.Minute, 2*time.Second, "the rejoined channel's window never finished: %+v", &joined)
-	assert.Equal(t, store.TierJoined, store.TierOf(store.Kind(joined.kind), joined.joined))
+	assert.Equal(t, store.TierJoined, store.TierOf(store.Kind(joined.kind), joined.joined, false))
 	assert.True(t, joined.probe, "message rows stay through the join")
 	assert.NotEmpty(t, joined.oldest)
 	assert.LessOrEqual(t, joined.oldest, msg.TS, "the unjoined coverage is kept")

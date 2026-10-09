@@ -35,6 +35,7 @@ daemon. This skill is the map and the rules.
 | Goal | Commands | Fields to carry forward |
 |---|---|---|
 | Find something said | `search <words> [filters]` | `results[].conversation`, message `ts` and `thread_ts`, `files[].id` |
+| Find an alert or a build notification | `search <words> --monitoring` | the same; `tiers` says which tiers were searched |
 | Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
 | Read a thread | `threads replies <conversation-id> <thread_ts>` | the parent comes first, then replies oldest first |
 | Reply in a thread | `messages reply <conversation> <thread_ts> --text ... --consent-code <code>` | `thread_ts` is the parent's ts; the ts of a message with no replies starts a thread on it |
@@ -111,9 +112,18 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
 
 - Words are ORed and matched as whole words: "deploy" does not match "deployed". Search the word
   forms you expect, for example `search deploy deployed deploying`.
-- Default scope: every channel, private channel, DM, and group DM the login is in.
-  `--include-unjoined` adds public channels the login is not in. A `--channel` that names one of
-  those searches it without the flag.
+- Default scope: every channel, private channel, DM, and group DM the login is in, except
+  monitoring conversations. `--include-unjoined` adds public channels the login is not in. A
+  `--channel` that names an unjoined or monitoring conversation searches it without a flag.
+- Monitoring conversations are alert and notification feeds: nearly every stored message is a
+  bot post (`conversations get` shows `monitoring: true`). Their cards are indexed by keyword
+  only and searched only with `--monitoring`, which searches them alone. Reach for it when the
+  question is about an alert, a build, or a deploy notification ("did the pager fire for X",
+  "which job failed last night"); `tiers` in the reply names what a search covered, so a
+  `no_match` with `tiers: ["joined"]` has not looked there. `--monitoring` and
+  `--include-unjoined` do not combine. `conversations monitoring <conversation> on|off|auto`
+  overrides the rule for this archive (no consent code; nothing changes in Slack); the move
+  shows in search within a minute.
 - Narrow with `--channel`, `--user <member>`, `--dm <member>`, `--kind channel|private|dm|group_dm`,
   `--since`, `--until`. Repeating a flag means "either"; different flags must all match. All direct
   conversations: `--kind dm --kind group_dm`.

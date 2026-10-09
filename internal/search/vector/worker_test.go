@@ -170,3 +170,32 @@ func TestRunDrainsUntilCanceled(t *testing.T) {
 		t.Fatal("Run did not stop on cancel")
 	}
 }
+
+func TestMonitoringChunksLoseTheirVectorsAndAreNeverEmbedded(t *testing.T) {
+	f := newFixture(t)
+	a := f.chunk("T1", "C1", "joined", "[FIRING] HighErrorRate", "h1")
+	f.settle()
+	_, ok := f.mem.row(a)
+	require.True(t, ok)
+	base := f.texts()
+	// The index moves the chunk into the monitoring tier and queues a remove.
+	f.exec("UPDATE chunks SET tier = 'monitoring' WHERE id = ?", a)
+	f.exec(`INSERT INTO embed_backlog (team_id, chunk_id, op, enqueued_at) VALUES ('T1', ?, 'remove', 0)`, a)
+	f.settle()
+	_, ok = f.mem.row(a)
+	assert.False(t, ok, "the vector of a monitoring chunk is deleted")
+	// A stray add for a monitoring chunk, and a reset, embed nothing.
+	b := f.chunk("T1", "C1", "monitoring", "[RESOLVED] HighErrorRate", "h2")
+	f.reset("T1")
+	f.settle()
+	_, ok = f.mem.row(b)
+	assert.False(t, ok)
+	assert.Equal(t, base, f.texts(), "no embedding for monitoring chunks")
+	assert.Zero(t, f.backlog())
+	// Back out of the tier, the chunk is embedded again.
+	f.exec("UPDATE chunks SET tier = 'joined' WHERE id = ?", b)
+	f.exec(`INSERT INTO embed_backlog (team_id, chunk_id, hash, op, enqueued_at) VALUES ('T1', ?, 'h2', 'add', 0)`, b)
+	f.settle()
+	_, ok = f.mem.row(b)
+	assert.True(t, ok)
+}

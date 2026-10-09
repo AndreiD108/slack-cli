@@ -24,15 +24,20 @@ type Tier string
 
 // Search tiers.
 const (
-	TierJoined   Tier = "joined"
-	TierUnjoined Tier = "unjoined"
+	TierJoined     Tier = "joined"
+	TierUnjoined   Tier = "unjoined"
+	TierMonitoring Tier = "monitoring" // keyword-only; default search skips it
 )
 
-// TierOf is the only tier derivation: a public channel the member is not in
-// is unjoined; everything else, including a private channel the member has
-// left, is joined.
-func TierOf(kind Kind, joined bool) Tier {
-	if kind == KindChannel && !joined {
+// TierOf is the only tier derivation: a monitoring conversation is in the
+// monitoring tier whatever its membership; otherwise a public channel the
+// member is not in is unjoined, and everything else, including a private
+// channel the member has left, is joined.
+func TierOf(kind Kind, joined, monitoring bool) Tier {
+	switch {
+	case monitoring:
+		return TierMonitoring
+	case kind == KindChannel && !joined:
 		return TierUnjoined
 	}
 	return TierJoined
@@ -47,8 +52,9 @@ func TierOf(kind Kind, joined bool) Tier {
 func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
 	var kind Kind
 	var stored int
-	err := t.queryRow("SELECT kind, joined FROM conversations WHERE team_id = ? AND id = ?", t.team, conversation).
-		Scan(&kind, &stored)
+	var monitoring bool
+	err := t.queryRow("SELECT kind, joined, "+monitoredExpr+" FROM conversations WHERE team_id = ? AND id = ?",
+		t.team, conversation).Scan(&kind, &stored, &monitoring)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("set membership of %s: %w", conversation, ErrNotFound)
 	}
@@ -75,7 +81,7 @@ func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
 		return false, fmt.Errorf("set membership of %s: %w", conversation, err)
 	}
 	t.MarkCoverage()
-	if TierOf(kind, joined) != TierOf(kind, !joined) {
+	if TierOf(kind, joined, monitoring) != TierOf(kind, !joined, monitoring) {
 		if err := t.enqueue(t.team, conversation, "", "", OpTier); err != nil {
 			return false, err
 		}

@@ -158,6 +158,10 @@ func (ix *Indexer) apply(ctx context.Context, cache names, w work) error {
 		if err := wr.noteVersion(); err != nil {
 			return err
 		}
+		moved, err := wr.classify()
+		if err != nil {
+			return err
+		}
 		c, ok, err := wr.conversation()
 		if err != nil {
 			return err
@@ -168,7 +172,7 @@ func (ix *Indexer) apply(ctx context.Context, cache names, w work) error {
 		if err := write(wr, c); err != nil {
 			return err
 		}
-		if w.tier {
+		if w.tier || moved {
 			if err := wr.moveTier(c); err != nil {
 				return err
 			}

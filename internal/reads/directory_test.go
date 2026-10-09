@@ -88,6 +88,17 @@ func TestConversationGetAndResolve(t *testing.T) {
 	assert.Equal(t, wire.ScopeReadMarkers, got.Freshness[2].Scope)
 	assert.Empty(t, got.LastRead, "no marker stored yet")
 	assert.Equal(t, wire.FreshHydrating, got.Freshness[1].State, "a joined conversation starts hydrating")
+	assert.False(t, got.Conversation.Monitoring)
+	assert.Empty(t, got.Conversation.MonitoringOverride, "absent under auto")
+
+	write(t, r.Store, func(tx *store.TeamTx) error {
+		_, err := tx.SetMonitoring("C1", store.MonitoringOn)
+		return err
+	})
+	got, err = r.Conversation(ctx, s, "C1")
+	require.NoError(t, err)
+	assert.True(t, got.Conversation.Monitoring)
+	assert.Equal(t, wire.MonitoringOn, got.Conversation.MonitoringOverride)
 
 	write(t, r.Store, func(tx *store.TeamTx) error { return tx.SetMembers("G1", []string{"U1", "U3"}) })
 	group, err := r.Conversation(ctx, s, "G1")

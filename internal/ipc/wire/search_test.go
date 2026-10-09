@@ -23,14 +23,20 @@ func TestSearchQueryRoundTrip(t *testing.T) {
 	got, err = ParseSearchQuery(SearchQuery{Query: "x"}.Values())
 	require.NoError(t, err)
 	assert.Equal(t, SearchQuery{Query: "x"}, got, "no limit means the trimmed default")
+
+	got, err = ParseSearchQuery(SearchQuery{Query: "x", Monitoring: true}.Values())
+	require.NoError(t, err)
+	assert.Equal(t, SearchQuery{Query: "x", Monitoring: true}, got)
 }
 
 func TestSearchQueryRejects(t *testing.T) {
 	for name, v := range map[string]url.Values{
-		"empty query":  {"q": {""}},
-		"zero limit":   {"q": {"x"}, "limit": {"0"}},
-		"text limit":   {"q": {"x"}, "limit": {"many"}},
-		"bad unjoined": {"q": {"x"}, "include_unjoined": {"maybe"}},
+		"empty query":             {"q": {""}},
+		"zero limit":              {"q": {"x"}, "limit": {"0"}},
+		"text limit":              {"q": {"x"}, "limit": {"many"}},
+		"bad unjoined":            {"q": {"x"}, "include_unjoined": {"maybe"}},
+		"bad monitoring":          {"q": {"x"}, "monitoring": {"maybe"}},
+		"monitoring and unjoined": {"q": {"x"}, "monitoring": {"true"}, "include_unjoined": {"true"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ParseSearchQuery(v)
@@ -48,7 +54,7 @@ func TestSearchResultFieldsArePinned(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
-		"status": "", "truncated": false, "dropped": 0, "retrieval_capped": null, "freshness": null,
+		"status": "", "tiers": null, "truncated": false, "dropped": 0, "retrieval_capped": null, "freshness": null,
 		"query_duration_ms": 0,
 		"footers": [{"kind": "hydrating", "count": 1, "conversations": ["C1"]}],
 		"results": [{"conversation": "", "kind": "", "weeks": [{"week": "", "from": "", "to": "", "days": [

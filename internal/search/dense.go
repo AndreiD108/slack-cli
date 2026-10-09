@@ -24,13 +24,10 @@ type DenseLeg interface {
 func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text string, p plan, limit int,
 	chunks map[int64]chunk, convs map[string]store.Conversation,
 ) (hits []Hit, capped bool, footers []wire.SearchFooter, err error) {
-	if s.Dense == nil || p.conversations != nil && len(p.conversations) == 0 {
+	if s.Dense == nil || !p.semantic() || p.conversations != nil && len(p.conversations) == 0 {
 		return nil, false, nil, nil
 	}
-	tiers := make([]string, len(p.tiers))
-	for i, t := range p.tiers {
-		tiers[i] = string(t)
-	}
+	tiers := p.vectorTiers()
 	kinds := make([]string, 0, len(p.kinds))
 	for _, k := range p.kindList() {
 		kinds = append(kinds, string(k))
@@ -55,8 +52,13 @@ func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text strin
 	}
 	// The vector row's tier is a copy that may lag; validating against each
 	// searched tier keeps a hit whose conversation is in any of them now.
+	// The monitoring tier is left out: its vectors are being deleted, and a
+	// chunk that moved there must not surface through one that still exists.
 	kept := map[int64]bool{}
 	for _, tier := range p.tiers {
+		if tier == store.TierMonitoring {
+			continue
+		}
 		ok, err := s.validate(ctx, db, team, p, tier, raw, chunks, convs)
 		if err != nil {
 			return nil, false, nil, err

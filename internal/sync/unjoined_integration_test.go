@@ -86,7 +86,7 @@ func TestMembershipFlipsAcrossRuns(t *testing.T) {
 	assert.Equal(t, 30, e.messages("G1"), "a left private channel keeps its history")
 	g1, err := e.store.Conversation(t.Context(), testTeam, "G1")
 	require.NoError(t, err)
-	assert.Equal(t, store.TierJoined, store.TierOf(g1.Kind, g1.Joined))
+	assert.Equal(t, store.TierJoined, store.TierOf(g1.Kind, g1.Joined, false))
 
 	pages := map[string]int{}
 	for _, f := range e.historyCalls("")[before:] {

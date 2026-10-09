@@ -75,7 +75,7 @@ func TestLeftPublicChannelReturnsToRescans(t *testing.T) {
 
 	conv := e.conversation("C1")
 	assert.False(t, conv.Joined)
-	assert.Equal(t, store.TierUnjoined, store.TierOf(conv.Kind, conv.Joined))
+	assert.Equal(t, store.TierUnjoined, conv.Tier())
 	assert.Equal(t, 2, e.tierChanges("C1"), "the first listing's join, then the leave")
 	after := e.historyCalls("C1")[calls:]
 	require.Len(t, after, 1, "one rescan page")
@@ -99,7 +99,7 @@ func TestLeftPrivateChannelFreezes(t *testing.T) {
 
 	conv := e.conversation("G1")
 	assert.False(t, conv.Joined, "absence from the listing is a leave")
-	assert.Equal(t, store.TierJoined, store.TierOf(conv.Kind, conv.Joined), "a left private channel stays in default search")
+	assert.Equal(t, store.TierJoined, conv.Tier(), "a left private channel stays in default search")
 	assert.Equal(t, 0, e.tierChanges("G1"))
 	row := e.coverage("G1")
 	assert.Equal(t, coverage.Partial, row.State)

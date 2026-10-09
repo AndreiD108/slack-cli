@@ -87,31 +87,31 @@ func (l *loader) window(ctx context.Context, positions []string) (window, []stri
 	var left []message // outward: nearest first
 	lw := walk{}
 	for cursor, done := p, false; !done; {
-		page, err := l.timelineBefore(ctx, cursor, pageSize)
+		pg, err := l.timelineBefore(ctx, cursor, pageSize)
 		if err != nil {
 			return window{}, nil, err
 		}
-		for _, m := range page {
+		for _, m := range pg.msgs {
 			left = append(left, m)
 			if lw.take(m, false) {
 				done = true
 				break
 			}
 		}
-		if len(page) < pageSize {
+		if pg.rows < pageSize {
 			break
 		}
-		cursor = page[len(page)-1].TS
+		cursor = pg.last
 	}
 	var right []message
 	rw := walk{}
 	next := 1
 	for cursor, first, done := p, true, false; !done; first = false {
-		page, err := l.timelineAfter(ctx, cursor, first, pageSize)
+		pg, err := l.timelineAfter(ctx, cursor, first, pageSize)
 		if err != nil {
 			return window{}, nil, err
 		}
-		for _, m := range page {
+		for _, m := range pg.msgs {
 			at := m.TS == p
 			for next < len(positions) && positions[next] <= m.TS {
 				at = at || positions[next] == m.TS
@@ -126,15 +126,15 @@ func (l *loader) window(ctx context.Context, positions []string) (window, []stri
 				break
 			}
 		}
-		if !done && len(page) < pageSize {
+		if !done && pg.rows < pageSize {
 			if next < len(positions) { // positions past the timeline's end
 				rw.restart()
 			}
 			next = len(positions)
 			break
 		}
-		if len(page) > 0 {
-			cursor = page[len(page)-1].TS
+		if pg.rows > 0 {
+			cursor = pg.last
 		}
 	}
 	slices.Reverse(left)

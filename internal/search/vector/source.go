@@ -10,7 +10,9 @@ import (
 )
 
 // source reads the store side: the embed backlog (whose one consumer is
-// the worker) and the chunk rows vectors are built from.
+// the worker) and the chunk rows vectors are built from. Monitoring chunks
+// are never embedded: to the vector side they do not exist, so a chunk that
+// moved into that tier loses its vector on sync or reset.
 type source struct {
 	store *store.Store
 }
@@ -85,7 +87,7 @@ func (s *source) resetsAll(ctx context.Context) (bool, error) {
 	return queued, nil
 }
 
-// chunks reads the chunks among ids that exist.
+// chunks reads the embeddable chunks among ids.
 func (s *source) chunks(ctx context.Context, ids []int64) (map[int64]chunkRow, error) {
 	out := map[int64]chunkRow{}
 	if len(ids) == 0 {
@@ -93,7 +95,7 @@ func (s *source) chunks(ctx context.Context, ids []int64) (map[int64]chunkRow, e
 	}
 	rows, err := s.store.Reader().QueryContext(ctx, `SELECT id, hash, text, team_id, conversation_id,
 			conversation_kind, tier, author_ids, ts_min, ts_max
-		FROM chunks WHERE id IN `+in(len(ids)), anys(ids)...)
+		FROM chunks WHERE id IN `+in(len(ids))+" AND "+embeddable, anys(ids)...)
 	if err != nil {
 		return nil, fmt.Errorf("read chunks: %w", err)
 	}
@@ -116,10 +118,11 @@ func (s *source) chunks(ctx context.Context, ids []int64) (map[int64]chunkRow, e
 	return out, rows.Err()
 }
 
-// chunkPage lists chunk ids after after, ascending; team "" is every team.
+// chunkPage lists embeddable chunk ids after after, ascending; team "" is
+// every team.
 func (s *source) chunkPage(ctx context.Context, team string, after int64, n int) ([]int64, error) {
 	rows, err := s.store.Reader().QueryContext(ctx, `SELECT id FROM chunks
-		WHERE (?1 = '' OR team_id = ?1) AND id > ?2 ORDER BY id LIMIT ?3`, team, after, n)
+		WHERE (?1 = '' OR team_id = ?1) AND id > ?2 AND `+embeddable+` ORDER BY id LIMIT ?3`, team, after, n)
 	if err != nil {
 		return nil, fmt.Errorf("list chunks: %w", err)
 	}
@@ -135,13 +138,14 @@ func (s *source) chunkPage(ctx context.Context, team string, after int64, n int)
 	return out, rows.Err()
 }
 
-// existing returns which of ids are chunks now.
+// existing returns which of ids are embeddable chunks now.
 func (s *source) existing(ctx context.Context, ids []int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.store.Reader().QueryContext(ctx, "SELECT id FROM chunks WHERE id IN "+in(len(ids)), anys(ids)...)
+	rows, err := s.store.Reader().QueryContext(ctx, "SELECT id FROM chunks WHERE id IN "+in(len(ids))+" AND "+embeddable,
+		anys(ids)...)
 	if err != nil {
 		return nil, fmt.Errorf("read chunks: %w", err)
 	}
@@ -181,6 +185,9 @@ func (s *source) enqueueResetAll(ctx context.Context) error {
 }
 
 func (s *source) archive(ctx context.Context) (string, error) { return s.store.ArchiveID(ctx) }
+
+// embeddable selects the chunks the vector index holds.
+const embeddable = "tier <> '" + string(store.TierMonitoring) + "'"
 
 func in(n int) string { return "(?" + strings.Repeat(", ?", n-1) + ")" }
 

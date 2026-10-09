@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/search/chunker"
 )
 
@@ -15,6 +16,15 @@ type message struct {
 	chunker.Message
 	revision int64
 	users    []string // author and mentioned users, as rendered
+}
+
+// page is one query's result: the rendered messages, and the row count and
+// last ts of the rows the query returned, which paging relies on because a
+// row that renders to nothing is still a row.
+type page struct {
+	msgs []message
+	rows int
+	last string // ts of the last row in query order; "" for no rows
 }
 
 // loader reads one conversation's messages and renders them.
@@ -27,37 +37,37 @@ type loader struct {
 // names caches display names per team for one drain.
 type names map[string]map[string]string
 
-const messageColumns = `ts, COALESCE(user_id, ''), text, revision,
-	CASE WHEN user_id IS NULL THEN raw ELSE '' END`
+const messageColumns = `ts, COALESCE(user_id, ''), text, revision, raw`
 
-func (l *loader) query(ctx context.Context, where string, args ...any) ([]message, error) {
+func (l *loader) query(ctx context.Context, where string, args ...any) (page, error) {
 	rows, err := l.db.QueryContext(ctx, "SELECT "+messageColumns+` FROM messages
 		WHERE team_id = ? AND conversation_id = ? AND deleted = 0 AND `+where,
 		append([]any{l.team, l.conv}, args...)...)
 	if err != nil {
-		return nil, fmt.Errorf("read messages of %s: %w", l.conv, err)
+		return page{}, fmt.Errorf("read messages of %s: %w", l.conv, err)
 	}
 	defer func() { _ = rows.Close() }()
 	type raw struct {
-		ts, user, text, botRaw string
-		revision               int64
+		ts, user, text, raw string
+		revision            int64
 	}
 	var got []raw
 	for rows.Next() {
 		var r raw
-		if err := rows.Scan(&r.ts, &r.user, &r.text, &r.revision, &r.botRaw); err != nil {
-			return nil, fmt.Errorf("read messages of %s: %w", l.conv, err)
+		if err := rows.Scan(&r.ts, &r.user, &r.text, &r.revision, &r.raw); err != nil {
+			return page{}, fmt.Errorf("read messages of %s: %w", l.conv, err)
 		}
 		got = append(got, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read messages of %s: %w", l.conv, err)
+		return page{}, fmt.Errorf("read messages of %s: %w", l.conv, err)
 	}
 	if len(got) == 0 {
-		return nil, nil
+		return page{}, nil
 	}
+	pg := page{rows: len(got), last: got[len(got)-1].ts}
 	if err := l.loadNames(ctx); err != nil {
-		return nil, err
+		return page{}, err
 	}
 	lo, hi := got[0].ts, got[0].ts
 	for _, r := range got {
@@ -65,29 +75,39 @@ func (l *loader) query(ctx context.Context, where string, args ...any) ([]messag
 	}
 	files, err := l.files(ctx, lo, hi)
 	if err != nil {
-		return nil, err
+		return page{}, err
 	}
-	msgs := make([]chunker.Message, len(got))
-	users := make([][]string, len(got))
-	for i, r := range got {
-		author := l.name(r.user)
-		if r.user == "" {
-			author = botName(r.botRaw)
-		} else {
-			users[i] = append(users[i], r.user)
+	// A message that renders to nothing is not content: it is left out, as
+	// a deleted one would be.
+	var msgs []chunker.Message
+	var out []message
+	for _, r := range got {
+		var users []string
+		if r.user != "" {
+			users = append(users, r.user)
 		}
 		mention := func(id string) string {
-			users[i] = append(users[i], id)
+			users = append(users, id)
 			return l.mention(id)
 		}
-		msgs[i] = chunker.Message{TS: r.ts, Author: r.user, Text: chunker.Render(author, r.text, files[r.ts], mention)}
+		m := parseRaw(r.raw)
+		author := l.mention(r.user)
+		if author == "" {
+			author = firstNonEmpty(m.botName(), r.user, "unknown")
+		}
+		text := chunker.Render(author, r.text, reads.Attachments(m.Attachments), files[r.ts], mention)
+		if text == "" {
+			continue
+		}
+		msgs = append(msgs, chunker.Message{TS: r.ts, Author: r.user, Text: text})
+		out = append(out, message{revision: r.revision, users: users})
 	}
 	chunker.Measure(msgs)
-	out := make([]message, len(got))
-	for i, r := range got {
-		out[i] = message{Message: msgs[i], revision: r.revision, users: users[i]}
+	for i := range out {
+		out[i].Message = msgs[i]
 	}
-	return out, nil
+	pg.msgs = out
+	return pg, nil
 }
 
 // messagesOf returns the chunker view; it aliases out's elements.
@@ -146,45 +166,49 @@ func (l *loader) loadNames(ctx context.Context) error {
 
 func (l *loader) mention(id string) string { return l.names[l.team][id] }
 
-func (l *loader) name(id string) string {
-	if n := l.names[l.team][id]; n != "" {
-		return n
-	}
-	if id == "" {
-		return "unknown"
-	}
-	return id
+// rawMessage is the part of a message's raw JSON the index renders.
+type rawMessage struct {
+	Username   string `json:"username"`
+	BotProfile struct {
+		Name string `json:"name"`
+	} `json:"bot_profile"`
+	BotID       string          `json:"bot_id"`
+	Attachments json.RawMessage `json:"attachments"`
 }
 
-// botName is a bot message's author label from its raw JSON.
-func botName(raw string) string {
-	var m struct {
-		Username   string `json:"username"`
-		BotProfile struct {
-			Name string `json:"name"`
-		} `json:"bot_profile"`
-		BotID string `json:"bot_id"`
-	}
+func parseRaw(raw string) rawMessage {
+	var m rawMessage
 	_ = json.Unmarshal([]byte(raw), &m)
-	for _, n := range []string{m.Username, m.BotProfile.Name, m.BotID} {
-		if n = strings.TrimSpace(n); n != "" {
-			return n
+	return m
+}
+
+// botName is a bot message's author label: username, bot profile name, or
+// bot id; "" for a member's message.
+func (m rawMessage) botName() string {
+	return firstNonEmpty(strings.TrimSpace(m.Username), strings.TrimSpace(m.BotProfile.Name), m.BotID)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
 		}
 	}
-	return "unknown"
+	return ""
 }
 
 // thread is every undeleted message of the thread, parent first.
 func (l *loader) thread(ctx context.Context, threadTS string) ([]message, error) {
-	return l.query(ctx, "thread_ts = ? ORDER BY ts", threadTS)
+	pg, err := l.query(ctx, "thread_ts = ? ORDER BY ts", threadTS)
+	return pg.msgs, err
 }
 
-// timeline reads top-level messages outside threads.
-func (l *loader) timelineBefore(ctx context.Context, ts string, limit int) ([]message, error) {
+// timeline reads top-level messages outside threads, limit rows a page.
+func (l *loader) timelineBefore(ctx context.Context, ts string, limit int) (page, error) {
 	return l.query(ctx, "thread_ts IS NULL AND ts < ? ORDER BY ts DESC LIMIT ?", ts, limit)
 }
 
-func (l *loader) timelineAfter(ctx context.Context, ts string, inclusive bool, limit int) ([]message, error) {
+func (l *loader) timelineAfter(ctx context.Context, ts string, inclusive bool, limit int) (page, error) {
 	op := ">"
 	if inclusive {
 		op = ">="
@@ -193,7 +217,8 @@ func (l *loader) timelineAfter(ctx context.Context, ts string, inclusive bool, l
 }
 
 func (l *loader) timelineAll(ctx context.Context) ([]message, error) {
-	return l.query(ctx, "thread_ts IS NULL ORDER BY ts")
+	pg, err := l.query(ctx, "thread_ts IS NULL ORDER BY ts")
+	return pg.msgs, err
 }
 
 // threadKeys lists the conversation's threads that have undeleted messages.

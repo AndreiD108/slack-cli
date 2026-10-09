@@ -20,7 +20,8 @@ const DefaultSearchLimit = 100
 // name conversations (id, name, #name, @member), DMs name members whose DM
 // and group DM conversations qualify. Since and Until are Slack ts bounds.
 // Limit 0 means the default with knee trimming; a set Limit returns the best
-// Limit chunks untrimmed.
+// Limit chunks untrimmed. Monitoring searches the monitoring tier alone, by
+// keyword only; it excludes IncludeUnjoined.
 type SearchQuery struct {
 	Query           string
 	Channels        []string
@@ -30,6 +31,7 @@ type SearchQuery struct {
 	Since           string
 	Until           string
 	IncludeUnjoined bool
+	Monitoring      bool
 	Limit           int
 }
 
@@ -45,6 +47,9 @@ func (q SearchQuery) Values() url.Values {
 	setNonEmpty(v, "until", q.Until)
 	if q.IncludeUnjoined {
 		v.Set("include_unjoined", "true")
+	}
+	if q.Monitoring {
+		v.Set("monitoring", "true")
 	}
 	setLimit(v, q.Limit)
 	return v
@@ -64,6 +69,15 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 		return q, err
 	}
 	q.IncludeUnjoined = unjoined != nil && *unjoined
+	monitoring, err := parseBool(v, "monitoring")
+	if err != nil {
+		return q, err
+	}
+	q.Monitoring = monitoring != nil && *monitoring
+	if q.Monitoring && q.IncludeUnjoined {
+		return q, failure.New(failure.Usage, "--monitoring and --include-unjoined do not combine",
+			"the monitoring tier spans joined and unjoined conversations; drop --include-unjoined")
+	}
 	if s := v.Get("limit"); s != "" {
 		if q.Limit, err = strconv.Atoi(s); err != nil || q.Limit < 1 {
 			return q, failure.New(failure.Usage, fmt.Sprintf("limit %q is not a positive number", s),
@@ -97,9 +111,18 @@ const (
 	UnitRun    = "run"    // consecutive top-level messages of one day
 )
 
+// Search tiers, as SearchResult.Tiers names them.
+const (
+	TierJoined     = "joined"     // conversations the login is in, left private channels included
+	TierUnjoined   = "unjoined"   // public channels the login is not in
+	TierMonitoring = "monitoring" // conversations that are nearly all bot output; keyword only
+)
+
 // SearchResult is the search reply.
 type SearchResult struct {
-	Status  string               `json:"status"`
+	Status string `json:"status"`
+	// Tiers names the index tiers the search covered.
+	Tiers   []string             `json:"tiers"`
 	Results []SearchConversation `json:"results"`
 	Footers []SearchFooter       `json:"footers"`
 	// Truncated is true when Dropped > 0 or RetrievalCapped is not empty.

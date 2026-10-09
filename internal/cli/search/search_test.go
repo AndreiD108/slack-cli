@@ -34,12 +34,13 @@ func run(t *testing.T, args ...string) (int, string) {
 
 func TestSearchUsage(t *testing.T) {
 	cases := map[string][]string{
-		"no words":     {"search"},
-		"blank words":  {"search", "  "},
-		"zero limit":   {"search", "x", "--limit", "0"},
-		"bad since":    {"search", "x", "--since", "yesterday"},
-		"bad until":    {"search", "x", "--until", "2026-13-01"},
-		"unknown flag": {"search", "x", "--nope"},
+		"no words":                 {"search"},
+		"blank words":              {"search", "  "},
+		"zero limit":               {"search", "x", "--limit", "0"},
+		"bad since":                {"search", "x", "--since", "yesterday"},
+		"bad until":                {"search", "x", "--until", "2026-13-01"},
+		"unknown flag":             {"search", "x", "--nope"},
+		"monitoring with unjoined": {"search", "x", "--monitoring", "--include-unjoined"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -55,6 +56,7 @@ func TestSearchReachesDaemon(t *testing.T) {
 		"words joined":   {"search", "deploy", "failed"},
 		"every filter":   {"search", "x", "--channel", "#general", "--dm", "Doe, Jane", "--user", "U1", "--kind", "dm,group_dm", "--since", "2026-10-01", "--until", "1791158400", "--include-unjoined", "--limit", "500"},
 		"prose accepted": {"--format", "prose", "search", "x"},
+		"monitoring":     {"search", "x", "--monitoring", "--channel", "#alerts"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, class := run(t, args...)

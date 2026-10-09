@@ -26,6 +26,10 @@ func TestReadFailuresBeforeTheDaemon(t *testing.T) {
 		{args: []string{"messages", "history", "C1", "--limit", "0"}, class: "usage", code: 2, step: "messages history --help"},
 		{args: []string{"conversations", "list", "--limit", "1001"}, class: "usage", code: 2},
 		{args: []string{"threads", "replies", "C1"}, class: "usage", code: 2},
+		{args: []string{"conversations", "monitoring", "C1", "yes"}, class: "usage", code: 2, step: "conversations monitoring --help"},
+		{args: []string{"conversations", "monitoring", "C1"}, class: "usage", code: 2},
+		{args: []string{"conversations", "monitoring", "C1", "on", "--consent-code", "x"}, class: "usage", code: 2},
+		{args: []string{"conversations", "monitoring", "C1", "on"}, class: "daemon", code: 8},
 		{args: []string{"conversations", "list"}, class: "daemon", code: 8},
 		{args: []string{"conversations", "get", "C1"}, class: "daemon", code: 8},
 		{args: []string{"conversations", "resolve", "#general"}, class: "daemon", code: 8},
@@ -51,10 +55,11 @@ func TestReadFailuresBeforeTheDaemon(t *testing.T) {
 func TestReadHelpNamesFieldInputs(t *testing.T) {
 	e := newEnv(t)
 	for args, wants := range map[string][]string{
-		"messages history --help":   {"thread_ts", "threads replies", "messages get", "next_cursor", "freshness"},
-		"threads replies --help":    {"replies_pending", "parent"},
-		"conversations list --help": {"input to messages history", "--kind channel|private|dm|group_dm"},
-		"members resolve --help":    {"never by position", "members get"},
+		"messages history --help":         {"thread_ts", "threads replies", "messages get", "next_cursor", "freshness"},
+		"threads replies --help":          {"replies_pending", "parent"},
+		"conversations list --help":       {"input to messages history", "--kind channel|private|dm|group_dm", "monitoring_override"},
+		"conversations monitoring --help": {"search --monitoring", "no consent code", "95% of at least 100"},
+		"members resolve --help":          {"never by position", "members get"},
 	} {
 		r := e.run(strings.Fields(args)...)
 		assert.Equal(t, 0, r.code, args)

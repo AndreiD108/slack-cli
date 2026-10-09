@@ -1,7 +1,6 @@
 package index
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,17 +63,14 @@ func (w *writer) exec(q string, args ...any) error {
 
 // conversation reads the kind and tier; ok is false when the row is gone.
 func (w *writer) conversation() (conversation, bool, error) {
-	var kind string
-	var joined bool
-	err := w.tx.SQL().QueryRowContext(w.tx.Context(), `SELECT kind, joined FROM conversations
-		WHERE team_id = ? AND id = ?`, w.team, w.conv).Scan(&kind, &joined)
-	if errors.Is(err, sql.ErrNoRows) {
+	c, err := w.tx.Conversation(w.team, w.conv)
+	if errors.Is(err, store.ErrNotFound) {
 		return conversation{}, false, nil
 	}
 	if err != nil {
-		return conversation{}, false, fmt.Errorf("read conversation %s: %w", w.conv, err)
+		return conversation{}, false, err
 	}
-	return conversation{kind: store.Kind(kind), tier: store.TierOf(store.Kind(kind), joined)}, true, nil
+	return conversation{kind: c.Kind, tier: c.Tier()}, true, nil
 }
 
 func (w *writer) backlog(chunkID int64, hash, op string) error {
@@ -106,6 +102,8 @@ type identity struct {
 // replace makes the chunks matching where (a condition on chunks' columns)
 // exactly rows: unchanged ids stay, changed ones are updated, missing ones
 // are deleted. Changed and new ids queue as add, deleted ids as remove.
+// Monitoring chunks are never added: one that just entered the tier queues
+// a remove instead, so its vector goes.
 func (w *writer) replace(c conversation, where string, args []any, rows []built) error {
 	q := `SELECT id, container, container_key, ordinal, hash, tier FROM chunks
 		WHERE team_id = ? AND conversation_id = ? AND ` + where
@@ -134,7 +132,14 @@ func (w *writer) replace(c conversation, where string, args []any, rows []built)
 		if err != nil {
 			return err
 		}
-		if !ok || prev.hash != b.chunk.Hash || prev.tier != string(c.tier) {
+		switch {
+		case c.tier == store.TierMonitoring:
+			if ok && prev.tier != string(store.TierMonitoring) {
+				if err := w.backlog(chunkID, "", "remove"); err != nil {
+					return err
+				}
+			}
+		case !ok || prev.hash != b.chunk.Hash || prev.tier != string(c.tier):
 			if err := w.backlog(chunkID, b.chunk.Hash, "add"); err != nil {
 				return err
 			}
@@ -198,7 +203,8 @@ func (w *writer) upsert(c conversation, b built, prev stored, exists bool) (int6
 }
 
 // moveTier moves the conversation's chunks to its current tier and kind,
-// and queues each moved chunk so the vector copy follows.
+// and queues each moved chunk so the vector copy follows: an add, or a
+// remove when the chunks entered the monitoring tier.
 func (w *writer) moveTier(c conversation) error {
 	rows, err := w.tx.SQL().QueryContext(w.tx.Context(), `UPDATE chunks SET tier = ?, conversation_kind = ?
 		WHERE team_id = ? AND conversation_id = ? AND (tier <> ?1 OR conversation_kind <> ?2) RETURNING id, hash`,
@@ -222,8 +228,12 @@ func (w *writer) moveTier(c conversation) error {
 	if err := rows.Close(); err != nil {
 		return fmt.Errorf("move chunks of %s: %w", w.conv, err)
 	}
+	op := "add"
+	if c.tier == store.TierMonitoring {
+		op = "remove"
+	}
 	for _, m := range all {
-		if err := w.backlog(m.id, m.hash, "add"); err != nil {
+		if err := w.backlog(m.id, m.hash, op); err != nil {
 			return err
 		}
 	}

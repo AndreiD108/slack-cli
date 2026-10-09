@@ -28,8 +28,21 @@ in meaning that share no word with the query, merged into one ranking; a
 footer says when that semantic part did not run.
 
 Scope: by default every joined channel, private channel (left ones too),
-DM, and group DM. --include-unjoined adds public channels the login is not
-in; a --channel that names one searches it without the flag.
+DM, and group DM, except monitoring conversations. --include-unjoined adds
+public channels the login is not in; a --channel that names one searches it
+without the flag.
+
+Monitoring conversations (alert feeds, deploy and CI notifications: nearly
+every stored message is a bot post; ` + "`conversations get`" + ` shows
+monitoring true, ` + "`conversations monitoring`" + ` overrides it) are
+searched only by --monitoring, which searches them alone, by keyword only
+(no semantic part), with the same filters. Attachment cards are indexed:
+an alert's title, text, and fields match. Use it for "did X alert fire",
+"which build failed", "when did the deploy run". --monitoring with
+--include-unjoined is a usage error: the monitoring tier already covers
+channels the login is not in; so is a --channel naming a conversation that
+is not monitoring. A --channel naming a monitoring conversation searches it
+without the flag.
 
 Filters (repeat a flag for alternatives; different flags must all hold):
   --channel <conversation>  an id, name, #name, or @member (that member's DM),
@@ -50,6 +63,8 @@ where relevance drops sharply. --limit N returns the best N, untrimmed.
 Reply:
   status            ok; degraded: results, but a match may be missing right
                     now (footers say where); no_match: no results
+  tiers             the index tiers searched: joined, unjoined, monitoring;
+                    a no_match with tiers [joined] may be a monitoring hit
   results[]         conversations, best match first: conversation, kind,
                     name, members (DM and group DM participants), weeks[]
     weeks[]         ISO week (UTC): week (2026-W41), from, to, days[]
@@ -110,12 +125,16 @@ func NewCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringVar(&since, "since", "", "oldest message: Slack ts, unix seconds, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message: Slack ts, unix seconds, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().BoolVar(&q.IncludeUnjoined, "include-unjoined", false, "also search public channels the login is not in")
+	cmd.Flags().BoolVar(&q.Monitoring, "monitoring", false, "search only monitoring conversations (alert feeds), keyword only")
 	cmd.Flags().IntVar(&q.Limit, "limit", 0, "return the best N matches, untrimmed (default: up to 100, trimmed)")
 	command.FiniteProse(cmd, "search", func(cmd *cobra.Command, args []string) (wire.SearchResult, error) {
 		var zero wire.SearchResult
 		q.Query = strings.TrimSpace(strings.Join(args, " "))
 		if q.Query == "" {
 			return zero, command.UsageError(cmd, "the search query is empty")
+		}
+		if q.Monitoring && q.IncludeUnjoined {
+			return zero, command.UsageError(cmd, "--monitoring already covers channels the login is not in; drop --include-unjoined")
 		}
 		if cmd.Flags().Changed("limit") && q.Limit < 1 {
 			return zero, command.UsageError(cmd, fmt.Sprintf("--limit %d is not 1 or more", q.Limit))

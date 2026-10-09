@@ -13,7 +13,7 @@ import (
 
 // Version is stored per workspace; a different stored value rebuilds that
 // workspace's chunks. Bump it on any change to the emitted chunks.
-const Version = 1
+const Version = 2
 
 // Tunables, in o200k_base tokens.
 const (

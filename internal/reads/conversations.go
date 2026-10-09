@@ -156,7 +156,10 @@ func (r *Reader) ConversationRecords(ctx context.Context, s Scope, rows []store.
 		rec := wire.Conversation{
 			ID: c.ID, Name: c.Name, Kind: string(c.Kind), Joined: c.Joined, Archived: c.Archived,
 			Topic: c.Topic, Purpose: c.Purpose, External: c.ExtShared, Created: unix(c.Created),
-			MemberCount: memberCount(c.Raw),
+			MemberCount: memberCount(c.Raw), Monitoring: c.Monitored(),
+		}
+		if c.Monitoring != store.MonitoringAuto {
+			rec.MonitoringOverride = string(c.Monitoring)
 		}
 		switch c.Kind {
 		case store.KindDM:

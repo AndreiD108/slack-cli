@@ -2,6 +2,7 @@ package fakeslack
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -50,6 +51,24 @@ type SimMessage struct {
 	Edited    string // ts of the last edit; "" when never edited
 	Reactions []SimReaction
 	Files     []SimFile
+	// BotID marks a bot post (the message carries bot_id); Attachments are
+	// raw Slack attachment objects, such as an alert card.
+	BotID       string
+	Attachments []map[string]any
+}
+
+// Card is an alert-style attachment: a title, text, and fields, as alert
+// bots post them.
+func Card(title, text string, fields map[string]string) map[string]any {
+	card := map[string]any{"title": title, "text": text, "fallback": title, "color": "danger"}
+	fs := make([]any, 0, len(fields))
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		fs = append(fs, map[string]any{"title": k, "value": fields[k], "short": true})
+	}
+	if len(fs) > 0 {
+		card["fields"] = fs
+	}
+	return card
 }
 
 // SimReaction is one emoji on a message and the members who added it.
@@ -76,6 +95,16 @@ func (m SimMessage) object() map[string]any {
 			fs[i] = f.object()
 		}
 		o["files"] = fs
+	}
+	if m.BotID != "" {
+		o["bot_id"] = m.BotID
+	}
+	if len(m.Attachments) > 0 {
+		as := make([]any, len(m.Attachments))
+		for i, a := range m.Attachments {
+			as[i] = a
+		}
+		o["attachments"] = as
 	}
 	return o
 }

@@ -32,7 +32,7 @@ content/                      conversations, members, messages, threads, reactio
   content.go                  Deps, NewGroups, tri-state flags
   content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
   content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
-  conversations.go            conversations list (filters, cursor), get, resolve
+  conversations.go            conversations list (filters, cursor), get, resolve, monitoring on|off|auto (local, no consent)
   conversations_write.go      conversations open (--member, DM/group DM), join, leave
   helpers_test.go             CLI env over a temp registry, run and failure helpers
   members.go                  members list (filters, cursor), get, resolve
@@ -46,7 +46,7 @@ command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code; FlagError names --full's reads
   full.go                     AcceptFull: --full on messages history/get and threads replies (full stored record); FullHelp
-  io.go                       daemon GET/POST helpers: Get/Fetch, Write (unanswered → attempts get), WriteFlags, ListFlags, reads/writes help
+  io.go                       daemon GET/POST helpers: Get/Fetch, Post (local setting), Write (unanswered → attempts get), WriteFlags, ListFlags, help
   prose.go                    FiniteProse: finite command that also renders --format prose from the same payload
   reload.go                   Reload/DaemonReload: daemon reload after a registry write, reported never failed
   time.go                     ParseTime: --since/--until as Slack ts, unix seconds, RFC 3339, or date → 6-digit ts
@@ -75,10 +75,11 @@ personal/                     `saved`, `reminders`, `read`, `sections` groups: L
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
 search/                       `search`: keyword (+ semantic, with the vector addon) search over the archive; JSON envelope or --format prose
-  prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines (incl. semantic)
+  monitoring_integration_test.go  (integration) bot-card channel classifies monitoring; default excludes, --monitoring finds; override off/auto
+  prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines (status, tiers, semantic)
   prose_test.go               byte-exact prose for results with padding and files, and for no_match
-  search.go                   NewCommand, filters, --limit, agent help (envelope fields, footers, truncation)
   restart_integration_test.go (integration) daemon restart over fakeslack: startup gap reconciled, search ok, no footer, no gaps field
+  search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, agent help (scope, tiers, footers, truncation)
   search_integration_test.go  (integration) real daemon over fakeslack (restartable env): scope, unjoined, thread unit, no_match, prose, sync off
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
 sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon)

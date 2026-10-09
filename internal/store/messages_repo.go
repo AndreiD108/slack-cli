@@ -25,8 +25,11 @@ type Message struct {
 	Deleted      bool
 	ReplyCount   int
 	LatestReply  string
-	Raw          json.RawMessage
-	Revision     int64
+	// BotPost: a bot's message with no quote, link, or app attachment; the
+	// messages the monitoring rule counts.
+	BotPost  bool
+	Raw      json.RawMessage
+	Revision int64
 }
 
 // sameContent reports whether a write of m onto stored changes nothing.
@@ -77,16 +80,16 @@ func (t *TeamTx) upsertMessage(m Message) (changed, superseded bool, err error) 
 		op = OpEdit
 	}
 	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, user_id, subtype, text,
-			blocks, files, edited_ts, reply_count, latest_reply, raw, revision, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+			blocks, files, edited_ts, reply_count, latest_reply, bot_post, raw, revision, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
 		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET thread_ts = excluded.thread_ts,
 			user_id = excluded.user_id, subtype = excluded.subtype, text = excluded.text, blocks = excluded.blocks,
 			files = excluded.files, edited_ts = excluded.edited_ts, reply_count = excluded.reply_count,
-			latest_reply = excluded.latest_reply, raw = excluded.raw, revision = messages.revision + 1,
-			updated_at = excluded.updated_at`,
+			latest_reply = excluded.latest_reply, bot_post = excluded.bot_post, raw = excluded.raw,
+			revision = messages.revision + 1, updated_at = excluded.updated_at`,
 		t.team, m.Conversation, m.TS, nullable(m.ThreadTS), nullable(m.User), nullable(m.Subtype), m.Text,
 		nullableJSON(m.Blocks), nullableJSON(m.Files), nullable(m.EditedTS), m.ReplyCount, nullable(m.LatestReply),
-		rawJSON(m.Raw), t.now.UnixMilli()); err != nil {
+		boolInt(m.BotPost), rawJSON(m.Raw), t.now.UnixMilli()); err != nil {
 		return false, false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
 	}
 	return true, false, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
@@ -111,7 +114,7 @@ func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) 
 	if _, err := t.exec(`INSERT INTO messages (team_id, conversation_id, ts, thread_ts, deleted, revision, updated_at)
 		VALUES (?, ?, ?, ?, 1, 1, ?)
 		ON CONFLICT (team_id, conversation_id, ts) DO UPDATE SET deleted = 1, text = '', blocks = NULL,
-			files = NULL, raw = '{}', revision = messages.revision + 1, updated_at = excluded.updated_at`,
+			files = NULL, bot_post = 0, raw = '{}', revision = messages.revision + 1, updated_at = excluded.updated_at`,
 		t.team, conversation, ts, nullable(threadTS), t.now.UnixMilli()); err != nil {
 		return false, fmt.Errorf("delete message %s/%s: %w", conversation, ts, err)
 	}
@@ -191,16 +194,16 @@ func (s *Store) Message(ctx context.Context, team, conversation, ts string) (Mes
 }
 
 const messageQuery = `SELECT COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,
-	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), raw, revision
+	blocks, files, COALESCE(edited_ts, ''), deleted, reply_count, COALESCE(latest_reply, ''), bot_post, raw, revision
 	FROM messages WHERE team_id = ? AND conversation_id = ? AND ts = ?`
 
 func scanMessage(row *sql.Row, conversation, ts string) (Message, error) {
 	m := Message{Conversation: conversation, TS: ts}
 	var blocks, files sql.NullString
-	var deleted int
+	var deleted, botPost int
 	var raw string
 	err := row.Scan(&m.ThreadTS, &m.User, &m.Subtype, &m.Text, &blocks, &files, &m.EditedTS, &deleted,
-		&m.ReplyCount, &m.LatestReply, &raw, &m.Revision)
+		&m.ReplyCount, &m.LatestReply, &botPost, &raw, &m.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, fmt.Errorf("message %s/%s: %w", conversation, ts, ErrNotFound)
 	}
@@ -213,7 +216,7 @@ func scanMessage(row *sql.Row, conversation, ts string) (Message, error) {
 	if files.Valid {
 		m.Files = json.RawMessage(files.String)
 	}
-	m.Deleted, m.Raw = deleted == 1, json.RawMessage(raw)
+	m.Deleted, m.BotPost, m.Raw = deleted == 1, botPost == 1, json.RawMessage(raw)
 	return m, nil
 }
 

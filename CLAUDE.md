@@ -31,7 +31,8 @@ internal/                application packages
     apply_test.go        message kinds, duplicates, older edit, reply order, unknown message → gap, membership, unknown conversation
     conversations.go     membership (own only), joined/left/created/rename/archive, im/mpim open; id-or-object channel field
     conversations_test.go  created/joined/archive, private-channel equivalents, im and group-DM opens
-    convert.go           Slack conversation/user/message → store rows, reactions, file metadata; WriteMessage
+    convert.go           Slack conversation/user/message → store rows, reactions, file metadata, bot_post; WriteMessage
+    convert_test.go      bot_post: bot message without quote/link/app attachment; members and link posts excluded
     messages.go          message, message_changed/deleted/replied; parent reply state; live checkpoint; event-only keys stripped
     slack.go             Slack() registry, reactions, user_change/team_join, known, openGap (joined, inside coverage)
   attach/                file bodies to and from Slack: external upload + share, download to a path; bodies never stored
@@ -180,7 +181,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 16 (blocks dropped from messages, attachments summarized, watch events carry the record not the payload, --full, search messages are records, footer count, saved times RFC 3339 only).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 17 (search --monitoring and tiers, conversation monitoring fields and override route).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

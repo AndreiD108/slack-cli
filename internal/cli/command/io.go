@@ -134,6 +134,24 @@ func WriteWithin[T any](cmd *cobra.Command, daemon Daemon, path, attemptID strin
 	return nil, err
 }
 
+// Post sends a bodiless POST for the command's login and returns the decoded
+// reply: a local setting change, not a Slack write, so no consent code or
+// attempt id travels with it.
+func Post[T any](cmd *cobra.Command, daemon Daemon, path string, v url.Values) (any, error) {
+	c, err := daemon()
+	if err != nil {
+		return nil, err
+	}
+	if len(v) > 0 {
+		path += "?" + v.Encode()
+	}
+	var reply T
+	if err := c.Do(cmd.Context(), client.Call{Method: http.MethodPost, Path: path, Login: Login(cmd)}, &reply); err != nil {
+		return nil, err
+	}
+	return reply, nil
+}
+
 // Get sends a GET for the command's login and decodes the reply into out.
 func Get(cmd *cobra.Command, daemon Daemon, path string, v url.Values, out any) error {
 	c, err := daemon()

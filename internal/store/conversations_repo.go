@@ -26,7 +26,11 @@ type Conversation struct {
 	Archived  bool
 	ExtShared bool
 	Created   int64 // Slack's unix seconds
-	Raw       json.RawMessage
+	// Monitoring is the login's setting; MonitoringAuto the rule's latest
+	// result. Monitored() combines them; Tier() derives the search tier.
+	Monitoring     Monitoring
+	MonitoringAuto bool
+	Raw            json.RawMessage
 }
 
 // UpsertConversation stores Slack's view of a conversation. The joined flag
@@ -36,8 +40,9 @@ type Conversation struct {
 func (t *TeamTx) UpsertConversation(c Conversation) error {
 	var oldKind Kind
 	var joined int
-	err := t.queryRow("SELECT kind, joined FROM conversations WHERE team_id = ? AND id = ?", t.team, c.ID).
-		Scan(&oldKind, &joined)
+	var monitoring bool
+	err := t.queryRow("SELECT kind, joined, "+monitoredExpr+" FROM conversations WHERE team_id = ? AND id = ?", t.team, c.ID).
+		Scan(&oldKind, &joined, &monitoring)
 	isNew := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !isNew {
 		return fmt.Errorf("upsert conversation %s: %w", c.ID, err)
@@ -58,7 +63,7 @@ func (t *TeamTx) UpsertConversation(c Conversation) error {
 			return err
 		}
 		t.MarkCoverage()
-	} else if TierOf(oldKind, joined == 1) != TierOf(c.Kind, joined == 1) {
+	} else if TierOf(oldKind, joined == 1, monitoring) != TierOf(c.Kind, joined == 1, monitoring) {
 		if err := t.enqueue(t.team, c.ID, "", "", OpTier); err != nil {
 			return err
 		}
@@ -84,31 +89,50 @@ func (t *TeamTx) SetMembers(conversation string, users []string) error {
 
 // Conversation reads one conversation.
 func (s *Store) Conversation(ctx context.Context, team, id string) (Conversation, error) {
-	return scanConversation(s.reader.QueryRowContext(ctx, conversationQuery, team, id), id)
+	return scanOneConversation(s.reader.QueryRowContext(ctx, conversationQuery, team, id), id)
 }
 
 // Conversation reads one conversation inside the transaction.
-func (t *TeamTx) Conversation(id string) (Conversation, error) {
-	return scanConversation(t.queryRow(conversationQuery, t.team, id), id)
+func (t *TeamTx) Conversation(id string) (Conversation, error) { return t.Tx.Conversation(t.team, id) }
+
+// Conversation reads one of team's conversations inside the transaction.
+func (t *Tx) Conversation(team, id string) (Conversation, error) {
+	return scanOneConversation(t.queryRow(conversationQuery, team, id), id)
 }
 
-const conversationQuery = `SELECT kind, name, topic, purpose, dm_user_id, joined, archived, is_ext_shared, created, raw
-	FROM conversations WHERE team_id = ? AND id = ?`
+const conversationColumns = `kind, name, topic, purpose, dm_user_id, joined, archived, is_ext_shared, created,
+	monitoring, monitoring_auto, raw`
 
-func scanConversation(row *sql.Row, id string) (Conversation, error) {
-	c := Conversation{ID: id}
+const conversationQuery = "SELECT " + conversationColumns + " FROM conversations WHERE team_id = ? AND id = ?"
+
+type scanner interface{ Scan(...any) error }
+
+// scanConversation fills c from a conversationColumns row; lead receives
+// the columns selected before them.
+func scanConversation(row scanner, c *Conversation, lead ...any) error {
 	var dmUser sql.NullString
-	var joined, archived, shared int
+	var joined, archived, shared, auto int
 	var raw string
-	err := row.Scan(&c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared, &c.Created, &raw)
+	err := row.Scan(append(lead, &c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared,
+		&c.Created, &c.Monitoring, &auto, &raw)...)
+	if err != nil {
+		return err
+	}
+	c.DMUserID, c.Joined, c.Archived, c.ExtShared = dmUser.String, joined == 1, archived == 1, shared == 1
+	c.MonitoringAuto = auto == 1
+	c.Raw = json.RawMessage(raw)
+	return nil
+}
+
+func scanOneConversation(row *sql.Row, id string) (Conversation, error) {
+	c := Conversation{ID: id}
+	err := scanConversation(row, &c)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Conversation{}, fmt.Errorf("conversation %s: %w", id, ErrNotFound)
 	}
 	if err != nil {
 		return Conversation{}, fmt.Errorf("read conversation %s: %w", id, err)
 	}
-	c.DMUserID, c.Joined, c.Archived, c.ExtShared = dmUser.String, joined == 1, archived == 1, shared == 1
-	c.Raw = json.RawMessage(raw)
 	return c, nil
 }
 
@@ -136,8 +160,7 @@ type ConversationFilter struct {
 
 // Conversations lists the team's conversations that match f.
 func (s *Store) Conversations(ctx context.Context, team string, f ConversationFilter) ([]Conversation, error) {
-	q := `SELECT id, kind, name, topic, purpose, dm_user_id, joined, archived, is_ext_shared, created, raw
-		FROM conversations WHERE team_id = ?`
+	q := "SELECT id, " + conversationColumns + " FROM conversations WHERE team_id = ?"
 	args := []any{team}
 	q, args = inList(q, args, "id", f.IDs)
 	kinds := make([]string, len(f.Kinds))
@@ -173,15 +196,9 @@ func (s *Store) Conversations(ctx context.Context, team string, f ConversationFi
 	var out []Conversation
 	for rows.Next() {
 		var c Conversation
-		var dmUser sql.NullString
-		var joined, archived, shared int
-		var raw string
-		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.Topic, &c.Purpose, &dmUser, &joined, &archived, &shared,
-			&c.Created, &raw); err != nil {
+		if err := scanConversation(rows, &c, &c.ID); err != nil {
 			return nil, fmt.Errorf("list conversations: %w", err)
 		}
-		c.DMUserID, c.Joined, c.Archived, c.ExtShared = dmUser.String, joined == 1, archived == 1, shared == 1
-		c.Raw = json.RawMessage(raw)
 		out = append(out, c)
 	}
 	return out, rows.Err()
