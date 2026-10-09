@@ -27,15 +27,22 @@ auth/                         `auth` group: login (human), list, status, use, re
   terminal_linux_test.go      PTY: line read, echo restored after cancel before and during the read
   termios_darwin.go           termios ioctl constants (macOS)
   termios_linux.go            termios ioctl constants (Linux)
-content/                      read groups: conversations, members, messages, threads (daemon GETs, freshness help)
+content/                      conversations, members, messages, threads, reactions, attempts: reads (GETs) and consented writes
+  attempts.go                 attempts get: one write attempt and its recorded outcome
   content.go                  Deps, NewGroups, shared reads/freshness help, fetch, tri-state flags, --since/--until parsing
   content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
   content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
   conversations.go            conversations list (filters, cursor), get, resolve
+  conversations_write.go      conversations open (--member, DM/group DM), join, leave
   helpers_test.go             CLI env over a temp registry, run and failure helpers
   members.go                  members list (filters, cursor), get, resolve
   messages.go                 messages history (--since/--until), messages get, threads replies
+  messages_write.go           messages send, reply (--broadcast), edit, delete
+  mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
+  reactions.go                reactions add/remove <conversation> <ts> <name>
   time_test.go                --since/--until: Slack ts, RFC 3339, date (end of day for --until)
+  writes.go                   write help, consent + --attempt-id flags, write[T] (unanswered IPC → attempts get), --blocks
+  writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help
 command/                      helpers shared by root and group packages
   command.go                  Finite (Kinded overrides kind)/Stream/Service/Human modes, --login, Group, Report, UsageError
   consent.go                  RequireConsent for mutations and login removal; reads reject --consent-code

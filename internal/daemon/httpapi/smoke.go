@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/AndreiD108/slack-cli/internal/consent"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // smokeMethods are the Slack methods the smoke harness may call raw, to make
@@ -40,7 +40,9 @@ type SmokeFeed interface {
 // SmokeRoutes registers the smoke-only endpoints. The daemon calls it only
 // under a smoke root.
 func SmokeRoutes(mux *http.ServeMux, sessions *session.Manager, feed SmokeFeed) {
-	mux.Handle("POST "+wire.PathSmokeCall, consent.Require(sessions, session.LoginOf, sessions.Route(smokeCall)))
+	mux.Handle("POST "+wire.PathSmokeCall, sessions.Consented(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime, _ store.Scope) {
+		smokeCall(w, r, rt)
+	}))
 	mux.Handle("POST "+wire.PathSmokeFeedDrop, sessions.Route(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
 		wire.WriteJSON(w, http.StatusOK, wire.SmokeFeedDrop{Dropped: feed.DropFeed(rt)})
 	}))

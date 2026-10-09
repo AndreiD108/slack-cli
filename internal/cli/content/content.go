@@ -1,6 +1,7 @@
-// Package content holds the read command groups: conversations, members,
-// messages, and threads. Every leaf asks the daemon, which answers from the
-// local archive and never from Slack.
+// Package content holds the content command groups: conversations, members,
+// messages, threads, reactions, and attempts. Reads answer from the daemon's
+// local archive and never from Slack; writes go to Slack through the daemon
+// behind the consent code.
 package content
 
 import (
@@ -26,9 +27,13 @@ type Deps struct {
 	Daemon func() (*client.Client, error)
 }
 
-// NewGroups builds the conversations, members, messages, and threads groups.
+// NewGroups builds the conversations, members, messages, threads, reactions,
+// and attempts groups.
 func NewGroups(deps Deps) []*cobra.Command {
-	return []*cobra.Command{conversationsGroup(deps), membersGroup(deps), messagesGroup(deps), threadsGroup(deps)}
+	return []*cobra.Command{
+		conversationsGroup(deps), membersGroup(deps), messagesGroup(deps), threadsGroup(deps),
+		reactionsGroup(deps), attemptsGroup(deps),
+	}
 }
 
 // readsHelp ends every read leaf's help.

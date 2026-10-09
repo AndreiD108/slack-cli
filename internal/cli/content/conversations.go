@@ -20,11 +20,13 @@ DM's members, they come from its name: id is empty for a handle the archive
 does not know.`
 
 func conversationsGroup(deps Deps) *cobra.Command {
-	g := command.Group("conversations", "List, inspect, and resolve conversations in the archive",
+	g := command.Group("conversations", "List, inspect, and resolve conversations; open, join, and leave",
 		`Channels, private channels, DMs, and group DMs the archive knows: every
 conversation the login is in, plus public channels it is not in. Commands
-take conversation ids; turn a name into an id with `+"`conversations resolve`"+`.`)
-	g.AddCommand(conversationsListCmd(deps), conversationsGetCmd(deps), conversationsResolveCmd(deps))
+take conversation ids; turn a name into an id with `+"`conversations resolve`"+`.
+open, join, and leave change Slack and need the consent code.`)
+	g.AddCommand(conversationsListCmd(deps), conversationsGetCmd(deps), conversationsResolveCmd(deps),
+		conversationOpenCmd(deps), conversationMembershipCmd(deps, true), conversationMembershipCmd(deps, false))
 	return g
 }
 

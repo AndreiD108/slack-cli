@@ -17,6 +17,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/mutate"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -59,6 +60,15 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	if err := db.Write(ctx, func(tx *store.Tx) error {
+		n, err := tx.UncertainOpenAttempts()
+		if n > 0 {
+			opts.Log.Warn("mutation attempts left open by the last run are now uncertain", "count", n)
+		}
+		return err
+	}); err != nil {
+		return err
+	}
 
 	sessions := session.New(ctx, session.Options{
 		Auth:      auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
@@ -72,7 +82,8 @@ func Run(ctx context.Context, opts Options) error {
 		events = bus.New()
 	}
 	smoke := config.SmokeRoot(paths, os.Getenv)
-	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: apply.New(db, events, apply.Slack()), Bus: events}
+	applier := apply.New(db, events, apply.Slack())
+	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: applier, Bus: events}
 	if smoke {
 		syncOpts.KeepFrames = smokeFrames
 	}
@@ -120,6 +131,11 @@ func Run(ctx context.Context, opts Options) error {
 	content.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)
+	mutations := &httpapi.Mutations{
+		Consented: sessions.Consented, Scope: scope,
+		Mutator: &mutate.Mutator{Store: db, Reads: reader, Applier: applier, Log: opts.Log},
+	}
+	mutations.Routes(mux)
 	if smoke {
 		httpapi.SmokeRoutes(mux, sessions, syncer)
 		opts.Log.Info("smoke endpoints enabled")

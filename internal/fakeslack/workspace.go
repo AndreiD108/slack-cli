@@ -21,6 +21,7 @@ type Workspace struct {
 	convs    []*simConv
 	users    []string
 	unlisted []string
+	clock    int64 // last ts handed out, in microseconds
 }
 
 // SimConversation describes one conversation of a Workspace.
@@ -41,10 +42,17 @@ type SimConversation struct {
 
 // SimMessage is one message; TS must be unique in its conversation.
 type SimMessage struct {
-	TS     string
-	User   string
-	Text   string
-	Edited string // ts of the last edit; "" when never edited
+	TS        string
+	User      string
+	Text      string
+	Edited    string // ts of the last edit; "" when never edited
+	Reactions []SimReaction
+}
+
+// SimReaction is one emoji on a message and the members who added it.
+type SimReaction struct {
+	Name  string
+	Users []string
 }
 
 func (m SimMessage) object() map[string]any {
@@ -52,12 +60,20 @@ func (m SimMessage) object() map[string]any {
 	if m.Edited != "" {
 		o["edited"] = map[string]any{"user": m.User, "ts": m.Edited}
 	}
+	if len(m.Reactions) > 0 {
+		rs := make([]any, len(m.Reactions))
+		for i, r := range m.Reactions {
+			rs[i] = map[string]any{"name": r.Name, "users": r.Users, "count": len(r.Users)}
+		}
+		o["reactions"] = rs
+	}
 	return o
 }
 
 type simConv struct {
 	SimConversation
 	messages []*simMsg // ascending ts
+	left     bool      // im or mpim the session left
 }
 
 type simMsg struct {
@@ -132,6 +148,10 @@ func (w *Workspace) Edit(conv, ts, text, edited string) {
 func (w *Workspace) Delete(conv, ts string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.deleteLocked(conv, ts)
+}
+
+func (w *Workspace) deleteLocked(conv, ts string) {
 	c := w.conv(conv)
 	c.messages = slices.DeleteFunc(c.messages, func(m *simMsg) bool { return m.TS == ts })
 	for _, p := range c.messages {
@@ -240,29 +260,37 @@ func (w *Workspace) counts(Request) any {
 	return map[string]any{"ok": true, "channels": out["channels"], "ims": out["ims"], "mpims": out["mpims"]}
 }
 
-func (c *simConv) member() bool { return c.Member || c.Kind == "im" || c.Kind == "mpim" }
+func (c *simConv) member() bool {
+	return c.Member || ((c.Kind == "im" || c.Kind == "mpim") && !c.left)
+}
 
 func (w *Workspace) list(r Request) any {
 	var objs []any
 	for _, c := range w.convs {
-		if (c.Kind == "private" || c.Kind == "im" || c.Kind == "mpim") && !c.member() {
-			continue
+		if c.visible() {
+			objs = append(objs, c.object())
 		}
-		o := map[string]any{"id": c.ID, "created": c.Created, "is_archived": false}
-		switch c.Kind {
-		case "im":
-			o["is_im"], o["user"] = true, c.Peer
-		case "mpim":
-			o["is_mpim"], o["is_group"], o["is_private"], o["name"] = true, true, true, c.Name
-		default:
-			o["is_channel"], o["is_private"], o["is_member"], o["name"] = true, c.Kind == "private", c.Member, c.Name
-			o["topic"] = map[string]any{"value": "topic of " + c.Name}
-			o["purpose"] = map[string]any{"value": "purpose of " + c.Name}
-		}
-		objs = append(objs, o)
 	}
 	page, next := pageOf(objs, r)
 	return map[string]any{"ok": true, "channels": page, "response_metadata": map[string]any{"next_cursor": next}}
+}
+
+// visible reports whether Slack shows the conversation to the session.
+func (c *simConv) visible() bool { return c.Kind == "channel" || c.member() }
+
+func (c *simConv) object() map[string]any {
+	o := map[string]any{"id": c.ID, "created": c.Created, "is_archived": false}
+	switch c.Kind {
+	case "im":
+		o["is_im"], o["user"] = true, c.Peer
+	case "mpim":
+		o["is_mpim"], o["is_group"], o["is_private"], o["name"] = true, true, true, c.Name
+	default:
+		o["is_channel"], o["is_private"], o["is_member"], o["name"] = true, c.Kind == "private", c.Member, c.Name
+		o["topic"] = map[string]any{"value": "topic of " + c.Name}
+		o["purpose"] = map[string]any{"value": "purpose of " + c.Name}
+	}
+	return o
 }
 
 func (w *Workspace) usersList(r Request) any {
@@ -322,17 +350,19 @@ func (w *Workspace) replies(r Request) any {
 	if refused != nil {
 		return refused
 	}
-	ts, oldest := r.Form.Get("ts"), r.Form.Get("oldest")
+	ts, oldest, latest := r.Form.Get("ts"), r.Form.Get("oldest"), r.Form.Get("latest")
+	inclusive := r.Form.Get("inclusive") == "true"
 	for _, p := range c.messages {
-		if p.TS != ts {
+		// Slack answers the whole thread for the ts of any message in it.
+		if p.TS != ts && !slices.ContainsFunc(p.replies, func(m SimMessage) bool { return m.TS == ts }) {
 			continue
 		}
 		var objs []any
-		if oldest == "" || compareTS(p.TS, oldest) > 0 {
+		if inRange(p.TS, oldest, latest, inclusive) {
 			objs = append(objs, p.object())
 		}
 		for _, rep := range p.replies {
-			if oldest == "" || compareTS(rep.TS, oldest) > 0 {
+			if inRange(rep.TS, oldest, latest, inclusive) {
 				o := rep.object()
 				o["thread_ts"] = p.TS
 				objs = append(objs, o)

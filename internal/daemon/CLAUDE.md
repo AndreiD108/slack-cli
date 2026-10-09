@@ -22,8 +22,9 @@ httpapi/                      routes and middleware; route types live in ipc/wir
   content.go                  Content: read routes (conversations, members, messages, threads) for the request's login
   daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
+  mutations.go                Mutations: consented POST write routes → mutate.Mutator; GET /v1/attempts/get
   middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
-  smoke.go                    SmokeRoutes: call allow-listed method (consent); POST feed/drop; GET feed/frames
+  smoke.go                    SmokeRoutes: call allow-listed method (Consented); POST feed/drop; GET feed/frames
   smoke_integration_test.go   (integration) call needs consent, refuses unlisted methods
   stream.go                   Streaming wrapper (ends on shutdown; ShuttingDown tells it from a client leaving), NDJSON writer
   sync.go                     GET /v1/sync/status: every login or ?login=

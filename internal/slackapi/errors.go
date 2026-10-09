@@ -10,6 +10,10 @@ import (
 // longer works; the auth layer turns it into expired-login state.
 var ErrSessionInvalid = errors.New("slackapi: session invalid")
 
+// ErrSessionReplaced means the login's session is no longer the generation
+// the context pinned; the request was not sent.
+var ErrSessionReplaced = errors.New("slackapi: session replaced; request not sent")
+
 // sessionCodes are the ok:false codes that mean the session itself is dead.
 var sessionCodes = map[string]bool{
 	"invalid_auth":     true,

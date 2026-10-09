@@ -15,10 +15,10 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 ipc.go               Protocol constant + header, Listen (private dir, lock, stale socket), Dial
 ipc_test.go          permissions, stale replacement, live/locked/non-socket/shared-dir refusals
-client/              CLI side: Do (30 s), Stream (NDJSON, no timeout), Health, Reload
+client/              CLI side: Do (30 s or Call.Timeout), Stream (NDJSON, no timeout), Health, Reload
   client.go          requests, headers, reply decoding, NDJSON line reader
   client_test.go     absent daemon, mismatch, pass-through, malformed replies, timeout, streams
-  errors.go          transport/reply failures → daemon class with start/restart next step
+  errors.go          transport/reply failures → daemon class with start/restart next step; ErrUnanswered (maybe delivered)
 wire/                every type that crosses the socket; one file per endpoint group
   daemon.go          health and reload paths and replies, login header
   error.go           error envelope, class → HTTP status, WriteJSON/WriteError
@@ -28,6 +28,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   freshness.go       Freshness block per scope (fields pinned), scope and state names, TSRange
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies
   messages.go        history/get/replies paths and queries, Message (mentions, links, files, reactions), cursor commands
+  mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error

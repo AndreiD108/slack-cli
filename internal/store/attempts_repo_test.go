@@ -1,0 +1,110 @@
+package store
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func reserve(t *testing.T, s *Store, sc Scope, a Attempt) (Attempt, bool) {
+	t.Helper()
+	var got Attempt
+	var created bool
+	write(t, s, sc, func(tx *TeamTx) error {
+		var err error
+		got, created, err = tx.ReserveAttempt(a)
+		return err
+	})
+	return got, created
+}
+
+func move(s *Store, t *testing.T, id string, state AttemptState, slack, outcome string) error {
+	var sl, out json.RawMessage
+	if slack != "" {
+		sl = json.RawMessage(slack)
+	}
+	if outcome != "" {
+		out = json.RawMessage(outcome)
+	}
+	return s.Write(t.Context(), func(tx *Tx) error { return tx.MoveAttempt(id, state, sl, out) })
+}
+
+func TestReserveAttemptReturnsTheStoredRowForAKnownID(t *testing.T) {
+	s := openTest(t)
+	sc := bind(t, s, "T1", 1)
+	first, created := reserve(t, s, sc, Attempt{ID: "attempt-1", Login: "a", Operation: "message.send", Target: json.RawMessage(`{"conversation":"C1"}`)})
+	require.True(t, created)
+	assert.Equal(t, AttemptReserved, first.State)
+	assert.Equal(t, "T1", first.TeamID)
+
+	again, created := reserve(t, s, sc, Attempt{ID: "attempt-1", Login: "b", Operation: "reaction.add", Target: json.RawMessage(`{}`)})
+	assert.False(t, created)
+	assert.Equal(t, "a", again.Login, "the first reservation is kept")
+	assert.Equal(t, "message.send", again.Operation)
+	assert.JSONEq(t, `{"conversation":"C1"}`, string(again.Target))
+	assert.Equal(t, 1, count(t, s, `SELECT count(*) FROM attempts`))
+}
+
+func TestReserveAttemptUnderAReplacedSessionWritesNothing(t *testing.T) {
+	s := openTest(t)
+	old := bind(t, s, "T1", 1)
+	bind(t, s, "T1", 2)
+	err := s.WriteTeam(t.Context(), old, func(tx *TeamTx) error {
+		_, _, err := tx.ReserveAttempt(Attempt{ID: "attempt-1", Login: "a", Operation: "message.send", Target: json.RawMessage(`{}`)})
+		return err
+	})
+	require.ErrorIs(t, err, ErrStaleGeneration)
+	assert.Equal(t, 0, count(t, s, `SELECT count(*) FROM attempts`))
+}
+
+func TestMoveAttemptFollowsTheStateOrder(t *testing.T) {
+	s := openTest(t)
+	sc := bind(t, s, "T1", 1)
+	reserve(t, s, sc, Attempt{ID: "attempt-1", Login: "a", Operation: "message.send", Target: json.RawMessage(`{}`)})
+
+	require.Error(t, move(s, t, "attempt-1", AttemptConfirmed, "", ""), "reserved cannot skip sent")
+	require.NoError(t, move(s, t, "attempt-1", AttemptSent, `{"ok":true,"ts":"1"}`, ""))
+	require.NoError(t, move(s, t, "attempt-1", AttemptConfirmed, "", `{"ts":"1"}`))
+	require.Error(t, move(s, t, "attempt-1", AttemptUncertain, "", ""), "a final state never moves")
+	require.ErrorIs(t, move(s, t, "missing-1", AttemptSent, "", ""), ErrNotFound)
+
+	a, err := s.Attempt(t.Context(), "attempt-1")
+	require.NoError(t, err)
+	assert.Equal(t, AttemptConfirmed, a.State)
+	assert.JSONEq(t, `{"ok":true,"ts":"1"}`, string(a.Slack), "a later move without a summary keeps it")
+	assert.JSONEq(t, `{"ts":"1"}`, string(a.Outcome))
+	_, err = s.Attempt(t.Context(), "missing-1")
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestUncertainOpenAttemptsSurvivesReopen(t *testing.T) {
+	dir := t.TempDir()
+	s := openAt(t, dir)
+	sc := bind(t, s, "T1", 1)
+	for _, id := range []string{"reserved-1", "sent-0001", "confirmed-1", "failed-01"} {
+		reserve(t, s, sc, Attempt{ID: id, Login: "a", Operation: "message.send", Target: json.RawMessage(`{}`)})
+	}
+	require.NoError(t, move(s, t, "sent-0001", AttemptSent, `{"ok":true}`, ""))
+	require.NoError(t, move(s, t, "confirmed-1", AttemptSent, `{"ok":true}`, ""))
+	require.NoError(t, move(s, t, "confirmed-1", AttemptConfirmed, "", `{}`))
+	require.NoError(t, move(s, t, "failed-01", AttemptFailed, "", `{}`))
+	require.NoError(t, s.Close())
+
+	s = openAt(t, dir)
+	var n int64
+	require.NoError(t, s.Write(t.Context(), func(tx *Tx) error {
+		var err error
+		n, err = tx.UncertainOpenAttempts()
+		return err
+	}))
+	assert.EqualValues(t, 2, n)
+	for id, want := range map[string]AttemptState{
+		"reserved-1": AttemptUncertain, "sent-0001": AttemptUncertain, "confirmed-1": AttemptConfirmed, "failed-01": AttemptFailed,
+	} {
+		a, err := s.Attempt(t.Context(), id)
+		require.NoError(t, err)
+		assert.Equal(t, want, a.State, id)
+	}
+}

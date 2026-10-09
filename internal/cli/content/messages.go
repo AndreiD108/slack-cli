@@ -21,10 +21,12 @@ count, members: [member ids]}], blocks and attachments (Slack's raw
 structures), permalink.`
 
 func messagesGroup(deps Deps) *cobra.Command {
-	g := command.Group("messages", "Read stored messages",
+	g := command.Group("messages", "Read stored messages; send, reply, edit, delete",
 		`Read messages from the archive by conversation id (from `+"`conversations resolve`"+`).
-Thread replies are read with `+"`threads replies`"+`.`)
-	g.AddCommand(historyCmd(deps), messageGetCmd(deps))
+Thread replies are read with `+"`threads replies`"+`. send, reply, edit, and delete
+change Slack and need the consent code.`)
+	g.AddCommand(historyCmd(deps), messageGetCmd(deps),
+		messageSendCmd(deps), messageReplyCmd(deps), messageEditCmd(deps), messageDeleteCmd(deps))
 	return g
 }
 

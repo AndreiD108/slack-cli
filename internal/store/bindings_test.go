@@ -75,6 +75,9 @@ func fill(t *testing.T, s *Store, team string) {
 		if err := tx.SetCheckpoint("", "users", "cursor"); err != nil {
 			return err
 		}
+		if _, _, err := tx.ReserveAttempt(Attempt{ID: "attempt-" + team, Login: "l", Operation: "op"}); err != nil {
+			return err
+		}
 		_, err := tx.SQL().ExecContext(tx.Context(), "INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)", team)
 		return err
 	})

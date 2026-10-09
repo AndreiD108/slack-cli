@@ -39,6 +39,9 @@ func (c *Client) do(ctx context.Context, method string, mode Mode, params url.Va
 		if err != nil {
 			return nil, fmt.Errorf("slackapi: %s: credentials: %w", method, err)
 		}
+		if g, ok := ctx.Value(pinKey{}).(uint64); ok && s.Generation != g {
+			return nil, fmt.Errorf("slackapi: %s: %w", method, ErrSessionReplaced)
+		}
 		endpoint, err := c.endpoint(s, method)
 		if err != nil {
 			return nil, err
@@ -154,4 +157,12 @@ func withWroteTrace(ctx context.Context, wrote *atomic.Bool) context.Context {
 	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteHeaders: func() { wrote.Store(true) },
 	})
+}
+
+type pinKey struct{}
+
+// PinGeneration makes every request under ctx refuse to send with any
+// session but generation g, failing with ErrSessionReplaced instead.
+func PinGeneration(ctx context.Context, g uint64) context.Context {
+	return context.WithValue(ctx, pinKey{}, g)
 }

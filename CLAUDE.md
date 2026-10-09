@@ -7,7 +7,7 @@ of command output; humans only authenticate and manage the daemon.
 ## Scope
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
-`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/ipc/CLAUDE.md`,
+`internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`,
 `internal/slackapi/CLAUDE.md`,
 `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
@@ -59,18 +59,12 @@ internal/                application packages
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
     progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Rescanned, Freeze (not_member)
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
-  fakeslack/             fake Slack HTTP server for integration tests (any package)
-    fakeslack.go         session auth check, fixtures/scripted replies, faults: 429, reset, 5xx, Slack error, Set-Cookie
-    fakeslack_test.go    auth mirrors Slack (encoded d only); fixtures valid and synthetic
-    fixtures.go          Fixture loader for testdata/, EventFixtures (testdata/events); ServeFixtures wires every wrapper's method
-    testdata/            synthetic Slack replies per method, paged where Slack pages; events/: sanitized live websocket events
-    socket.go            websocket side: getWebSocketURL, credential check, hello, pongs; Push, Drop, Silence, WaitConnected
-    webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
-    workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, plan cutoff
+  fakeslack/             fake Slack HTTP + websocket server and workspace simulator for tests — see internal/fakeslack/CLAUDE.md
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
   ipc/                   CLI↔daemon transport: socket, client, wire types — see internal/ipc/CLAUDE.md
+  mutate/                remote writes: reserve attempt → send once → read back → record → apply locally — see internal/mutate/CLAUDE.md
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
@@ -93,7 +87,8 @@ internal/                application packages
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
     expiry_integration_test.go  (integration) invalid_auth from fakeslack expires login, Route answers auth
-    http.go              LoginOf header, consent Verify (1 s failure delay), Route for login-scoped endpoints
+    http.go              LoginOf header, consent Verify (1 s failure delay), Consented (verified scope pinned), Route
+    http_test.go         Consented: missing/wrong code or unknown login refused before the body; verified generation passed
     runtime.go           Runtime: Credentials, client, Scope, service start/halt (no overlap), expiry/blocked stop services
     runtime_test.go      interleavings: expiry before start, stale rejection, slow workers, Close waits
     session.go           Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
@@ -133,7 +128,7 @@ tools.go                 build-tag import pins for vendored deps
 
 ## Agent output contract
 
-- Finite command: one JSON document on stdout, `{"schema":"slack-cli/v1","kind":<kind>,...payload}`, written only on success. Declare with `command.Finite`.
+- Finite command: one JSON document on stdout, `{"schema":"slack-cli/v1","kind":<kind>,...payload}`, written only on success. Declare with `command.Finite`. Payload fields never use `schema` or `kind`; the document writer fails on them at run time.
 - Stream command: NDJSON on stdout, one `{"kind":...}` object per line, flushed. Declare with `command.Stream`.
 - Failure: stdout empty (a stream keeps its records so far), one `{"error":{"class","message","next_step","details"?}}` line on stderr. `failure.New` panics on an empty next step; next_step names the command or action that resolves it.
 - Reads answer from the local store only, never Slack, and never wait for sync. Every reply that relies on local state
@@ -148,6 +143,11 @@ tools.go                 build-tag import pins for vendored deps
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
 - `--format json|prose` is global, default json; a command opts into prose with `output.ProseAnnotation`, others reject it as usage.
 - Mutations and `auth remove` register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
+  The daemon checks the code (a missing one included) before it reads the body.
+- Mutations go through `internal/mutate` and carry an attempt id (`--attempt-id`, default fresh); a reused id replays the
+  recorded outcome. Failures carry `details.attempt_id` and `attempt_state` (failed|uncertain|unknown); uncertain and
+  unknown name `attempts get <id>` and forbid a blind rerun. A read-back that contradicts the write is `conflict` with
+  `details.observed`.
 - `--login <name>` is global (`command.Login`); without it the active login applies. Login-scoped daemon calls send it as `X-Slack-CLI-Login` (`client.Call.Login`).
 - Help is plain text, exit 0, and never authenticates, starts the daemon, creates state, or touches the network. `cli.Dependencies` fields must be functions called only inside command bodies; the help audit fails otherwise.
 - No color, spinners, tables, or decorative prose; human text only in the `auth` group.
@@ -155,7 +155,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 8 (watch stream).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 9 (mutations, attempts get).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.

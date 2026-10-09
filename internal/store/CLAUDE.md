@@ -18,6 +18,9 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
   0002_live.sql             gaps.from_ts (where reconciliation pages from), thread-parent partial index
+  0003_attempts.sql         attempts: one row per remote mutation, state, Slack summary, stored outcome, unapplied local events
+attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
+attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds

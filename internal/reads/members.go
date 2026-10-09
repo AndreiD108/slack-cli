@@ -57,15 +57,42 @@ func (r *Reader) ResolveMember(ctx context.Context, s Scope, query string) (wire
 		return wire.MemberMatches{}, err
 	}
 	if len(matches) == 0 {
-		return wire.MemberMatches{}, failure.New(failure.NotFound,
-			fmt.Sprintf("no member in the archive has the handle, display name, real name, or email %q", query),
-			fmt.Sprintf("run `slack-cli members list --name-contains %s` to see similar names", strings.TrimPrefix(query, "@")))
+		return wire.MemberMatches{}, noMember(query)
 	}
 	out := wire.MemberMatches{Query: query, Freshness: []wire.Freshness{s.directory(wire.ScopeMembers)}}
 	for _, m := range matches {
 		out.Matches = append(out.Matches, wire.MemberMatch{Member: member(m.User), MatchedOn: m.On})
 	}
 	return out, nil
+}
+
+// OneMember resolves query to exactly one stored member; more than one match
+// is a usage failure listing the ids to choose from.
+func (r *Reader) OneMember(ctx context.Context, s Scope, query string) (store.User, error) {
+	matches, err := resolve.Members(ctx, r.Store, s.TeamID, query)
+	if err != nil {
+		return store.User{}, err
+	}
+	switch len(matches) {
+	case 0:
+		return store.User{}, noMember(query)
+	case 1:
+		return matches[0].User, nil
+	}
+	ids := make([]string, len(matches))
+	for i, m := range matches {
+		ids[i] = m.User.ID
+	}
+	return store.User{}, failure.New(failure.Usage,
+		fmt.Sprintf("%q names %d members", query, len(matches)),
+		fmt.Sprintf("pass one id instead; `slack-cli members resolve %s` shows each candidate", query)).
+		WithDetails(map[string]any{"candidates": ids})
+}
+
+func noMember(query string) error {
+	return failure.New(failure.NotFound,
+		fmt.Sprintf("no member in the archive has the handle, display name, real name, or email %q", query),
+		fmt.Sprintf("run `slack-cli members list --name-contains %s` to see similar names", strings.TrimPrefix(query, "@")))
 }
 
 func member(u store.User) wire.Member {

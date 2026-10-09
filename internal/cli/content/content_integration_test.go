@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -65,9 +66,11 @@ func startDaemon(t *testing.T, e *env, slackURL string) {
 	require.Eventually(t, func() bool { _, err := os.Stat(e.paths.Socket); return err == nil }, 5*time.Second, 10*time.Millisecond)
 }
 
-// decode requires success and decodes the stdout document into out.
+// decode requires success and decodes the stdout document into out, zeroed
+// first so an omitted field never keeps an earlier value.
 func (r result) decode(t *testing.T, out any) {
 	t.Helper()
+	reflect.ValueOf(out).Elem().SetZero()
 	require.Equal(t, 0, r.code, r.stderr)
 	require.NoError(t, json.Unmarshal([]byte(r.stdout), out), r.stdout)
 }

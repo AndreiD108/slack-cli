@@ -55,12 +55,21 @@ type Call struct {
 	ConsentCode string
 	// Login names the login the request acts for; "" is the active login.
 	Login string
+	// Timeout bounds a finite request; 0 is DefaultTimeout.
+	Timeout time.Duration
+}
+
+func (c *Client) timeoutOf(call Call) time.Duration {
+	if call.Timeout > 0 {
+		return call.Timeout
+	}
+	return c.timeout
 }
 
 // Do sends a finite request and decodes the JSON reply into out; a nil out
 // discards the body.
 func (c *Client) Do(ctx context.Context, call Call, out any) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, c.timeout, errTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, c.timeoutOf(call), errTimeout)
 	defer cancel()
 	resp, err := c.send(ctx, call)
 	if err != nil {

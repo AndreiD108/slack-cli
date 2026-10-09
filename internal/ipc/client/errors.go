@@ -21,6 +21,11 @@ import (
 
 const maxErrorBody = 1 << 20
 
+// ErrUnanswered marks a failure after the request may have reached the
+// daemon without a definite reply: a broken connection, a timeout, or a reply
+// that does not decode. A mutation that fails so may have been applied.
+var ErrUnanswered = errors.New("the daemon gave no definite answer")
+
 const brokeStep = "the daemon may have stopped or restarted; rerun a read once. Before rerunning a command that " +
 	"changes Slack, read Slack to check whether the change already applied"
 
@@ -29,8 +34,8 @@ const brokeStep = "the daemon may have stopped or restarted; rerun a read once. 
 func (c *Client) transportErr(ctx context.Context, call Call, err error) error {
 	if errors.Is(context.Cause(ctx), errTimeout) {
 		return failure.Wrap(failure.Daemon,
-			fmt.Sprintf("daemon did not answer %s %s within %s", call.Method, call.Path, c.timeout),
-			config.RestartStep(), err).WithDetails(c.details(nil))
+			fmt.Sprintf("daemon did not answer %s %s within %s", call.Method, call.Path, c.timeoutOf(call)),
+			config.RestartStep(), unanswered(err)).WithDetails(c.details(nil))
 	}
 	if ctx.Err() != nil {
 		// A signal's cause does not wrap context.Canceled; keep both.
@@ -53,7 +58,7 @@ func (c *Client) transportErr(ctx context.Context, call Call, err error) error {
 			WithDetails(c.details(map[string]any{"cause": err.Error()}))
 	}
 	return failure.Wrap(failure.Daemon, fmt.Sprintf("connection to the daemon broke during %s %s", call.Method, call.Path),
-		brokeStep, err).WithDetails(c.details(map[string]any{"cause": err.Error()}))
+		brokeStep, unanswered(err)).WithDetails(c.details(map[string]any{"cause": err.Error()}))
 }
 
 // check turns a non-2xx reply into the failure it reports.
@@ -73,8 +78,8 @@ func (c *Client) check(ctx context.Context, call Call, resp *http.Response) erro
 	}
 	body := env.Error
 	if !decoded || body.Message == "" || !slices.Contains(failure.Classes(), body.Class) {
-		return failure.New(failure.Daemon,
-			fmt.Sprintf("daemon replied HTTP %d without a structured error", resp.StatusCode), config.RestartStep()).
+		return failure.Wrap(failure.Daemon,
+			fmt.Sprintf("daemon replied HTTP %d without a structured error", resp.StatusCode), config.RestartStep(), ErrUnanswered).
 			WithDetails(c.details(map[string]any{"status": resp.StatusCode}))
 	}
 	next := body.NextStep
@@ -106,6 +111,8 @@ func (c *Client) details(extra map[string]any) map[string]any {
 }
 
 func protocolErr(socket, message string) error {
-	return failure.New(failure.Daemon, message, "the CLI and daemon builds differ; "+config.RestartStep()).
+	return failure.Wrap(failure.Daemon, message, "the CLI and daemon builds differ; "+config.RestartStep(), ErrUnanswered).
 		WithDetails(map[string]any{"socket": socket})
 }
+
+func unanswered(err error) error { return fmt.Errorf("%w: %w", ErrUnanswered, err) }
