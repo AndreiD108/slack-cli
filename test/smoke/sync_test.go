@@ -3,10 +3,7 @@
 package smoke
 
 import (
-	"database/sql"
 	"encoding/json"
-	"net/url"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
-	"github.com/AndreiD108/slack-cli/internal/store"
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
@@ -42,10 +38,7 @@ func TestCrawlHydratesMemberConversations(t *testing.T) {
 	assert.NotEmpty(t, status.OldestTS)
 	assert.Nil(t, status.LastError, "a clean crawl of the smoke workspace")
 
-	dataDir := l.Doc("paths")["data_dir"].(string)
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: filepath.Join(dataDir, store.FileName)}).EscapedPath()+"?mode=ro")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
+	db := openArchive(t, l)
 
 	type covered struct {
 		id, kind, state, oldest string

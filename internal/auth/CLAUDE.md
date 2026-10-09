@@ -21,9 +21,9 @@ crypto.go                       HKDF-SHA256 → AES-256-GCM envelope, app key, m
 crypto_test.go                  seal/open, wrong machine, tamper, malformed envelopes, verifier
 errors.go                       LoginStep, ExpiredError, NoActiveLogin, UnknownLogin failures
 machine.go                      machine identity: linux machine-id (dbus fallback), macOS IOPlatformUUID
-manager.go                      Put/CheckPut (one login, one user per team), Use, SetSync, Remove(authorize), MarkExpired
+manager.go                      Put/CheckPut (one login, one user per team), Use, SetSync (+ unjoined rescan), Remove(authorize), MarkExpired
 manager_test.go                 generations never reused, team/user conflicts, active selection, refused remove, stale expiry
-registry.go                     Registry/Login/Expiry/Summary schema, Resolve, strict validation
+registry.go                     Registry/Login/Expiry/Summary schema, unjoined rescan bounds, Resolve, strict validation
 store.go                        registry file: dir flock, temp+rename+dir sync, 1 MiB cap, unreadable → auth failure
 store_test.go                   permissions, no-change skip, failed rename, concurrent updates, wrong machine
 verifier.go                     Argon2id consent verifier (t3, 64 MiB, p4), pinned parameters

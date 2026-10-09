@@ -26,12 +26,20 @@ const (
 type testLogin struct {
 	client     *slackapi.Client
 	generation uint64
+	rescan     time.Duration
 }
 
 func (l *testLogin) Name() string             { return "sim" }
 func (l *testLogin) TeamID() string           { return testTeam }
 func (l *testLogin) UserID() string           { return testUser }
 func (l *testLogin) Client() *slackapi.Client { return l.client }
+func (l *testLogin) UnjoinedRescan() time.Duration {
+	if l.rescan == 0 {
+		return 24 * time.Hour
+	}
+	return l.rescan
+}
+
 func (l *testLogin) Scope() store.Scope {
 	return store.Scope{TeamID: testTeam, Generation: l.generation}
 }
@@ -102,7 +110,7 @@ func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 func (e *env) postSpread(conv, user string, n int, back, until time.Duration) []string {
 	out := make([]string, n)
 	for i := range n {
-		at := e.now.Add(-back + (back-until)*time.Duration(i)/time.Duration(n))
+		at := e.now.Add(-back + (back-until)/time.Duration(n)*time.Duration(i))
 		ts := fmt.Sprintf("%d.%06d", at.Unix(), i)
 		e.ws.Post(conv, fakeslack.SimMessage{TS: ts, User: user, Text: "m"})
 		out[i] = ts

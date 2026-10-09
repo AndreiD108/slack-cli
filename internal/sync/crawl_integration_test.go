@@ -41,7 +41,7 @@ func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
 	e.postSpread("G1", testUser, 50, days(9), 0)
 	e.postSpread("D1", "U2", 20, days(9), 0)
 	e.postSpread("M1", "U3", 10, days(9), 0)
-	const visible = 1500 + 300 + 3 + 50 + 20 + 10
+	const visible = 1500 + 300 + 3 + 30 + 50 + 20 + 10
 
 	dir := t.TempDir()
 	first := openStore(t, dir)
@@ -66,8 +66,10 @@ func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
 	e.run(2)
 
 	assert.Equal(t, visible, e.count("SELECT COUNT(*) FROM messages WHERE team_id = ?", testTeam))
-	assert.Equal(t, 0, e.messages("C2"), "unjoined history is not fetched")
-	assert.Empty(t, e.historyCalls("C2"))
+	assert.Equal(t, 30, e.messages("C2"), "unjoined history is read last")
+	c2 := e.coverage("C2")
+	assert.Equal(t, coverage.ReasonPlanLimit, c2.Reason, "an old channel on a free plan may hide history")
+	assert.False(t, c2.LastRescanAt.IsZero())
 
 	c1 := e.coverage("C1")
 	assert.Equal(t, coverage.Partial, c1.State)

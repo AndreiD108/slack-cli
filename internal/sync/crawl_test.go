@@ -10,6 +10,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
@@ -34,12 +35,14 @@ func TestBootstrapRecordsMembershipThroughCoverage(t *testing.T) {
 		assert.Equal(t, joined, conv.Joined, id)
 		row := e.coverage(id)
 		assert.Equal(t, coverage.Stale, row.State, id)
-		assert.Equal(t, joined, row.HistoryExhausted, "%s: a member conversation younger than the window is complete", id)
+		assert.True(t, row.HistoryExhausted, "%s: every readable conversation is read back to its start", id)
 	}
 	c2, err := e.store.Conversation(t.Context(), testTeam, "C2")
 	require.NoError(t, err)
 	assert.Equal(t, "topic of elsewhere", c2.Topic, "unjoined channels keep their metadata")
-	assert.Empty(t, e.historyCalls("C2"), "unjoined history is not fetched")
+	require.Len(t, e.historyCalls("C2"), 1, "unjoined history is read once, from now")
+	assert.Empty(t, e.historyCalls("C2")[0].Get("oldest"))
+	assert.False(t, e.coverage("C2").LastRescanAt.IsZero())
 	assert.Equal(t, 2, e.count("SELECT COUNT(*) FROM conversation_members WHERE conversation_id = 'D1'"))
 	assert.Equal(t, 2, e.count("SELECT COUNT(*) FROM users"))
 }
@@ -122,7 +125,7 @@ func TestHistoryResumesFromCheckpoint(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, done)
 	require.Equal(t, 999, e.messages("C1"))
-	raw, ok, err := e.store.Checkpoint(t.Context(), testTeam, "C1", HistoryCheckpoint)
+	raw, ok, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.HistoryCheckpoint)
 	require.NoError(t, err)
 	require.True(t, ok)
 	var saved cursor
@@ -250,13 +253,14 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 		row("private", true, coverage.Stale, true, "1700000100.000000", ""),
 		row("channel", true, coverage.Partial, true, "1700000200.000000", coverage.ReasonPlanLimit),
 		row("channel", false, coverage.Stale, false, "", ""),
+		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotMember),
 		row("private", false, coverage.Partial, false, "", "left_private"),
 	})
 	assert.Equal(t, 1, tiers.Window.Remaining)
 	assert.Equal(t, 3, tiers.Window.Done)
 	assert.Equal(t, 2, tiers.Full.Remaining)
 	assert.Equal(t, 2, tiers.Full.Done)
-	assert.Equal(t, 1, tiers.UnjoinedMetadata)
+	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1}, tiers.Unjoined)
 	assert.Equal(t, map[string]int{coverage.ReasonPlanLimit: 1, "left_private": 1}, tiers.Partial)
 	assert.Equal(t, "1700000100.000000", oldest)
 }

@@ -5,19 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// HistoryCheckpoint is the checkpoint kind of a conversation's history pass.
-const HistoryCheckpoint = "history"
+// ThreadLookback is how far back a rescan or a join's window pass reads at
+// least, though older messages are stored: a parent there shows its newest
+// replies, and the thread drain fetches them.
+const ThreadLookback = 7 * 24 * time.Hour
 
 // Pass names in a history checkpoint.
 const (
 	passWindow = "window"
 	passFull   = "full"
+	passRescan = "rescan"
 )
 
 // cursor is a history pass's durable position. Paging steps back through
@@ -25,32 +29,84 @@ const (
 // starts from a timestamp that cannot expire.
 type cursor struct {
 	Pass   string `json:"pass"`
-	Top    string `json:"top,omitempty"`    // window: newest end, the pass start time
-	Bottom string `json:"bottom,omitempty"` // window: oldest end, Top minus Window
+	Top    string `json:"top,omitempty"`    // window, rescan: newest end, the pass start time
+	Bottom string `json:"bottom,omitempty"` // window, rescan: oldest end, exclusive
 	Floor  string `json:"floor,omitempty"`  // oldest message stored by this pass; "" before the first page
 	Paged  bool   `json:"paged,omitempty"`  // Slack has nothing older in the pass range
+	Done   bool   `json:"done,omitempty"`   // rescan: recorded in coverage
+	Keep   *kept  `json:"keep,omitempty"`   // coverage proven before a join, merged once the pass reaches it
 }
 
-// history hydrates one member conversation. While coverage is hydrating it
-// runs the window pass (now back to Window); afterwards the full pass, back
-// to the oldest message Slack returns. Between pages it first fetches
-// replies of every thread whose parent shows newer replies than stored.
+// kept is a covered range a join leaves behind: every message from Oldest to
+// Newest is stored.
+type kept struct {
+	Newest    string `json:"newest"`
+	Oldest    string `json:"oldest"`
+	Exhausted bool   `json:"exhausted,omitempty"`
+}
+
+// errMoved means the membership revision changed after the step read it:
+// the conversation flipped. The step's writes, and a thread in progress,
+// are dropped and the next step starts from the new state.
+var errMoved = errors.New("membership changed")
+
+// history hydrates one conversation; it is the only unit with its key, so
+// member and unjoined passes over one conversation never overlap. A member
+// conversation runs the window pass (now back to Window) while hydrating,
+// then the full pass back to the oldest message Slack returns. An unjoined
+// public channel runs the passes in unjoined.go. Before every page it first
+// fetches replies of threads whose parent shows newer replies than stored.
 type history struct {
 	c            *crawl
 	conversation string
 	created      int64
 	class        Class
 	thread       *threadFetch
+	joined       bool   // membership the current step read
+	revision     string // membership revision read before everything else; commits require it unchanged
 }
 
 func (h *history) Key() string  { return "history/" + h.conversation }
 func (h *history) Class() Class { return h.class }
 
 func (h *history) Step(ctx context.Context) (bool, error) {
+	done, err := h.step(ctx)
+	if errors.Is(err, errMoved) {
+		h.thread = nil
+		return false, nil
+	}
+	return done, err
+}
+
+// step reads the membership revision first: a flip after it fails every
+// commit, and a flip before it is visible in every later read.
+func (h *history) step(ctx context.Context) (bool, error) {
 	if h.thread != nil {
 		return false, h.threadPage(ctx)
 	}
-	targets, err := h.c.store.ThreadTargets(ctx, h.c.login.TeamID(), h.conversation, 1)
+	team := h.c.login.TeamID()
+	rev, _, err := h.c.store.Checkpoint(ctx, team, h.conversation, store.MembershipCheckpoint)
+	if err != nil {
+		return false, err
+	}
+	h.revision = rev
+	cur, err := h.loadCursor(ctx)
+	if err != nil {
+		return false, err
+	}
+	conv, err := h.c.store.Conversation(ctx, team, h.conversation)
+	if err != nil {
+		return false, err
+	}
+	row, ok, err := coverage.Get(ctx, h.c.store.Reader(), team, h.conversation)
+	if err != nil {
+		return false, err
+	}
+	if !ok || !readable(conv, row) {
+		return true, nil
+	}
+	h.joined = conv.Joined
+	targets, err := h.c.store.ThreadTargets(ctx, team, h.conversation, 1)
 	if err != nil {
 		return false, err
 	}
@@ -58,30 +114,30 @@ func (h *history) Step(ctx context.Context) (bool, error) {
 		h.thread = &threadFetch{target: targets[0]}
 		return false, h.threadPage(ctx)
 	}
-	return h.historyStep(ctx)
+	if conv.Joined {
+		return h.memberStep(ctx, row, cur)
+	}
+	return h.unjoinedStep(ctx, conv, row, cur)
 }
 
-func (h *history) historyStep(ctx context.Context) (bool, error) {
+// readable reports whether Slack can serve the conversation's history: a
+// member conversation, or an unjoined public channel not found unreadable.
+func readable(conv store.Conversation, row coverage.Row) bool {
+	if row.State == coverage.Partial && (row.Reason == coverage.ReasonLeftPrivate || row.Reason == coverage.ReasonNotMember) {
+		return false
+	}
+	return conv.Joined || conv.Kind == store.KindChannel
+}
+
+func (h *history) memberStep(ctx context.Context, row coverage.Row, cur cursor) (bool, error) {
 	team := h.c.login.TeamID()
-	row, ok, err := coverage.Get(ctx, h.c.store.Reader(), team, h.conversation)
-	if err != nil {
-		return false, err
-	}
-	if !ok || row.State == coverage.Partial || (row.State != coverage.Hydrating && row.HistoryExhausted) {
+	if row.State == coverage.Partial || (row.State != coverage.Hydrating && row.HistoryExhausted) {
 		return true, nil
-	}
-	cur, err := h.loadCursor(ctx)
-	if err != nil {
-		return false, err
 	}
 	if row.State == coverage.Hydrating {
 		if cur.Pass != passWindow || row.NewestTS != cur.Top {
-			now := h.c.now()
-			cur = cursor{Pass: passWindow, Top: slackTS(now), Bottom: slackTS(now.Add(-Window))}
-			if err := h.c.write(ctx, func(tx *store.TeamTx) error {
-				if err := h.saveCursor(tx, cur); err != nil {
-					return err
-				}
+			cur = h.newWindow(row)
+			if err := h.commit(ctx, &cur, func(tx *store.TeamTx) error {
 				return coverage.BeginPass(ctx, tx.SQL(), team, h.conversation, cur.Top, tx.Now())
 			}); err != nil {
 				return false, err
@@ -95,9 +151,36 @@ func (h *history) historyStep(ctx context.Context) (bool, error) {
 	if cur.Pass != passFull {
 		cur = cursor{Pass: passFull, Floor: row.OldestTS}
 	}
+	return h.fullStep(ctx, row, cur)
+}
+
+// newWindow starts a window pass at now. Coverage a join left behind is
+// kept: the window stops at its newest end (or ThreadLookback, if older)
+// and the range merges back once a pass reaches it, so older stored history
+// is not fetched again.
+func (h *history) newWindow(row coverage.Row) cursor {
+	now := h.c.now()
+	cur := cursor{Pass: passWindow, Top: slackTS(now), Bottom: slackTS(now.Add(-Window))}
+	if row.NewestTS != "" && row.OldestTS != "" {
+		cur.Keep = &kept{Newest: row.NewestTS, Oldest: row.OldestTS, Exhausted: row.HistoryExhausted}
+		cur.Bottom = max(cur.Bottom, min(row.NewestTS, slackTS(now.Add(-ThreadLookback))))
+	}
+	return cur
+}
+
+// fullStep pages the full pass back from cur.Floor. Reaching kept coverage
+// jumps to its oldest end; nothing older left records the history exhausted.
+func (h *history) fullStep(ctx context.Context, row coverage.Row, cur cursor) (bool, error) {
+	team := h.c.login.TeamID()
+	if k := cur.Keep; k != nil && cur.Floor != "" && cur.Floor <= k.Newest {
+		next := cursor{Pass: passFull, Floor: k.Oldest, Paged: k.Exhausted}
+		return false, h.commit(ctx, &next, func(tx *store.TeamTx) error {
+			return coverage.Reach(ctx, tx.SQL(), team, h.conversation, k.Oldest, tx.Now())
+		})
+	}
 	if cur.Paged {
 		reason := h.c.planLimitReason(h.created, row.OldestTS)
-		return true, h.c.write(ctx, func(tx *store.TeamTx) error {
+		return true, h.commit(ctx, nil, func(tx *store.TeamTx) error {
 			tx.MarkCoverage()
 			return coverage.Exhaust(ctx, tx.SQL(), team, h.conversation, reason, tx.Now())
 		})
@@ -125,14 +208,11 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 	next := cur
 	next.Paged = !page.HasMore || floor == cur.Floor
 	next.Floor = floor
-	if err := h.c.write(ctx, func(tx *store.TeamTx) error {
+	if err := h.commit(ctx, &next, func(tx *store.TeamTx) error {
 		for i := range page.Messages {
 			if err := writeMessage(tx, h.conversation, &page.Messages[i]); err != nil {
 				return err
 			}
-		}
-		if err := h.saveCursor(tx, next); err != nil {
-			return err
 		}
 		if floor == "" {
 			return nil
@@ -149,91 +229,61 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 // Bottom, unless the conversation is younger than the window.
 func (h *history) finishWindow(ctx context.Context, cur cursor) error {
 	team := h.c.login.TeamID()
-	return h.c.write(ctx, func(tx *store.TeamTx) error {
+	next := cursor{Pass: passFull, Floor: cur.Bottom, Keep: cur.Keep}
+	return h.commit(ctx, &next, func(tx *store.TeamTx) error {
 		tx.MarkCoverage()
 		if err := coverage.FinishWindow(ctx, tx.SQL(), team, h.conversation, cur.Bottom, tx.Now()); err != nil {
 			return err
 		}
-		if err := h.saveCursor(tx, cursor{Pass: passFull, Floor: cur.Bottom}); err != nil {
-			return err
-		}
-		if h.created > 0 && h.created >= tsSeconds(cur.Bottom) {
+		if cur.Keep == nil && h.created > 0 && h.created >= tsSeconds(cur.Bottom) {
 			return coverage.Exhaust(ctx, tx.SQL(), team, h.conversation, "", tx.Now())
 		}
 		return nil
 	})
 }
 
+// commit writes fn, and next as the new checkpoint when non-nil, only while
+// the membership revision is still the one this step read.
+func (h *history) commit(ctx context.Context, next *cursor, fn func(*store.TeamTx) error) error {
+	var raw string
+	if next != nil {
+		b, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		raw = string(b)
+	}
+	return h.c.write(ctx, func(tx *store.TeamTx) error {
+		rev, _, err := tx.Checkpoint(h.conversation, store.MembershipCheckpoint)
+		if err != nil {
+			return err
+		}
+		if rev != h.revision {
+			return errMoved
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		if next == nil {
+			return nil
+		}
+		return tx.SetCheckpoint(h.conversation, store.HistoryCheckpoint, raw)
+	})
+}
+
 func (h *history) loadCursor(ctx context.Context) (cursor, error) {
-	raw, ok, err := h.c.store.Checkpoint(ctx, h.c.login.TeamID(), h.conversation, HistoryCheckpoint)
-	if err != nil || !ok {
+	raw, ok, err := h.c.store.Checkpoint(ctx, h.c.login.TeamID(), h.conversation, store.HistoryCheckpoint)
+	if err != nil {
 		return cursor{}, err
+	}
+	if !ok {
+		return cursor{}, nil
 	}
 	var cur cursor
 	if err := json.Unmarshal([]byte(raw), &cur); err != nil {
 		return cursor{}, fmt.Errorf("history checkpoint of %s: %w", h.conversation, err)
 	}
 	return cur, nil
-}
-
-func (h *history) saveCursor(tx *store.TeamTx, cur cursor) error {
-	b, err := json.Marshal(cur)
-	if err != nil {
-		return err
-	}
-	return tx.SetCheckpoint(h.conversation, HistoryCheckpoint, string(b))
-}
-
-// threadFetch pages one thread's replies; its Slack cursor lives in memory,
-// and a restart fetches the thread again from Fetched.
-type threadFetch struct {
-	target store.ThreadTarget
-	cursor string
-}
-
-// threadPage fetches one replies page. The last page records the parent's
-// latest_reply as fetched, in the same transaction as the replies. A thread
-// Slack no longer has is recorded as fetched too, so it is not retried.
-func (h *history) threadPage(ctx context.Context) error {
-	t := h.thread
-	page, err := h.c.login.Client().Replies(ctx, slackapi.HistoryParams{
-		Channel: h.conversation, TS: t.target.TS, Oldest: t.target.Fetched, Cursor: t.cursor,
-	})
-	if serr, ok := errors.AsType[*slackapi.SlackError](err); ok && serr.Code == "thread_not_found" {
-		h.thread = nil
-		return h.c.write(ctx, func(tx *store.TeamTx) error {
-			return tx.SetCheckpoint(h.conversation, store.RepliesCheckpoint(t.target.TS), t.target.LatestReply)
-		})
-	}
-	if err != nil {
-		h.thread = nil
-		return err
-	}
-	if next := page.Metadata.NextCursor; next != "" && next == t.cursor {
-		h.thread = nil
-		return fmt.Errorf("slack returned replies cursor %q of thread %s twice; the thread is fetched again", next, t.target.TS)
-	}
-	last := page.Metadata.NextCursor == ""
-	if err := h.c.write(ctx, func(tx *store.TeamTx) error {
-		for i := range page.Messages {
-			if err := writeMessage(tx, h.conversation, &page.Messages[i]); err != nil {
-				return err
-			}
-		}
-		if !last {
-			return nil
-		}
-		return tx.SetCheckpoint(h.conversation, store.RepliesCheckpoint(t.target.TS), t.target.LatestReply)
-	}); err != nil {
-		h.thread = nil
-		return err
-	}
-	if last {
-		h.thread = nil
-	} else {
-		t.cursor = page.Metadata.NextCursor
-	}
-	return h.c.noteAuthors(ctx, authors(page.Messages))
 }
 
 func authors(messages []slackapi.Message) []string {

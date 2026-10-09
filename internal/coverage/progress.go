@@ -48,6 +48,20 @@ func Exhaust(ctx context.Context, db DB, team, conversation, reason string, now 
 		WHERE team_id = ? AND conversation_id = ?`, string(Partial), reason, now.UnixMilli(), team, conversation)
 }
 
+// Rescanned moves the newest end of coverage to newest, read from Slack at
+// at: everything up to newest is stored.
+func Rescanned(ctx context.Context, db DB, team, conversation, newest string, at, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET newest_ts = ?, last_rescan_at = ?, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ?`, newest, at.UnixMilli(), now.UnixMilli(), team, conversation)
+}
+
+// Freeze marks the conversation partial for reason; a membership flip
+// unfreezes it.
+func Freeze(ctx context.Context, db DB, team, conversation, reason string, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET state = ?, reason = ?, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ?`, string(Partial), reason, now.UnixMilli(), team, conversation)
+}
+
 func update(ctx context.Context, db DB, query string, args ...any) error {
 	if _, err := db.ExecContext(ctx, query, args...); err != nil {
 		return fmt.Errorf("update coverage: %w", err)

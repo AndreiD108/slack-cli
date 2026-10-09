@@ -1,0 +1,124 @@
+package sync
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/coverage"
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
+	"github.com/AndreiD108/slack-cli/internal/store"
+)
+
+// MembershipRefresh is how often the conversations listing runs again after
+// bootstrap, to observe joins, leaves, and new channels.
+const MembershipRefresh = time.Hour
+
+// listing pages conversations.list. Each page stores the conversations and
+// their observed membership; the last page marks member conversations Slack
+// no longer lists as left. Slack lists every public channel, but private
+// and group conversations only to members, so absence means a leave.
+type listing struct {
+	cursor string
+	seen   map[string]bool
+}
+
+// step lists one page and reports whether the listing ended. A repeated
+// cursor would loop; the listing then fails and restarts from the top.
+func (l *listing) step(ctx context.Context, c *crawl) (bool, error) {
+	if l.seen == nil {
+		l.seen = map[string]bool{}
+	}
+	page, err := c.login.Client().ConversationsList(ctx, slackapi.ConversationsParams{Types: conversationTypes, Cursor: l.cursor})
+	if err != nil {
+		return false, err
+	}
+	self := c.login.UserID()
+	if err := c.write(ctx, func(tx *store.TeamTx) error {
+		for i := range page.Conversations {
+			conv := conversation(&page.Conversations[i])
+			l.seen[conv.ID] = true
+			if err := tx.UpsertConversation(conv); err != nil {
+				return err
+			}
+			if conv.Kind == store.KindDM && conv.DMUserID != "" {
+				if err := tx.SetMembers(conv.ID, dmMembers(self, conv.DMUserID)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	next := page.Metadata.NextCursor
+	if next != "" && next == l.cursor {
+		*l = listing{}
+		return false, fmt.Errorf("slack returned cursor %q twice; listing restarts", next)
+	}
+	l.cursor = next
+	if next != "" {
+		return false, nil
+	}
+	if err := l.markLeft(ctx, c); err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	c.listedAt = c.now()
+	c.mu.Unlock()
+	*l = listing{}
+	return true, nil
+}
+
+// markLeft records a leave for every private or group conversation the
+// archive holds as joined and the finished listing did not include.
+func (l *listing) markLeft(ctx context.Context, c *crawl) error {
+	rows, err := coverage.List(ctx, c.store.Reader(), c.login.TeamID())
+	if err != nil {
+		return err
+	}
+	var left []string
+	for i := range rows {
+		r := &rows[i]
+		kind := store.Kind(r.Kind)
+		if r.Joined && (kind == store.KindPrivate || kind == store.KindGroupDM) && !l.seen[r.ConversationID] {
+			left = append(left, r.ConversationID)
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	return c.write(ctx, func(tx *store.TeamTx) error {
+		for _, id := range left {
+			if _, err := tx.SetMembership(id, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// refresh runs the conversations listing again once MembershipRefresh has
+// passed since the last one.
+type refresh struct {
+	c *crawl
+	l listing
+}
+
+func (r *refresh) Key() string  { return "conversations" }
+func (r *refresh) Class() Class { return ClassBootstrap }
+
+func (r *refresh) Step(ctx context.Context) (bool, error) { return r.l.step(ctx, r.c) }
+
+// planListing returns bootstrap until it finished, then the refresh unit
+// when due, and when the next refresh comes due. Callers hold c.mu.
+func (c *crawl) planListing() ([]Unit, time.Time) {
+	if !c.bootstrapped {
+		return []Unit{&bootstrap{c: c}}, time.Time{}
+	}
+	at := c.listedAt.Add(MembershipRefresh)
+	if c.now().Before(at) {
+		return nil, at
+	}
+	return []Unit{&refresh{c: c}}, time.Time{}
+}

@@ -20,6 +20,9 @@ type Login interface {
 	UserID() string
 	Client() *slackapi.Client
 	Scope() store.Scope
+	// UnjoinedRescan is how often unjoined public channels are re-read. It
+	// is read at every plan, so a change applies at the next re-plan.
+	UnjoinedRescan() time.Duration
 }
 
 // Window is how far back the window class reaches.
@@ -45,12 +48,14 @@ type crawl struct {
 	activity     map[string]string // conversation → Slack's latest message ts
 	missing      map[string]bool   // authors to fetch with users.info
 	tried        map[string]bool   // authors users.info could not resolve this run
+	listedAt     time.Time         // last complete conversations listing
+	wake         *time.Timer       // re-plans when the next refresh or rescan comes due
 }
 
 func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
 	c := &crawl{login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{}}
 	c.sched = NewScheduler(Options{
-		Planners: []Planner{c.planBootstrap, c.planUsers, c.planHistory},
+		Planners: []Planner{c.planAll},
 		Workers:  workers,
 		Changed:  st.CoverageChanged,
 		Log:      log,
@@ -63,39 +68,60 @@ func (c *crawl) write(ctx context.Context, fn func(*store.TeamTx) error) error {
 	return c.store.WriteTeam(ctx, c.scope, fn)
 }
 
-func (c *crawl) planBootstrap(context.Context) ([]Unit, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.bootstrapped {
-		return nil, nil
-	}
-	return []Unit{&bootstrap{c: c}}, nil
+// run runs the scheduler until ctx ends.
+func (c *crawl) run(ctx context.Context) error {
+	defer c.arm(time.Time{})
+	return c.sched.Run(ctx)
 }
 
-func (c *crawl) planUsers(context.Context) ([]Unit, error) {
+// planAll derives every unit. Unjoined channels are planned only when no
+// higher-class work is left, so a rescan never runs beside it; a new
+// higher-class unit drops them at the next re-plan.
+func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.missing) == 0 {
-		return nil, nil
+	units, wake := c.planListing()
+	if len(c.missing) > 0 {
+		units = append(units, &users{c: c})
 	}
-	return []Unit{&users{c: c}}, nil
-}
-
-// planHistory gives every member conversation that is not frozen and not
-// exhausted a history unit: window while hydrating, full afterwards. Within
-// a class, the most recently active conversation comes first. Nothing is
-// fetched before auth.test confirms the session's identity.
-func (c *crawl) planHistory(ctx context.Context) ([]Unit, error) {
-	c.mu.Lock()
 	verified := c.verified
 	c.mu.Unlock()
 	if !verified {
-		return nil, nil
+		c.arm(wake)
+		return units, nil
 	}
 	rows, err := coverage.List(ctx, c.store.Reader(), c.login.TeamID())
 	if err != nil {
 		return nil, err
 	}
+	units = append(units, c.planHistory(rows)...)
+	if len(units) == 0 {
+		var rescan time.Time
+		units, rescan = c.planUnjoined(rows)
+		if !rescan.IsZero() && (wake.IsZero() || rescan.Before(wake)) {
+			wake = rescan
+		}
+	}
+	c.arm(wake)
+	return units, nil
+}
+
+// arm schedules a re-plan at at; zero cancels it.
+func (c *crawl) arm(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.wake != nil {
+		c.wake.Stop()
+		c.wake = nil
+	}
+	if !at.IsZero() {
+		c.wake = time.AfterFunc(max(at.Sub(c.now()), 0), c.sched.Replan)
+	}
+}
+
+// planHistory gives every member conversation that is not frozen and not
+// exhausted a history unit: window while hydrating, full afterwards. Within
+// a class, the most recently active conversation comes first.
+func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 	c.mu.Lock()
 	type planned struct {
 		unit     *history
@@ -127,7 +153,7 @@ func (c *crawl) planHistory(ctx context.Context) ([]Unit, error) {
 	for i, p := range out {
 		units[i] = p.unit
 	}
-	return units, nil
+	return units
 }
 
 // noteAuthors queues authors without a users row for users.info.

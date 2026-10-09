@@ -22,11 +22,11 @@ func TestCrawlWritesOnlyUnderItsOwnGeneration(t *testing.T) {
 		TeamID: testTeam, Host: "sim.slack.com", Login: "sim", UserID: testUser, Generation: 2,
 	}))
 	err := c.write(t.Context(), func(tx *store.TeamTx) error {
-		return tx.SetCheckpoint("C1", HistoryCheckpoint, "{}")
+		return tx.SetCheckpoint("C1", store.HistoryCheckpoint, "{}")
 	})
 	require.ErrorIs(t, err, store.ErrStaleGeneration, "a page fetched before the re-login never commits")
 	require.NoError(t, e.crawl(1).write(t.Context(), func(tx *store.TeamTx) error {
-		return tx.SetCheckpoint("C1", HistoryCheckpoint, "{}")
+		return tx.SetCheckpoint("C1", store.HistoryCheckpoint, "{}")
 	}), "the replacement crawl writes")
 }
 

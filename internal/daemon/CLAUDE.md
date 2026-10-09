@@ -22,8 +22,8 @@ httpapi/                      routes and middleware; route types live in ipc/wir
   daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
-  smoke.go                    SmokeRoutes: GET /v1/smoke/bootstrap, raw auth.test + every conversations/users page
-  smoke_integration_test.go   (integration) bootstrap over fakeslack returns every raw page
+  smoke.go                    SmokeRoutes: GET /v1/smoke/bootstrap raw pages; POST /v1/smoke/call allow-listed method (consent)
+  smoke_integration_test.go   (integration) bootstrap returns every raw page; call needs consent, refuses unlisted methods
   stream.go                   Streaming wrapper (ends on shutdown), NDJSON flushed writer
   sync.go                     GET /v1/sync/status: every login or ?login=
   workspaces.go               POST /v1/workspaces/purge: delete a login's workspace archive (local, no consent)

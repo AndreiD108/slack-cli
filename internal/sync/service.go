@@ -7,6 +7,7 @@ import (
 	stdsync "sync"
 	"time"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -50,7 +51,7 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	s.mu.Lock()
 	s.crawls[login.Name()] = c
 	s.mu.Unlock()
-	return c.sched.Run(ctx)
+	return c.run(ctx)
 }
 
 // Status reports every login in logins; one login when only one is given.
@@ -104,6 +105,7 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		return l, err
 	}
 	l.Tiers, l.OldestTS = tiers(rows)
+	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
 	if l.Messages, err = s.opts.Store.MessageCount(ctx, rt.TeamID()); err != nil {
 		return l, err
 	}
@@ -115,6 +117,7 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 func tiers(rows []coverage.Listed) (wire.SyncTiers, string) {
 	var t wire.SyncTiers
 	oldest := ""
+	var rescanned time.Time
 	partial := func(reason string) {
 		if t.Partial == nil {
 			t.Partial = map[string]int{}
@@ -126,7 +129,7 @@ func tiers(rows []coverage.Listed) (wire.SyncTiers, string) {
 		switch {
 		case r.Joined:
 		case r.Kind == string(store.KindChannel):
-			t.UnjoinedMetadata++
+			unjoined(&t.Unjoined, r, &rescanned)
 			continue
 		default:
 			if r.State == coverage.Partial {
@@ -151,5 +154,25 @@ func tiers(rows []coverage.Listed) (wire.SyncTiers, string) {
 			oldest = r.OldestTS
 		}
 	}
+	if !rescanned.IsZero() {
+		t.Unjoined.OldestRescanAt = rescanned.UTC().Format(time.RFC3339)
+	}
 	return t, oldest
+}
+
+// unjoined counts one unjoined public channel and lowers *rescanned to its
+// last rescan.
+func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, rescanned *time.Time) {
+	if r.State == coverage.Partial && r.Reason == coverage.ReasonNotMember {
+		u.NotMember++
+		return
+	}
+	if r.NewestTS != "" && r.HistoryExhausted {
+		u.History.Done++
+	} else {
+		u.History.Remaining++
+	}
+	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
+		*rescanned = at
+	}
 }

@@ -26,6 +26,7 @@ type Listed struct {
 func List(ctx context.Context, db Querier, team string) ([]Listed, error) {
 	rows, err := db.QueryContext(ctx, `SELECT c.id, c.kind, c.joined, c.archived, c.created,
 			COALESCE(v.oldest_ts, ''), COALESCE(v.newest_ts, ''), v.history_exhausted, v.state, COALESCE(v.reason, ''),
+			v.last_rescan_at,
 			COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.team_id = c.team_id AND m.conversation_id = c.id), '')
 		FROM conversations c JOIN coverage v ON v.team_id = c.team_id AND v.conversation_id = c.id
 		WHERE c.team_id = ? ORDER BY c.id`, team)
@@ -37,11 +38,13 @@ func List(ctx context.Context, db Querier, team string) ([]Listed, error) {
 	for rows.Next() {
 		l := Listed{Row: Row{TeamID: team}}
 		var joined, archived, exhausted int
+		var rescan sql.NullInt64
 		if err := rows.Scan(&l.ConversationID, &l.Kind, &joined, &archived, &l.Created,
-			&l.OldestTS, &l.NewestTS, &exhausted, &l.State, &l.Reason, &l.LatestTS); err != nil {
+			&l.OldestTS, &l.NewestTS, &exhausted, &l.State, &l.Reason, &rescan, &l.LatestTS); err != nil {
 			return nil, fmt.Errorf("list coverage: %w", err)
 		}
 		l.Joined, l.Archived, l.HistoryExhausted = joined == 1, archived == 1, exhausted == 1
+		l.LastRescanAt = millis(rescan)
 		out = append(out, l)
 	}
 	if err := rows.Err(); err != nil {

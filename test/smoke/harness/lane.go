@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/client"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
 // Lane is one smoke workflow. Lanes run one at a time; fixtures a lane
@@ -62,6 +66,25 @@ func (l *Lane) ExecMutation(ctx context.Context, args ...string) (Result, error)
 		return Result{Args: args}, err
 	}
 	return l.Exec(ctx, append(args, "--consent-code", l.consent)...)
+}
+
+// SlackCall sends one Slack method through the daemon's smoke route, for
+// fixtures no command makes yet. Like ExecMutation it re-checks the pinned
+// team and carries the consent code; the route allows only the methods in
+// httpapi's smoke allow-list. It returns Slack's raw reply.
+func (l *Lane) SlackCall(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
+	if err := l.RequireTeam(ctx); err != nil {
+		return nil, err
+	}
+	var raw json.RawMessage
+	call := client.Call{
+		Method: http.MethodPost, Path: wire.PathSmokeCall, ConsentCode: l.consent,
+		Body: wire.SmokeCall{Method: method, Params: params},
+	}
+	if err := l.Daemon().Do(ctx, call, &raw); err != nil {
+		return nil, fmt.Errorf("smoke call %s: %s", method, l.Redact(err.Error()))
+	}
+	return raw, nil
 }
 
 // Run runs the CLI and fails the lane only if it could not start; the

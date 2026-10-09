@@ -27,6 +27,23 @@ func TestDisableWritesRegistryWithoutDaemon(t *testing.T) {
 
 	doc = e.run("sync", "enable", "--login", "acme").doc(t)
 	assert.Equal(t, true, doc["login"].(map[string]any)["sync_enabled"])
+	assert.Equal(t, "24h", doc["login"].(map[string]any)["unjoined_rescan"])
+}
+
+func TestEnableSetsUnjoinedRescan(t *testing.T) {
+	e := newEnv(t)
+	e.put("acme", "T1", "U1", "xoxc-a", "xoxd-a")
+
+	doc := e.run("sync", "enable", "--unjoined-rescan", "90m").doc(t)
+	assert.Equal(t, "1h30m", doc["login"].(map[string]any)["unjoined_rescan"])
+	doc = e.run("sync", "disable").doc(t)
+	assert.Equal(t, "1h30m", doc["login"].(map[string]any)["unjoined_rescan"], "disable keeps the period")
+	doc = e.run("sync", "enable").doc(t)
+	assert.Equal(t, "1h30m", doc["login"].(map[string]any)["unjoined_rescan"], "enable without the flag keeps it")
+
+	reg, err := e.manager.Load(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, int64(5400), reg.Find("acme").UnjoinedRescanSeconds)
 }
 
 func TestSyncFailures(t *testing.T) {
@@ -39,6 +56,9 @@ func TestSyncFailures(t *testing.T) {
 	}{
 		{args: []string{"sync", "enable", "--login", "nope"}, class: "not_found", code: 5},
 		{args: []string{"sync", "enable", "--consent-code", "x"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--unjoined-rescan", "30m"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--unjoined-rescan", "721h"}, class: "usage", code: 2},
+		{args: []string{"sync", "disable", "--unjoined-rescan", "2h"}, class: "usage", code: 2},
 		{args: []string{"sync", "status", "--format", "prose"}, class: "usage", code: 2},
 		{args: []string{"sync", "status"}, class: "daemon", code: 8},
 	} {

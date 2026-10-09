@@ -38,7 +38,7 @@ paths.go                      hidden `paths` document: socket, data, config dirs
 paths_test.go                 paths document and resolution failure
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
-sync/                         `sync` group: enable, disable (registry flag + reload), status (daemon)
+sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
   sync.go                     NewGroup, sync_setting and sync_status documents
   sync_integration_test.go    (integration) real daemon over a fakeslack workspace: idle status, tiers, disable

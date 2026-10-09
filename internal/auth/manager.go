@@ -82,7 +82,7 @@ func (m *Manager) Put(ctx context.Context, in NewLogin) (PutResult, error) {
 			Consent: in.Consent, Generation: r.Revision + 1, SyncEnabled: true, LoggedInAt: m.now().UTC(),
 		}
 		if old := r.Find(in.Name); old != nil {
-			l.SyncEnabled = old.SyncEnabled
+			l.SyncEnabled, l.UnjoinedRescanSeconds = old.SyncEnabled, old.UnjoinedRescanSeconds
 			*old = l
 			res.Replaced = true
 		} else {
@@ -109,13 +109,18 @@ func (m *Manager) Use(ctx context.Context, name string) (Summary, uint64, error)
 	})
 }
 
-// SetSync turns synchronization of one login on or off.
-func (m *Manager) SetSync(ctx context.Context, name string, enabled bool) (Summary, uint64, error) {
+// SetSync turns synchronization of one login on or off and, when rescan is
+// non-zero, sets its unjoined rescan period (the caller checks the bounds).
+func (m *Manager) SetSync(ctx context.Context, name string, enabled bool, rescan time.Duration) (Summary, uint64, error) {
 	return m.change(ctx, name, func(_ *Registry, l *Login) error {
-		if l.SyncEnabled == enabled {
+		seconds := l.UnjoinedRescanSeconds
+		if rescan != 0 {
+			seconds = int64(rescan / time.Second)
+		}
+		if l.SyncEnabled == enabled && l.UnjoinedRescanSeconds == seconds {
 			return ErrNoChange
 		}
-		l.SyncEnabled = enabled
+		l.SyncEnabled, l.UnjoinedRescanSeconds = enabled, seconds
 		return nil
 	})
 }

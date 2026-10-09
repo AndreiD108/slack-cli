@@ -38,8 +38,38 @@ type Login struct {
 	Generation  uint64          `json:"generation"`
 	Consent     ConsentVerifier `json:"consent"`
 	SyncEnabled bool            `json:"sync_enabled"`
-	Expired     *Expiry         `json:"expired,omitempty"`
-	LoggedInAt  time.Time       `json:"logged_in_at"`
+	// UnjoinedRescanSeconds is how often unjoined public channels are re-read;
+	// 0 means DefaultUnjoinedRescan.
+	UnjoinedRescanSeconds int64     `json:"unjoined_rescan_seconds,omitempty"`
+	Expired               *Expiry   `json:"expired,omitempty"`
+	LoggedInAt            time.Time `json:"logged_in_at"`
+}
+
+// Bounds and default of a login's unjoined rescan period.
+const (
+	DefaultUnjoinedRescan = 24 * time.Hour
+	MinUnjoinedRescan     = time.Hour
+	MaxUnjoinedRescan     = 30 * 24 * time.Hour
+)
+
+// UnjoinedRescan is the login's effective unjoined rescan period.
+func (l *Login) UnjoinedRescan() time.Duration {
+	if l.UnjoinedRescanSeconds <= 0 {
+		return DefaultUnjoinedRescan
+	}
+	return time.Duration(l.UnjoinedRescanSeconds) * time.Second
+}
+
+// FormatPeriod renders d without zero minute and second parts: "24h", "1h30m".
+func FormatPeriod(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // Expiry records Slack rejecting a login's session.
@@ -62,8 +92,10 @@ type Summary struct {
 	ExpiredAt     *time.Time `json:"expired_at,omitempty"`
 	ExpiredReason string     `json:"expired_reason,omitempty"`
 	SyncEnabled   bool       `json:"sync_enabled"`
-	Generation    uint64     `json:"generation"`
-	LoggedInAt    time.Time  `json:"logged_in_at"`
+	// UnjoinedRescan is how often unjoined public channels are re-read, e.g. "24h".
+	UnjoinedRescan string    `json:"unjoined_rescan"`
+	Generation     uint64    `json:"generation"`
+	LoggedInAt     time.Time `json:"logged_in_at"`
 }
 
 // Summary returns the redacted view of l.
@@ -71,7 +103,7 @@ func (l *Login) Summary(active bool) Summary {
 	s := Summary{
 		Name: l.Name, Workspace: l.Workspace, TeamID: l.TeamID, TeamName: l.TeamName,
 		UserID: l.UserID, UserName: l.UserName, Active: active, SyncEnabled: l.SyncEnabled,
-		Generation: l.Generation, LoggedInAt: l.LoggedInAt,
+		UnjoinedRescan: FormatPeriod(l.UnjoinedRescan()), Generation: l.Generation, LoggedInAt: l.LoggedInAt,
 	}
 	if l.Expired != nil {
 		at := l.Expired.At
@@ -127,6 +159,11 @@ func (r *Registry) Resolve(name string) (*Login, error) {
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
+// ValidUnjoinedRescan reports whether d is within the rescan period bounds.
+func ValidUnjoinedRescan(d time.Duration) bool {
+	return d >= MinUnjoinedRescan && d <= MaxUnjoinedRescan
+}
+
 // ValidName reports whether name may name a login.
 func ValidName(name string) bool { return namePattern.MatchString(name) }
 
@@ -176,6 +213,8 @@ func (r *Registry) validate() error {
 			return fmt.Errorf("login %q is incomplete", l.Name)
 		case l.Generation == 0:
 			return fmt.Errorf("login %q has generation 0", l.Name)
+		case l.UnjoinedRescanSeconds != 0 && !ValidUnjoinedRescan(l.UnjoinedRescan()):
+			return fmt.Errorf("login %q has an unjoined rescan period out of bounds", l.Name)
 		}
 		if _, _, err := l.Consent.decode(); err != nil {
 			return fmt.Errorf("login %q: %w", l.Name, err)

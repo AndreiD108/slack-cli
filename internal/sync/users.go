@@ -30,6 +30,17 @@ func (u *users) Step(ctx context.Context) (bool, error) {
 		more, err := u.refill(ctx)
 		return !more, err
 	}
+	// users.list may have stored the author since it was queued.
+	still, err := c.store.MissingUsers(ctx, c.login.TeamID(), []string{id}, 1)
+	if err != nil {
+		return false, err
+	}
+	if len(still) == 0 {
+		c.mu.Lock()
+		delete(c.missing, id)
+		c.mu.Unlock()
+		return false, nil
+	}
 	info, err := c.login.Client().UsersInfo(ctx, id)
 	if _, ok := errors.AsType[*slackapi.SlackError](err); ok {
 		// user_not_found and the like: Slack cannot name this author now.

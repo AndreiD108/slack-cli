@@ -41,8 +41,9 @@ func TierOf(kind Kind, joined bool) Tier {
 // SetMembership is the only writer of conversations.joined. A repeat
 // observation is a no-op. A flip sets the coverage state in the same
 // transaction (hydrating on join, stale on leaving a public channel,
-// partial/left_private otherwise) and queues a tier change for the search
-// index when the derived tier moved. It reports whether the flag flipped.
+// partial/left_private otherwise), deletes the history checkpoint, bumps
+// the membership revision, and queues a tier change for the search index when the derived tier moved. It
+// reports whether the flag flipped.
 func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
 	var kind Kind
 	var stored int
@@ -63,6 +64,15 @@ func (t *TeamTx) SetMembership(conversation string, joined bool) (bool, error) {
 	}
 	if err := coverage.OnMembership(t.ctx, t.tx, t.team, conversation, joined, kind == KindChannel, t.now); err != nil {
 		return false, err
+	}
+	if _, err := t.exec("DELETE FROM checkpoints WHERE team_id = ? AND conversation_id = ? AND kind = ?",
+		t.team, conversation, HistoryCheckpoint); err != nil {
+		return false, fmt.Errorf("set membership of %s: %w", conversation, err)
+	}
+	if _, err := t.exec(`INSERT INTO checkpoints (team_id, conversation_id, kind, cursor, updated_at) VALUES (?, ?, ?, '1', ?)
+		ON CONFLICT (team_id, conversation_id, kind) DO UPDATE SET cursor = CAST(CAST(cursor AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at`,
+		t.team, conversation, MembershipCheckpoint, t.now.UnixMilli()); err != nil {
+		return false, fmt.Errorf("set membership of %s: %w", conversation, err)
 	}
 	t.MarkCoverage()
 	if TierOf(kind, joined) != TierOf(kind, !joined) {

@@ -47,9 +47,24 @@ type SyncTiers struct {
 	Full SyncProgress `json:"full"`
 	// Partial: member conversations whose coverage is frozen, by reason.
 	Partial map[string]int `json:"partial,omitempty"`
-	// UnjoinedMetadata: unjoined public channels with name, topic, and
-	// purpose stored; their history is not fetched.
-	UnjoinedMetadata int `json:"unjoined_metadata"`
+	// Unjoined: public channels the login is not in, read last.
+	Unjoined SyncUnjoined `json:"unjoined"`
+}
+
+// SyncUnjoined is the progress of unjoined public channels, which get no
+// live updates: periodic rescans refresh them.
+type SyncUnjoined struct {
+	// History: channels stored back to the oldest message Slack returns, and
+	// those still going back.
+	History SyncProgress `json:"history"`
+	// NotMember: channels whose history Slack refuses to a non-member; only
+	// their name, topic, and purpose are stored.
+	NotMember int `json:"not_member"`
+	// RescanEvery is how often each channel's new messages are read, e.g. "24h".
+	RescanEvery string `json:"rescan_every"`
+	// OldestRescanAt is the earliest time any readable channel's newest
+	// messages were last read (RFC 3339); none when no channel was read yet.
+	OldestRescanAt string `json:"oldest_rescan_at,omitempty"`
 }
 
 // SyncProgress is done and remaining conversations of one stage.

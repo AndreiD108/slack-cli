@@ -32,7 +32,8 @@ const (
 type bootstrap struct {
 	c      *crawl
 	phase  bootstrapPhase
-	cursor string
+	list   listing
+	cursor string // users.list
 }
 
 func (b *bootstrap) Key() string  { return "bootstrap" }
@@ -85,28 +86,7 @@ func (b *bootstrap) Step(ctx context.Context) (bool, error) {
 		c.mu.Unlock()
 		b.phase = phaseConversations
 	case phaseConversations:
-		page, err := client.ConversationsList(ctx, slackapi.ConversationsParams{Types: conversationTypes, Cursor: b.cursor})
-		if err != nil {
-			return false, err
-		}
-		self := c.login.UserID()
-		if err := c.write(ctx, func(tx *store.TeamTx) error {
-			for i := range page.Conversations {
-				conv := conversation(&page.Conversations[i])
-				if err := tx.UpsertConversation(conv); err != nil {
-					return err
-				}
-				if conv.Kind == store.KindDM && conv.DMUserID != "" {
-					if err := tx.SetMembers(conv.ID, dmMembers(self, conv.DMUserID)); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}); err != nil {
-			return false, err
-		}
-		ended, err := b.next(page.Metadata.NextCursor)
+		ended, err := b.list.step(ctx, c)
 		if err != nil {
 			return false, err
 		}

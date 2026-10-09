@@ -111,14 +111,14 @@ func TestServicesFollowLifecycle(t *testing.T) {
 	_, starts := tr.count("acme")
 	assert.Equal(t, 1, starts, "reload without change keeps services")
 
-	_, _, err = am.SetSync(ctx, "acme", false)
+	_, _, err = am.SetSync(ctx, "acme", false, 0)
 	require.NoError(t, err)
 	reload(t, m)
 	waitRunning(t, tr, "acme", 0)
 	_, err = m.Login("acme")
 	require.NoError(t, err, "a disabled login still serves commands")
 
-	_, _, err = am.SetSync(ctx, "acme", true)
+	_, _, err = am.SetSync(ctx, "acme", true, 0)
 	require.NoError(t, err)
 	reload(t, m)
 	waitRunning(t, tr, "acme", 1)

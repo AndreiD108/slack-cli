@@ -19,10 +19,10 @@ migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
-checkpoints_repo.go         SetCheckpoint / Checkpoint: durable sync cursors ("" = team-wide), RepliesCheckpoint kind
+checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation, UpsertConversation (joined via SetMembership, kind→tier change), SetMembers
-membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage)
+membership.go               Kind, Tier, TierOf (only tier derivation), SetMembership (only joined writer + coverage, drops history cursor, bumps revision)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 messages_repo.go            Message upsert/WriteMessage (idempotent, edit order, revision), tombstones, children, ThreadTargets
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx

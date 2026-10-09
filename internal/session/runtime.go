@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -27,6 +28,7 @@ type Runtime struct {
 	session  slackapi.Session
 	consent  auth.ConsentVerifier
 	sync     bool
+	rescan   time.Duration
 	expired  string // Slack's rejection code; "" while the session works
 	blocked  error  // why the team's archive refuses this login; nil when bound
 	running  bool
@@ -91,6 +93,13 @@ func (r *Runtime) SyncEnabled() bool {
 	return r.sync
 }
 
+// UnjoinedRescan is the registry's unjoined rescan period for this login.
+func (r *Runtime) UnjoinedRescan() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.rescan
+}
+
 // apply copies a registry login and its binding outcome into the runtime.
 // It reports whether its services should run, and whether the login holds a
 // new session: running services then restart so they work under its
@@ -106,7 +115,7 @@ func (r *Runtime) apply(l *auth.Login, blocked error) (run, renewed bool) {
 	}
 	r.session = slackapi.Session{Workspace: l.Workspace, XOXC: l.XOXC, XOXD: l.XOXD, Generation: l.Generation}
 	r.consent = l.Consent
-	r.sync = l.SyncEnabled
+	r.sync, r.rescan = l.SyncEnabled, l.UnjoinedRescan()
 	if l.Expired != nil && l.Expired.Generation == l.Generation {
 		r.expired = l.Expired.Reason
 		if r.expired == "" {

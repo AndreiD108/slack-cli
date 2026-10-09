@@ -3,6 +3,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/consent"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -38,11 +40,10 @@ var machineID = auth.MachineID{Source: "linux-machine-id", Value: "smoke-route-t
 func (machine) Preferred(context.Context) (auth.MachineID, error)      { return machineID, nil }
 func (machine) Pinned(context.Context, string) (auth.MachineID, error) { return machineID, nil }
 
-func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
-	srv := fakeslack.New(smokeXOXC, smokeXOXD)
-	t.Cleanup(srv.Close)
-	srv.ServeFixtures()
-
+// smokeMux serves the smoke routes for one login, acme, bound to srv with
+// consent code "ok".
+func smokeMux(t *testing.T, srv *fakeslack.Server) *http.ServeMux {
+	t.Helper()
 	am := auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: filepath.Join(t.TempDir(), "c"), Machines: machine{}}))
 	v, err := auth.NewConsentVerifier(rand.Reader, "ok")
 	require.NoError(t, err)
@@ -69,6 +70,15 @@ func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
 
 	mux := http.NewServeMux()
 	httpapi.SmokeRoutes(mux, sessions)
+	return mux
+}
+
+func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
+	srv := fakeslack.New(smokeXOXC, smokeXOXD)
+	t.Cleanup(srv.Close)
+	srv.ServeFixtures()
+	mux := smokeMux(t, srv)
+
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, wire.PathSmokeBootstrap, nil))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -80,4 +90,36 @@ func TestSmokeBootstrapReturnsEveryRawPage(t *testing.T) {
 	assert.JSONEq(t, string(fakeslack.Fixture("conversations.list.json")), string(reply.Conversations[0]))
 	require.Len(t, reply.Users, 2, "both users.list pages")
 	assert.JSONEq(t, string(fakeslack.Fixture("users.list.page2.json")), string(reply.Users[1]))
+}
+
+func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
+	srv := fakeslack.New(smokeXOXC, smokeXOXD)
+	t.Cleanup(srv.Close)
+	srv.Reply("conversations.join", []byte(`{"ok":true,"channel":{"id":"C1"}}`))
+	mux := smokeMux(t, srv)
+
+	call := func(code string, body wire.SmokeCall) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, wire.PathSmokeCall, bytes.NewReader(raw))
+		if code != "" {
+			req.Header.Set(consent.Header, code)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	join := wire.SmokeCall{Method: "conversations.join", Params: map[string]string{"channel": "C1"}}
+
+	assert.Equal(t, http.StatusForbidden, call("", join).Code, "no consent code")
+	assert.Equal(t, http.StatusForbidden, call("wrong", join).Code)
+	assert.Equal(t, http.StatusBadRequest, call("ok", wire.SmokeCall{Method: "chat.delete"}).Code, "not on the allow-list")
+	assert.Empty(t, srv.Requests(), "refused calls never reach Slack")
+
+	rec := call("ok", join)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"ok":true,"channel":{"id":"C1"}}`, rec.Body.String())
+	reqs := srv.RequestsFor("conversations.join")
+	require.Len(t, reqs, 1)
+	assert.Equal(t, "C1", reqs[0].Form.Get("channel"))
 }

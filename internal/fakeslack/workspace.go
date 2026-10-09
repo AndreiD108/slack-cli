@@ -33,6 +33,9 @@ type SimConversation struct {
 	Created int64
 	// HiddenBefore hides older messages, as a plan limit does; "" hides none.
 	HiddenBefore string
+	// MembersOnly refuses history and replies to a non-member with
+	// not_in_channel.
+	MembersOnly bool
 }
 
 // SimMessage is one message; TS must be unique in its conversation.
@@ -100,6 +103,20 @@ func (w *Workspace) Reply(conv, parent string, m SimMessage) {
 		}
 	}
 	panic("fakeslack: no parent " + parent)
+}
+
+// SetMember joins or leaves a channel or private channel.
+func (w *Workspace) SetMember(conv string, member bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.conv(conv).Member = member
+}
+
+// SetMembersOnly sets whether a non-member is refused the conversation.
+func (w *Workspace) SetMembersOnly(conv string, only bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.conv(conv).MembersOnly = only
 }
 
 func (w *Workspace) conv(id string) *simConv {
@@ -210,10 +227,22 @@ func (w *Workspace) find(id string) *simConv {
 	return nil
 }
 
-func (w *Workspace) history(r Request) any {
+// readable finds the request's conversation, or the error Slack answers.
+func (w *Workspace) readable(r Request) (*simConv, any) {
 	c := w.find(r.Form.Get("channel"))
-	if c == nil {
-		return map[string]any{"ok": false, "error": "channel_not_found"}
+	switch {
+	case c == nil:
+		return nil, map[string]any{"ok": false, "error": "channel_not_found"}
+	case c.MembersOnly && !c.member():
+		return nil, map[string]any{"ok": false, "error": "not_in_channel"}
+	}
+	return c, nil
+}
+
+func (w *Workspace) history(r Request) any {
+	c, refused := w.readable(r)
+	if refused != nil {
+		return refused
 	}
 	inclusive := r.Form.Get("inclusive") == "true"
 	latest, oldest := r.Form.Get("latest"), r.Form.Get("oldest")
@@ -233,9 +262,9 @@ func (w *Workspace) history(r Request) any {
 }
 
 func (w *Workspace) replies(r Request) any {
-	c := w.find(r.Form.Get("channel"))
-	if c == nil {
-		return map[string]any{"ok": false, "error": "channel_not_found"}
+	c, refused := w.readable(r)
+	if refused != nil {
+		return refused
 	}
 	ts, oldest := r.Form.Get("ts"), r.Form.Get("oldest")
 	for _, p := range c.messages {

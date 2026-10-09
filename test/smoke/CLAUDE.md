@@ -18,7 +18,7 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
   harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Finish, RequireTeam
   harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
-  lane.go           Lane: serial lock, per-lane cleanups, Exec/Run/Doc, ExecMutation/Mutate (guard + consent), Unsupported
+  lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), Unsupported
   process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
   redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
   runid.go          RunID per run; Name prefixes fixture names
@@ -28,6 +28,7 @@ bootstrap_test.go   GET /v1/smoke/bootstrap: pinned team, general channel, owner
 main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace rebinds the login
 sync_test.go        crawl lane: sync status goes idle; general channel and DMs covered (archive read-only)
+unjoined_test.go    unjoined lane: left run-id channel read without membership (probe stored), rejoin → joined tier
 ```
 <!-- END FILE TREE -->
 
@@ -40,7 +41,8 @@ committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_C
 ## Adding a lane
 
 - Start with `harness.NewLane(t)`; never `t.Parallel()`. Pacing comes from the daemon.
-- Changes to Slack go only through `Mutate`/`ExecMutation`: they re-check the pinned team and hold the consent code.
+- Changes to Slack go only through `Mutate`/`ExecMutation`, or `SlackCall` for fixtures no command makes yet (smoke
+  route allow-list in `internal/daemon/httpapi/smoke.go`): they re-check the pinned team and hold the consent code.
 - Name fixtures with `RunID.Name`; call `Cleanup` right after creating one, before asserting on it. Cleanup
   steps run after the test context ends, so they use `Exec`/`ExecMutation` with the context they receive.
 - Print command output only through `Redact`. A free-plan gap is `Unsupported`, never a skip.
