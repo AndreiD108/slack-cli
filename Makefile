@@ -6,12 +6,13 @@ LDFLAGS := -X main.version=$(VERSION)
 SMOKE_ENV ?= $(HOME)/.config/slack-cli-smoke/env
 GOTESTSUM := gotestsum --format pkgname-and-test-fails
 
-.PHONY: help build test test-integration test-smoke lint fmt vet
+.PHONY: help build test test-install test-integration test-smoke lint fmt vet
 
 help:
 	@echo "Targets:"
 	@echo "  build             Build $(BIN) (version $(VERSION))"
 	@echo "  test              Unit lane: no network, no live Slack"
+	@echo "  test-install      Install script shell tests: temp HOME, stubbed go/systemctl/launchctl"
 	@echo "  test-integration  Integration lane (build tag integration): local fake servers only"
 	@echo "  test-smoke        Smoke lane (build tag smoke): live SmokeWorkspace, credentials from $(SMOKE_ENV)"
 	@echo "  lint              Format check + golangci-lint"
@@ -24,6 +25,9 @@ build:
 
 test:
 	$(GOTESTSUM) ./...
+
+test-install:
+	bash scripts/install/test/install_test.sh
 
 test-integration:
 	$(GOTESTSUM) -- -tags=integration ./...

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Fake launchctl: bootstrap loads and runs the installed version; kickstart runs it; bootout
+# unloads and stops it unless STUB_STOP_IGNORED; print succeeds while loaded.
+. "$(dirname "$0")/_record"
+bin="$HOME/.local/lib/slack-cli/slack-cli"
+. "$(dirname "$0")/_socket"
+case "$1" in
+print) [ -e "$STUB_STATE/loaded" ] ;;
+bootstrap)
+	touch "$STUB_STATE/loaded"
+	"$bin" version >"$STUB_STATE/running"
+	socket_up
+	;;
+kickstart)
+	"$bin" version >"$STUB_STATE/running"
+	socket_up
+	;;
+bootout)
+	rm -f "$STUB_STATE/loaded"
+	[ -n "${STUB_STOP_IGNORED:-}" ] || { : >"$STUB_STATE/running" && socket_down; }
+	;;
+esac

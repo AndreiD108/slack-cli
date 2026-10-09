@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.slack-cli.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>set -a; if [ -r "$0" ]; then . "$0"; fi; set +a; exec "$1" daemon</string>
+    <string>@ENV_FILE@</string>
+    <string>@BINARY@</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SLACK_CLI_SOCKET</key>
+    <string>@SOCKET@</string>
+    <key>SLACK_CLI_DATA_DIR</key>
+    <string>@DATA_DIR@</string>
+    <key>SLACK_CLI_CONFIG_DIR</key>
+    <string>@CONFIG_DIR@</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>@LOG_FILE@</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_FILE@</string>
+</dict>
+</plist>

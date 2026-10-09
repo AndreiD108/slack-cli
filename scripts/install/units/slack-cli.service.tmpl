@@ -1,0 +1,26 @@
+[Unit]
+Description=slack-cli daemon (Slack connection, local archive, search)
+After=network-online.target
+# Start limits belong in [Unit]; systemd ignores them under [Service].
+StartLimitBurst=5
+StartLimitIntervalSec=300
+
+[Service]
+Type=simple
+ExecStart="@BINARY@" daemon
+# The paths the installer resolved, so the service and the installer's shell agree.
+Environment="SLACK_CLI_SOCKET=@SOCKET@"
+Environment="SLACK_CLI_DATA_DIR=@DATA_DIR@"
+Environment="SLACK_CLI_CONFIG_DIR=@CONFIG_DIR@"
+# Optional daemon settings (vector addon, upload cap); "-" lets it be absent.
+EnvironmentFile=-@ENV_FILE@
+Restart=on-failure
+RestartSec=10s
+StandardOutput=journal
+StandardError=journal
+# No PrivateTmp: the socket falls back to /tmp when XDG_RUNTIME_DIR is unset.
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=default.target

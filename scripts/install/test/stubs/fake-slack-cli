@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Fake slack-cli of version @VERSION@; the service stubs record the running version in $STUB_STATE/running
+# ("incompatible": a daemon of another protocol).
+case "$1" in
+version) echo @VERSION@ ;;
+paths)
+	if [ "$STUB_OS" = Darwin ]; then
+		base="$HOME/Library/Application Support/slack-cli"
+		sock="$base/daemon.sock" data="$base/data" conf="$base/config"
+	else
+		sock="$XDG_RUNTIME_DIR/slack-cli/daemon.sock"
+		data="${XDG_DATA_HOME:-$HOME/.local/share}/slack-cli"
+		conf="${XDG_CONFIG_HOME:-$HOME/.config}/slack-cli"
+	fi
+	printf '{"schema":"slack-cli/v1","kind":"paths","socket":"%s","data_dir":"%s","config_dir":"%s"}\n' \
+		"${SLACK_CLI_SOCKET:-$sock}" "${SLACK_CLI_DATA_DIR:-$data}" "${SLACK_CLI_CONFIG_DIR:-$conf}"
+	;;
+health)
+	case "$(cat "$STUB_STATE/running" 2>/dev/null)" in
+	"")
+		echo '{"error":{"class":"daemon","message":"the slack-cli daemon is not running","next_step":"start it"}}' >&2
+		exit 8
+		;;
+	incompatible)
+		echo '{"error":{"class":"daemon","message":"the daemon speaks protocol 99","next_step":"restart it"}}' >&2
+		exit 8
+		;;
+	esac
+	printf '{"schema":"slack-cli/v1","kind":"health","version":"%s","protocol":13,"vector":{"state":"off"}}\n' "$(cat "$STUB_STATE/running")"
+	;;
+auth) echo '{"schema":"slack-cli/v1","kind":"logins","logins":[]}' ;;
+*) exit 2 ;;
+esac

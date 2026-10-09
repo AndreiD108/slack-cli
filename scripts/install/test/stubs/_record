@@ -1,0 +1,2 @@
+# Sourced by stubs: appends "<name> <args>" to $STUB_LOG.
+printf '%s %s\n' "$(basename "$0")" "$*" >>"$STUB_LOG"

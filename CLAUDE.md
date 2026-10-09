@@ -51,7 +51,8 @@ internal/                application packages
   config/                path resolution, daemon settings, smoke-root detection, daemon start/restart next steps
     paths.go             socket/data/config resolution: SLACK_CLI_* → XDG → platform default; sun_path cap
     paths_test.go        resolution table per platform, rejected values
-    service.go           StartStep/RestartStep next-step text for an absent or stale daemon
+    service.go           StartStep/RestartStep: systemctl --user / launchctl commands; unit and label names install.sh uses
+    service_test.go      step text per platform; names match install.sh and its templates
     settings.go          daemon settings: per-file upload cap (SLACK_CLI_UPLOAD_LIMIT_MB, default 100 MB)
     settings_test.go     upload cap default, MB values, rejected values
     smoke.go             smoke env names, SmokeRoot: SLACK_CLI_SMOKE=1 + config override + .smoke-root marker
@@ -101,6 +102,23 @@ internal/                application packages
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
   sync/                  per-login sync: scheduler, coverage planners, crawl and reconcile units, live feed — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
+scripts/                 repository scripts
+  install/               the one install path: build, link onto PATH, user service, upgrade, uninstall
+    common.sh            sourced helpers: logging, platform/WSL detection, unit and plist rendering, paths document
+    install.sh           preflight, build, link, paths.json record, daemon.env, unit/agent write, restart, health wait, uninstall
+    units/               templates: slack-cli.service.tmpl (systemd user), com.slack-cli.daemon.plist.tmpl (launchd)
+    test/                shell tests: `make test-install`
+      install_test.sh    rendering, detection, WSL refusal, install/upgrade/uninstall/purge, pinned XDG paths, stop failures
+      stubs/             fake go (writes fake-slack-cli), systemctl, launchctl, uname, git, loginctl; calls logged
+        _record          sourced by stubs: append the call to $STUB_LOG
+        _socket          sourced by service stubs: real socket file at the fake socket path while running
+        fake-slack-cli   paths (XDG and overrides), health from $STUB_STATE/running (or not running/incompatible), auth list
+        git              prints $STUB_VERSION
+        go               build stub: writes fake-slack-cli with the ldflags version to -o
+        launchctl        bootstrap loads + runs, kickstart runs, bootout unloads (STUB_STOP_IGNORED: survivor), print
+        loginctl         Linger=no
+        systemctl        --user start/restart run the installed version; disable stops (STUB_STOP_FAILS/IGNORED)
+        uname            prints $STUB_OS
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
@@ -160,7 +178,7 @@ tools.go                 build-tag import pins for vendored deps
 - Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 13 (vector addon: health vector block, semantic footers).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
-- Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
+- Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.
 
 ## Slack HTTP contract
 
@@ -173,6 +191,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Testing contract
 
 - unit: `make test` (`gotestsum --format pkgname-and-test-fails ./...`). Go toolchain only, offline.
+- install: `make test-install` (bash). Temp HOME, stubbed `go`, `systemctl`, `launchctl`, and `uname`; touches no real service.
 - integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden. Vector tests run a pgvector container through `vector/pgtest`, which needs Docker or rootless podman (`systemctl --user start podman.socket`).
 - smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through `test/smoke/harness` (lane rules in `test/smoke/CLAUDE.md`); credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.
 - A test that runs `daemon.Run` sets `SLACK_CLI_SOCKET`, `SLACK_CLI_CONFIG_DIR`, and `SLACK_CLI_DATA_DIR` to temp dirs; otherwise it opens the developer's real archive and registry.

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fake go: `go build ... -ldflags "-X main.version=V" -o OUT` writes a fake slack-cli.
+. "$(dirname "$0")/_record"
+out="" version=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-o) out=$2; shift ;;
+	-ldflags) version=${2#-X main.version=}; shift ;;
+	esac
+	shift
+done
+[ -n "$out" ] || exit 2
+sed "s/@VERSION@/$version/" "$(dirname "$0")/fake-slack-cli" >"$out"
+chmod 755 "$out"

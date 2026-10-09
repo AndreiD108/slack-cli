@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Fake systemctl --user: start/restart run the installed version; disable clears it unless
+# STUB_STOP_FAILS (exit 1) or STUB_STOP_IGNORED (a survivor) is set.
+. "$(dirname "$0")/_record"
+[ "$1" = --user ] && shift
+bin="$HOME/.local/lib/slack-cli/slack-cli"
+. "$(dirname "$0")/_socket"
+case "$1" in
+show-environment) [ -z "${STUB_NO_USER_MANAGER:-}" ] ;;
+start | restart)
+	"$bin" version >"$STUB_STATE/running"
+	socket_up
+	;;
+is-active) [ -s "$STUB_STATE/running" ] ;;
+is-failed) exit 1 ;;
+disable)
+	[ -z "${STUB_STOP_FAILS:-}" ] || exit 1
+	[ -n "${STUB_STOP_IGNORED:-}" ] || { : >"$STUB_STATE/running" && socket_down; }
+	;;
+*) exit 0 ;;
+esac

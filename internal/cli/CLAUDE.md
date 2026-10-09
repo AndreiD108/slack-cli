@@ -56,6 +56,8 @@ files/                        `files` group: download a stored message's file to
   files_integration_test.go   (integration) send --file then download through a real daemon: consent, cap, conflict, bytes
   files_test.go               failures before the daemon (--out, --file with --blocks/--broadcast, titles), help text
   helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding
+health.go                     hidden `health` document: running daemon's version, protocol, uptime, vector (install script)
+health_test.go                health document over a fake socket; absent daemon is daemon class
 help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
 paths.go                      hidden `paths` document: socket, data, config dirs for scripts

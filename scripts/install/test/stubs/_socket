@@ -1,0 +1,10 @@
+# Sourced by service stubs: a real socket file at the fake binary's socket path while it "runs".
+socket_path() { "$bin" paths | sed -n 's/.*"socket":"\([^"]*\)".*/\1/p'; }
+socket_up() {
+	local p
+	p=$(socket_path)
+	mkdir -p "$(dirname "$p")"
+	rm -f "$p"
+	python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$p"
+}
+socket_down() { rm -f "$(socket_path)"; }
