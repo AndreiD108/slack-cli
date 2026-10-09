@@ -88,7 +88,6 @@ func TestFeedGapIsReconciled(t *testing.T) {
 		"the reply under the changed parent is fetched")
 	assert.Equal(t, "live", e.message("C1", older).Text, "a change older than the gap is not recovered")
 	assert.Empty(t, e.openGaps("C1"))
-	row := e.coverage("C1")
-	require.NotNil(t, row.GapBefore, "changes older than the gap are not claimed")
-	assert.Equal(t, last, row.GapBefore.From, "the gap began at the newest applied message")
+	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM gaps WHERE scope = 'C1' AND closed_at IS NOT NULL AND from_ts = ?", last),
+		"the closed gap began at the newest applied message and stays as the downtime record")
 }

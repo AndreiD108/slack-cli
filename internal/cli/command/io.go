@@ -50,9 +50,6 @@ freshness: one block per scope the reply answers from.
                    events, or reconciliation; may be newer than any message)
   reconciled_at    last reconciliation with Slack
   gap_pending      a known gap is open
-  gap_before       {from, to}: a past outage whose edits, deletes, and
-                   reactions on older messages may be missing; kept even
-                   when state is current
   partial_by_design, rescanned_at   an unjoined public channel: no live
                    updates, re-read periodically
   replies_pending  the thread has replies not fetched yet

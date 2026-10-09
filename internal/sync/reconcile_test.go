@@ -91,8 +91,8 @@ func TestReconcileRecoversGapAndTurnsCurrent(t *testing.T) {
 	row := e.coverage("C1")
 	assert.Equal(t, coverage.Current, row.State)
 	assert.Empty(t, e.openGaps("C1"))
-	require.NotNil(t, row.GapBefore)
-	assert.Equal(t, msgs[1], row.GapBefore.From)
+	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM gaps WHERE scope = 'C1' AND closed_at IS NOT NULL AND from_ts = ?", msgs[1]),
+		"the closed gap row stays as the record of the downtime")
 	assert.False(t, row.LastReconciledAt.IsZero())
 	live, _, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.LiveCheckpoint)
 	require.NoError(t, err)

@@ -46,7 +46,7 @@ knee.go                Knee bounds (provisional), trim: floor, knee cut on sorte
 plan.go                filters → ids: --channel/--dm/--user resolvers, kinds, ts bounds, searched tiers; allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: one read snapshot for both legs, validate, fuse, cap, trim, group; footers, freshness
+search.go              Searcher.Search: one read snapshot for both legs, validate, fuse, cap, trim, group; footers, batch freshness
 search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, limit, no_match, footers
 validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold
 ```

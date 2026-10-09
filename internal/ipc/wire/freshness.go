@@ -49,10 +49,6 @@ type Freshness struct {
 	NewestTS     string `json:"newest_ts,omitempty"`
 	ReconciledAt string `json:"reconciled_at,omitempty"` // RFC 3339; last reconciliation with Slack
 	GapPending   bool   `json:"gap_pending,omitempty"`   // a known gap is open
-	// GapBefore is a past gap reconciliation could only partly repair:
-	// edits, deletes, and reactions made in it to messages older than its
-	// start may be missing. Reported even when State is current.
-	GapBefore *TSRange `json:"gap_before,omitempty"`
 	// PartialByDesign marks an unjoined public channel: no live updates,
 	// refreshed by rescans; RescannedAt is the last one.
 	PartialByDesign bool   `json:"partial_by_design,omitempty"`
@@ -62,10 +58,4 @@ type Freshness struct {
 	// ListedAt is when the last complete read of a directory or
 	// organization resource from Slack started (RFC 3339).
 	ListedAt string `json:"listed_at,omitempty"`
-}
-
-// TSRange is a Slack timestamp range, From <= To.
-type TSRange struct {
-	From string `json:"from"`
-	To   string `json:"to"`
 }

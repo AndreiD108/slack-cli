@@ -26,13 +26,13 @@ wire/                every type that crosses the socket; one file per endpoint g
   content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
   conversations.go   conversation read paths, ConversationsQuery, Conversation, list/get/resolve replies
   cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor
-  freshness.go       Freshness block per scope (fields pinned), scope and state names, TSRange
+  freshness.go       Freshness block per scope (fields pinned), scope and state names
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies
   messages.go        history/get/replies paths and queries, Message (mentions, links, files, reactions), cursor commands
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
   personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
-  search.go          search route, SearchQuery (repeatable filters, untrimmed --limit), envelope: results, footers (+ reason), gaps
+  search.go          search route, SearchQuery (repeatable filters, untrimmed --limit), envelope: results, footers (+ reason), freshness
   search_test.go     query round trip and rejects, envelope field names pinned
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   vector.go          vector addon health: states, semantic_unavailable reasons, catching_up, VectorHealth

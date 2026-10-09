@@ -83,7 +83,6 @@ const (
 // Search footer kinds.
 const (
 	FooterHydrating = "hydrating" // not current, or index work still queued
-	FooterGap       = "gap"       // a past gap may hide edits and deletes; see gaps
 	// FooterSemanticUnavailable: the vector addon is configured but its
 	// leg did not run; results are keyword-only. Reason is a Semantic*.
 	FooterSemanticUnavailable = "semantic_unavailable"
@@ -109,8 +108,7 @@ type SearchResult struct {
 	Dropped int `json:"dropped"`
 	// RetrievalCapped lists the legs (lexical, dense) that returned their
 	// full candidate count: more matches may exist.
-	RetrievalCapped []string    `json:"retrieval_capped"`
-	Gaps            []SearchGap `json:"gaps"`
+	RetrievalCapped []string `json:"retrieval_capped"`
 	// Freshness has a conversation block for each result conversation and
 	// each conversation a filter named; with no results, for every
 	// conversation in the filtered scope.
@@ -174,11 +172,4 @@ type SearchFooter struct {
 	Conversations []string `json:"conversations"`     // empty for addon footers: they concern every conversation
 	Reason        string   `json:"reason,omitempty"`  // semantic_unavailable only
 	Message       string   `json:"message,omitempty"` // semantic_unavailable only: what is wrong and who fixes it
-}
-
-// SearchGap is a conversation's gap_before range.
-type SearchGap struct {
-	Conversation string `json:"conversation"`
-	From         string `json:"from"`
-	To           string `json:"to"`
 }

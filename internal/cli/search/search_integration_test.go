@@ -35,13 +35,16 @@ const (
 )
 
 type daemonEnv struct {
-	t       *testing.T
-	paths   config.Paths
-	manager *authreg.Manager
+	t        *testing.T
+	paths    config.Paths
+	manager  *authreg.Manager
+	slackURL string
+	stop     func() // stops the running daemon; a no-op once stopped
 }
 
 // startDaemon runs the real daemon on temp paths with Slack clients pointed
-// at slackURL.
+// at slackURL until the test ends; restart stops it and starts it again on
+// the same paths.
 func startDaemon(t *testing.T, slackURL string) *daemonEnv {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,33 +53,40 @@ func startDaemon(t *testing.T, slackURL string) *daemonEnv {
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	e := &daemonEnv{t: t, paths: config.Paths{
 		Socket: filepath.Join(sockDir, "d.sock"), DataDir: filepath.Join(dir, "data"), ConfigDir: filepath.Join(dir, "conf"),
-	}}
+	}, slackURL: slackURL}
 	e.manager = authreg.NewManager(authreg.NewStore(authreg.StoreOptions{Dir: e.paths.ConfigDir}))
 	t.Setenv(config.EnvSocket, e.paths.Socket)
 	t.Setenv(config.EnvConfigDir, e.paths.ConfigDir)
 	t.Setenv(config.EnvDataDir, e.paths.DataDir)
+	e.start()
+	t.Cleanup(func() { e.stop() })
+	return e
+}
+
+func (e *daemonEnv) start() {
+	e.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		done <- daemon.Run(ctx, daemon.Options{
 			Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			NewClient: func(o slackapi.Options) *slackapi.Client {
-				o.BaseURL, o.Interval = slackURL, time.Millisecond
+				o.BaseURL, o.Interval = e.slackURL, time.Millisecond
 				return slackapi.New(o)
 			},
 		})
 	}()
-	t.Cleanup(func() {
+	e.stop = func() {
 		cancel()
 		select {
 		case err := <-done:
-			assert.NoError(t, err)
+			assert.NoError(e.t, err)
 		case <-time.After(5 * time.Second):
-			t.Error("daemon did not stop")
+			e.t.Error("daemon did not stop")
 		}
-	})
-	require.Eventually(t, func() bool { _, err := os.Stat(e.paths.Socket); return err == nil }, 5*time.Second, 10*time.Millisecond)
-	return e
+		e.stop = func() {}
+	}
+	require.Eventually(e.t, func() bool { _, err := os.Stat(e.paths.Socket); return err == nil }, 5*time.Second, 10*time.Millisecond)
 }
 
 type outcome struct {

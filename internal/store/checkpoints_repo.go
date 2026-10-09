@@ -45,6 +45,29 @@ func (s *Store) Checkpoint(ctx context.Context, team, conversation, kind string)
 	return cursor, true, nil
 }
 
+// Checkpoints reads every stored cursor of one kind for the team, by
+// conversation id.
+func (s *Store) Checkpoints(ctx context.Context, team, kind string) (map[string]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT conversation_id, cursor FROM checkpoints
+		WHERE team_id = ? AND kind = ?`, team, kind)
+	if err != nil {
+		return nil, fmt.Errorf("read checkpoints %s: %w", kind, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var conversation, cursor string
+		if err := rows.Scan(&conversation, &cursor); err != nil {
+			return nil, fmt.Errorf("read checkpoints %s: %w", kind, err)
+		}
+		out[conversation] = cursor
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read checkpoints %s: %w", kind, err)
+	}
+	return out, nil
+}
+
 // HistoryCheckpoint is the checkpoint kind of a conversation's history pass.
 // A membership flip deletes it, so a pass never resumes under the other
 // membership.

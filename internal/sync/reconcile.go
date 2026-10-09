@@ -367,7 +367,7 @@ func markFetched(tx *store.TeamTx, conversation, parent, proven string) error {
 func (r *reconcile) finish(ctx context.Context) (bool, error) {
 	run := r.run
 	err := r.commit(ctx, func(tx *store.TeamTx) error {
-		if err := coverage.Reconciled(ctx, tx.SQL(), tx.Team(), r.conversation, run.top, run.fence, tx.Now()); err != nil {
+		if err := coverage.Reconciled(ctx, tx.SQL(), tx.Team(), r.conversation, run.fence, tx.Now()); err != nil {
 			return err
 		}
 		tx.MarkCoverage()

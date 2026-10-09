@@ -212,14 +212,17 @@ func TestSearchFooters(t *testing.T) {
 	f.drain()
 
 	f.exec("UPDATE coverage SET state = 'hydrating' WHERE conversation_id = 'C1'")
-	f.exec("UPDATE coverage SET gap_before_from = ?, gap_before_to = ? WHERE conversation_id = 'P1'", at(0, 1), at(0, 2))
+	f.exec("INSERT INTO gaps (team_id, scope, reason, from_ts, opened_at) VALUES (?, 'P1', 'disconnect', ?, 1)", team, at(0, 1))
 	r := f.search(wire.SearchQuery{Query: "lantern"})
 	assert.Equal(t, wire.SearchDegraded, r.Status)
-	assert.Equal(t, []wire.SearchFooter{
-		{Kind: wire.FooterHydrating, Conversations: []string{"C1"}},
-		{Kind: wire.FooterGap, Conversations: []string{"P1"}},
-	}, r.Footers)
-	assert.Equal(t, []wire.SearchGap{{Conversation: "P1", From: at(0, 1), To: at(0, 2)}}, r.Gaps)
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Conversations: []string{"C1", "P1"}}}, r.Footers,
+		"an open gap may hide a match even while the row stays current")
+
+	f.exec("UPDATE gaps SET closed_at = 2 WHERE scope = 'P1'")
+	f.exec("UPDATE coverage SET state = 'current' WHERE conversation_id = 'C1'")
+	r = f.search(wire.SearchQuery{Query: "lantern"})
+	assert.Equal(t, wire.SearchOK, r.Status, "a past outage is not a reason")
+	assert.Empty(t, r.Footers)
 
 	f.sc.FeedLive = false
 	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"secret"}})
@@ -232,15 +235,11 @@ func TestSearchFootersCoverTheWholeScope(t *testing.T) {
 	f.add(post("C1", at(0, 10), "U1", long("lantern")))
 	f.drain()
 	f.exec("UPDATE coverage SET state = 'hydrating' WHERE conversation_id = 'D1'")
-	f.exec("UPDATE coverage SET gap_before_from = ?, gap_before_to = ? WHERE conversation_id = 'G1'", at(0, 1), at(0, 2))
+	f.exec("UPDATE coverage SET state = 'gap' WHERE conversation_id = 'G1'")
 
 	r := f.search(wire.SearchQuery{Query: "lantern"})
 	assert.Equal(t, wire.SearchDegraded, r.Status, "D1 and G1 have no hit but may hide matches")
-	assert.Equal(t, []wire.SearchFooter{
-		{Kind: wire.FooterHydrating, Conversations: []string{"D1"}},
-		{Kind: wire.FooterGap, Conversations: []string{"G1"}},
-	}, r.Footers)
-	assert.Equal(t, []wire.SearchGap{{Conversation: "G1", From: at(0, 1), To: at(0, 2)}}, r.Gaps)
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Conversations: []string{"D1", "G1"}}}, r.Footers)
 	require.Len(t, r.Freshness, 1, "freshness stays on the result conversations")
 	assert.Equal(t, "C1", r.Freshness[0].Conversation)
 

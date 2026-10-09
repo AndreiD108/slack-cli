@@ -182,6 +182,24 @@ func (h *Harness) checkPaths(ctx context.Context) error {
 	return nil
 }
 
+// RestartDaemon stops the run's daemon and starts a new one on the same
+// roots, as a service restart does; the login and archive are kept. The
+// stopped daemon's log is checked for secrets like at the end of the run.
+func (h *Harness) RestartDaemon(ctx context.Context) error {
+	if err := h.stopDaemon(); err != nil {
+		return fmt.Errorf("stop daemon: %w", err)
+	}
+	d, err := startDaemon(ctx, h.bin, h.Roots)
+	if d == nil {
+		return fmt.Errorf("start daemon: %w", err)
+	}
+	h.daemon = d
+	if err != nil {
+		return fmt.Errorf("%w\ndaemon log:\n%s", err, h.DaemonLog())
+	}
+	return nil
+}
+
 // stopDaemon stops the daemon and fails if its log ever held a secret.
 func (h *Harness) stopDaemon() error {
 	err := h.daemon.stop()

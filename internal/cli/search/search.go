@@ -48,8 +48,8 @@ Result count: without --limit, up to 100 candidates are ranked and trimmed
 where relevance drops sharply. --limit N returns the best N, untrimmed.
 
 Reply:
-  status            ok; degraded: results, but footers say some may be
-                    missing; no_match: no results
+  status            ok; degraded: results, but a match may be missing right
+                    now (footers say where); no_match: no results
   results[]         conversations, best match first: conversation, kind,
                     name, members (DM and group DM participants), weeks[]
     weeks[]         ISO week (UTC): week (2026-W41), from, to, days[]
@@ -63,9 +63,10 @@ Reply:
                     permalink; ` + "`messages get <conversation> <ts>`" + ` shows the
                     full message, ` + "`threads replies`" + ` the whole thread
                     (results[].conversation is the conversation id)
-  footers[]         {kind, conversations}: hydrating (not current, or still
-                    being indexed: matches there may be missing); gap (a past
-                    outage: see gaps[]); semantic_unavailable (vector addon
+  footers[]         {kind, conversations}: hydrating (not current: history
+                    still being fetched, feed down, a gap open, or index work
+                    still queued; matches there may be missing);
+                    semantic_unavailable (vector addon
                     configured but not usable now: keyword results only;
                     reason and message say why; reason validating clears
                     within seconds, the others need a human to fix the
@@ -73,8 +74,6 @@ Reply:
                     semantic index is being rebuilt: semantic matches may be
                     missing). The last two have empty conversations: they
                     concern every one
-  gaps[]            {conversation, from, to}: edits and deletes in that range
-                    may be missing
   truncated         true when dropped > 0 or retrieval_capped is not empty
   dropped           matches left out by the cap or the relevance cut
   retrieval_capped  "lexical", "dense": legs that reached their candidate

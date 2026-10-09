@@ -44,14 +44,13 @@ func TestSearchResultFieldsArePinned(t *testing.T) {
 		Results: []SearchConversation{{Weeks: []SearchWeek{{Days: []SearchDay{{Units: []SearchUnit{{
 			Messages: []SearchMessage{{}}, Padding: &SearchPadding{},
 		}}}}}}}},
-		Footers: []SearchFooter{{}}, Gaps: []SearchGap{{}},
+		Footers: []SearchFooter{{}},
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"status": "", "truncated": false, "dropped": 0, "retrieval_capped": null, "freshness": null,
 		"query_duration_ms": 0,
 		"footers": [{"kind": "", "conversations": null}],
-		"gaps": [{"conversation": "", "from": "", "to": ""}],
 		"results": [{"conversation": "", "kind": "", "weeks": [{"week": "", "from": "", "to": "", "days": [
 			{"date": "", "units": [{"kind": "", "messages": [{"ts": "", "author": {"id": ""}, "text": "", "permalink": ""}],
 				"padding": {}}]}]}]}]

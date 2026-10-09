@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func TestConversationBlockPerState(t *testing.T) {
@@ -56,10 +58,8 @@ func TestConversationBlockPerState(t *testing.T) {
 
 	r := row(coverage.Current)
 	r.HistoryExhausted = true
-	r.GapBefore = &coverage.Range{From: "150.000000", To: "180.000000"}
 	f = conversationBlock(r, true, joined)
 	assert.False(t, *f.OlderRemaining)
-	assert.Equal(t, &wire.TSRange{From: "150.000000", To: "180.000000"}, f.GapBefore, "gap_before shows even when current")
 
 	r = row(coverage.Current)
 	r.HistoryExhausted, r.HistoryCapped = true, true
@@ -101,4 +101,47 @@ func TestScopeDirectoryPicksItsListing(t *testing.T) {
 	s.UsersListedAt = at.Add(2 * time.Minute)
 	assert.Equal(t, wire.Freshness{Scope: wire.ScopeMembers, State: wire.FreshCurrent, ListedAt: "2026-04-05T10:02:00Z"},
 		s.directory(wire.ScopeMembers))
+}
+
+func TestFreshnessBatchEqualsPerConversation(t *testing.T) {
+	r, sc := seeded(t)
+	sc.HistoryFloor = time.Unix(1690000000, 0)
+	now := time.Unix(1700000100, 0)
+	write(t, r.Store, func(tx *store.TeamTx) error {
+		db := tx.SQL()
+		for id, state := range map[string]coverage.State{"C1": coverage.Current, "C2": coverage.Stale, "G1": coverage.Hydrating} {
+			if err := coverage.Ensure(tx.Context(), db, team, id, state, now); err != nil {
+				return err
+			}
+		}
+		if err := coverage.Reach(tx.Context(), db, team, "C1", ts(1), now); err != nil {
+			return err
+		}
+		if err := coverage.Cap(tx.Context(), db, team, "C1", ts(1), now); err != nil {
+			return err
+		}
+		if err := coverage.Reconciled(tx.Context(), db, team, "C1", 0, now); err != nil {
+			return err
+		}
+		if _, err := coverage.OpenGap(tx.Context(), db, team, "G1", coverage.ReasonDisconnect, ts(3), now); err != nil {
+			return err
+		}
+		return tx.SetCheckpoint("C1", store.LiveCheckpoint, ts(9))
+	})
+	convs, err := r.Store.Conversations(t.Context(), team, store.ConversationFilter{})
+	require.NoError(t, err)
+	require.Len(t, convs, 4)
+
+	batch, err := r.Freshness(t.Context(), sc, convs)
+	require.NoError(t, err)
+	require.Len(t, batch, 4)
+	for _, c := range convs {
+		single, err := r.ConversationFreshness(t.Context(), sc, c)
+		require.NoError(t, err)
+		assert.Equal(t, single, batch[c.ID], c.ID)
+	}
+	assert.Equal(t, ts(9), batch["C1"].NewestTS, "the live checkpoint wins over newest_ts")
+	assert.Equal(t, "1690000000.000000", batch["C1"].HistoryFloorTS)
+	assert.True(t, batch["G1"].GapPending)
+	assert.Equal(t, wire.FreshStale, batch["C2"].State)
 }

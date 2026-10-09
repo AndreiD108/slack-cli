@@ -90,8 +90,7 @@ query: 7 ms
 func TestRenderNoMatch(t *testing.T) {
 	r := wire.SearchResult{
 		Status:    wire.SearchNoMatch,
-		Footers:   []wire.SearchFooter{{Kind: wire.FooterGap, Conversations: []string{"C2"}}},
-		Gaps:      []wire.SearchGap{{Conversation: "C2", From: "1", To: "2"}},
+		Footers:   []wire.SearchFooter{},
 		Freshness: []wire.Freshness{{Conversation: "C2", State: wire.FreshPartial, Reason: "not_member", PartialByDesign: true}},
 	}
 	var buf bytes.Buffer
@@ -100,7 +99,6 @@ func TestRenderNoMatch(t *testing.T) {
 
 ---
 status: no_match
-gap: C2 1 to 2 (edits and deletes in this range may be missing)
 freshness: C2 partial (not_member) unjoined
 query: 0 ms
 `, buf.String())

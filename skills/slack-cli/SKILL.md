@@ -65,8 +65,6 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
   holds messages older than `oldest_ts` that were never fetched; tell the user, and that a human
   can raise the cap with `slack-cli sync enable --history-days <N>` (fetches only the difference;
   lowering deletes nothing, so `oldest_ts` can be older than the floor).
-- `gap_before {from, to}` can appear even on a `current` scope: a past outage, so edits, deletes,
-  and reactions on messages in that range may be missing.
 - A thread block with `replies_pending: true` is missing replies that Slack has.
 - Public channels the login has not joined have `partial_by_design: true`: no live updates, read
   again about once a day (`rescanned_at`).
@@ -121,13 +119,13 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
 - `truncated: true` means matches were left out. `dropped` counts the ones the cut removed.
   `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a larger
   `--limit` or a tighter filter.
-- `status`: `ok`, `degraded` (results, but `footers` say some may be missing), or `no_match`.
-  Footers: `hydrating` (those conversations are not current or not fully indexed), `gap` (see
-  `gaps[]`), `semantic_unavailable` (meaning-based matching is off right now; keyword results only),
-  `embedder_changed` (meaning-based matches may be missing while the index rebuilds).
+- `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say
+  where), or `no_match`. Footers: `hydrating` (those conversations are not current or not fully
+  indexed), `semantic_unavailable` (meaning-based matching is off right now; keyword results
+  only), `embedder_changed` (meaning-based matches may be missing while the index rebuilds).
 - On `no_match` or a thin result, say "not found in what is stored" unless every searched scope
-  is `current`, no `hydrating` or `gap` footer is present, and the time range is after each
-  scope's `oldest_ts`. Search also covers only the default scope unless you widened it.
+  is `current`, no `hydrating` footer is present, and the time range is after each scope's
+  `oldest_ts`. Search also covers only the default scope unless you widened it.
 
 ## Watch
 

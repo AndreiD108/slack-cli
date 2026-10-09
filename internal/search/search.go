@@ -134,11 +134,12 @@ func rescore(kept []Hit, cands []index.Candidate) []Hit {
 	return relative(valid)
 }
 
-// outcome sets status, footers, gaps, and freshness. Footers and gaps
-// cover every conversation in the filtered scope, since any of them may
-// hide matches; addon footers from the dense leg follow them. Freshness
-// blocks cover the result conversations and those a filter named; with no
-// results, the whole scope.
+// outcome sets status, footers, and freshness. The hydrating footer covers
+// every conversation in the filtered scope that may hide a match right now,
+// since any of them may; addon footers from the dense leg follow it. A past
+// outage leaves no mark: a conversation reconciled since is current.
+// Freshness blocks cover the result conversations and those a filter named;
+// with no results, the whole scope.
 func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []wire.SearchFooter,
 	out *wire.SearchResult,
 ) error {
@@ -150,22 +151,16 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 	if err != nil {
 		return err
 	}
-	out.Footers, out.Gaps, out.Freshness = []wire.SearchFooter{}, []wire.SearchGap{}, []wire.Freshness{}
-	fresh := make(map[string]wire.Freshness, len(scope))
-	var hydrating, gapped []string
+	fresh, err := s.Reads.Freshness(ctx, sc, scope)
+	if err != nil {
+		return err
+	}
+	out.Footers, out.Freshness = []wire.SearchFooter{}, []wire.Freshness{}
+	var hydrating []string
 	for _, c := range scope {
-		f, err := s.Reads.ConversationFreshness(ctx, sc, c)
-		if err != nil {
-			return err
-		}
-		fresh[c.ID] = f
-		switch {
-		case pending[c.ID], f.State == wire.FreshHydrating, f.State == wire.FreshStale, f.State == wire.FreshGap:
+		f := fresh[c.ID]
+		if pending[c.ID] || f.State == wire.FreshHydrating || f.State == wire.FreshStale || f.State == wire.FreshGap || f.GapPending {
 			hydrating = append(hydrating, c.ID)
-		}
-		if f.GapBefore != nil {
-			gapped = append(gapped, c.ID)
-			out.Gaps = append(out.Gaps, wire.SearchGap{Conversation: c.ID, From: f.GapBefore.From, To: f.GapBefore.To})
 		}
 	}
 	for _, id := range shown(scope, p, out.Results) {
@@ -175,9 +170,6 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 	}
 	if len(hydrating) > 0 {
 		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterHydrating, Conversations: hydrating})
-	}
-	if len(gapped) > 0 {
-		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterGap, Conversations: gapped})
 	}
 	out.Footers = append(out.Footers, addon...)
 	switch {

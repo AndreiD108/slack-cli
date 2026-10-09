@@ -57,7 +57,6 @@ func (r *Reader) ConversationFreshness(ctx context.Context, s Scope, c store.Con
 	if err != nil {
 		return wire.Freshness{}, err
 	}
-	row.ConversationID = c.ID
 	open, err := coverage.GapOpen(ctx, db, s.TeamID, c.ID)
 	if err != nil {
 		return wire.Freshness{}, err
@@ -66,14 +65,46 @@ func (r *Reader) ConversationFreshness(ctx context.Context, s Scope, c store.Con
 	if err != nil {
 		return wire.Freshness{}, err
 	}
+	return block(s, c, row, ok, open, live), nil
+}
+
+// Freshness builds the history block of every conversation in cs, by id,
+// from three team-wide reads instead of three per conversation; the blocks
+// equal ConversationFreshness's.
+func (r *Reader) Freshness(ctx context.Context, s Scope, cs []store.Conversation) (map[string]wire.Freshness, error) {
+	db := r.Store.Reader()
+	rows, err := coverage.Rows(ctx, db, s.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	gaps, err := coverage.OpenGaps(ctx, db, s.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	live, err := r.Store.Checkpoints(ctx, s.TeamID, store.LiveCheckpoint)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]wire.Freshness, len(cs))
+	for _, c := range cs {
+		row, ok := rows[c.ID]
+		out[c.ID] = block(s, c, row, ok, len(gaps[c.ID]) > 0, live[c.ID])
+	}
+	return out, nil
+}
+
+// block builds c's freshness block from its coverage row (ok false: none),
+// whether a gap is open on it, and its live checkpoint.
+func block(s Scope, c store.Conversation, row coverage.Row, ok, gapOpen bool, live string) wire.Freshness {
+	row.ConversationID = c.ID
 	newest := row.NewestTS
 	if store.CompareTS(live, newest) > 0 {
 		newest = live
 	}
 	return conversationBlock(row, ok, blockView{
-		Joined: c.Joined, Public: c.Kind == store.KindChannel, FeedLive: s.FeedLive, NewestTS: newest, GapOpen: open,
+		Joined: c.Joined, Public: c.Kind == store.KindChannel, FeedLive: s.FeedLive, NewestTS: newest, GapOpen: gapOpen,
 		HistoryFloorTS: slackTS(s.HistoryFloor),
-	}), nil
+	})
 }
 
 func (s Scope) directory(scope string) wire.Freshness {

@@ -23,11 +23,12 @@ migrations/                 numbered schema steps, embedded; append only
   0005_index.sql            chunks (+ messages, users), FTS5 per tier, embed_backlog, chunker_versions; pending user op
   0006_archive.sql          archive: one random id per archive (keys its rows in the shared vector database)
   0007_history_cap.sql      coverage.history_capped: the pass stopped at the login's history floor, not at Slack's end
+  0008_drop_gap_before.sql  coverage rebuilt without gap_before_from/to (a CHECK named them): closed gaps rows are the downtime record
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table but archive has team_id
-checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
+checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx) / Checkpoints (one kind, by conversation): durable sync cursors ("" = team-wide)
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download

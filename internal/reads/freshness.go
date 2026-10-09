@@ -42,9 +42,6 @@ func conversationBlock(row coverage.Row, ok bool, v blockView) wire.Freshness {
 	f.NewestTS = v.NewestTS
 	f.ReconciledAt = rfc3339(row.LastReconciledAt)
 	f.GapPending = v.GapOpen || row.State == coverage.Gap
-	if row.GapBefore != nil {
-		f.GapBefore = &wire.TSRange{From: row.GapBefore.From, To: row.GapBefore.To}
-	}
 	if !v.Joined && v.Public {
 		f.PartialByDesign = true
 		f.RescannedAt = rfc3339(row.LastRescanAt)

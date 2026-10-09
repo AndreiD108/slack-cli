@@ -16,7 +16,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
   cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
-  harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Finish, RequireTeam
+  harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), RestartDaemon, Finish, RequireTeam
   harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
   lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), DropFeed, FeedFrames, Unsupported
   process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
@@ -34,6 +34,7 @@ mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delet
 personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
 search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until; no_match
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
+restart_test.go     restart lane: search ok before, daemon restarted mid-lane, search ok again: current, no footer, no gaps, reconciled after
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read unjoined (probe stored, unjoined FTS), rejoin → joined tier + FTS

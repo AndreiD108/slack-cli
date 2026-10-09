@@ -2,7 +2,6 @@ package coverage
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 )
@@ -82,32 +81,15 @@ func GapFence(ctx context.Context, db DB, team string) (int64, error) {
 	return id, nil
 }
 
-// Reconciled records a completed reconciliation of conversation that proved
-// every message up to top and began after the gaps up to id fence were
-// opened. It closes those gaps, merges the range of their disconnect gaps
-// into gap_before (changes made while the feed was down to messages older
-// than the gap's start are not recoverable), and turns a gap or stale
+// Reconciled records a completed reconciliation of conversation that began
+// after the gaps up to id fence were opened. It closes those gaps (the
+// closed rows stay as the record of the downtime) and turns a gap or stale
 // conversation current once no gap remains open.
-func Reconciled(ctx context.Context, db DB, team, conversation, top string, fence int64, now time.Time) error {
-	var from sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT MIN(from_ts) FROM gaps
-		WHERE team_id = ? AND scope = ? AND closed_at IS NULL AND id <= ? AND reason = ?`,
-		team, conversation, fence, ReasonDisconnect).Scan(&from); err != nil {
-		return fmt.Errorf("read gaps: %w", err)
-	}
+func Reconciled(ctx context.Context, db DB, team, conversation string, fence int64, now time.Time) error {
 	if _, err := db.ExecContext(ctx, `UPDATE gaps SET closed_at = ?
 		WHERE team_id = ? AND scope = ? AND closed_at IS NULL AND id <= ?`,
 		now.UnixMilli(), team, conversation, fence); err != nil {
 		return fmt.Errorf("close gaps: %w", err)
-	}
-	if from.Valid && from.String != "" {
-		if err := update(ctx, db, `UPDATE coverage SET
-			gap_before_from = CASE WHEN gap_before_from IS NULL OR gap_before_from > ? THEN ? ELSE gap_before_from END,
-			gap_before_to = CASE WHEN gap_before_to IS NULL OR gap_before_to < ? THEN ? ELSE gap_before_to END
-			WHERE team_id = ? AND conversation_id = ?`,
-			from.String, from.String, top, top, team, conversation); err != nil {
-			return err
-		}
 	}
 	return update(ctx, db, `UPDATE coverage SET last_reconciled_at = ?, updated_at = ?,
 		state = CASE WHEN state IN (?, ?) AND NOT EXISTS (SELECT 1 FROM gaps g

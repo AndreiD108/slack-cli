@@ -36,7 +36,6 @@ func render(w io.Writer, r wire.SearchResult) error {
 		case wire.FooterHydrating:
 			fmt.Fprintf(&b, "hydrating: %s (not current or still being indexed; matches there may be missing)\n",
 				strings.Join(f.Conversations, ", "))
-		case wire.FooterGap: // the gaps lines below name each range
 		case wire.FooterSemanticUnavailable:
 			fmt.Fprintf(&b, "semantic_unavailable: %s (keyword results only; %s)\n", f.Reason, f.Message)
 		case wire.FooterEmbedderChanged:
@@ -44,9 +43,6 @@ func render(w io.Writer, r wire.SearchResult) error {
 		default:
 			fmt.Fprintf(&b, "%s: %s\n", f.Kind, strings.Join(f.Conversations, ", "))
 		}
-	}
-	for _, g := range r.Gaps {
-		fmt.Fprintf(&b, "gap: %s %s to %s (edits and deletes in this range may be missing)\n", g.Conversation, g.From, g.To)
 	}
 	if r.Truncated {
 		fmt.Fprintf(&b, "truncated: dropped %d", r.Dropped)

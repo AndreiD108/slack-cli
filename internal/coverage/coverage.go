@@ -38,12 +38,6 @@ const ReasonLeftPrivate = "left_private"
 // refuses to a non-member; a join makes it readable.
 const ReasonNotMember = "not_member"
 
-// Range is a Slack timestamp range, From <= To.
-type Range struct {
-	From string
-	To   string
-}
-
 // Row is one conversation's coverage.
 type Row struct {
 	TeamID           string
@@ -56,7 +50,6 @@ type Row struct {
 	Reason           string
 	LastReconciledAt time.Time // zero when never
 	LastRescanAt     time.Time
-	GapBefore        *Range // a gap reconciliation could only partly repair
 }
 
 // Ensure creates the conversation's coverage row in state unless it exists.
@@ -93,29 +86,58 @@ func OnMembership(ctx context.Context, db DB, team, conversation string, joined,
 	return nil
 }
 
+const rowColumns = `conversation_id, oldest_ts, newest_ts, history_exhausted, history_capped, state, reason, last_reconciled_at, last_rescan_at`
+
 // Get reads one coverage row; ok is false when the conversation has none.
 func Get(ctx context.Context, db DB, team, conversation string) (row Row, ok bool, err error) {
-	var oldest, newest, reason, gapFrom, gapTo sql.NullString
-	var reconciled, rescan sql.NullInt64
-	var exhausted, capped int
-	err = db.QueryRowContext(ctx, `SELECT oldest_ts, newest_ts, history_exhausted, history_capped, state, reason,
-		last_reconciled_at, last_rescan_at, gap_before_from, gap_before_to
-		FROM coverage WHERE team_id = ? AND conversation_id = ?`, team, conversation).
-		Scan(&oldest, &newest, &exhausted, &capped, &row.State, &reason, &reconciled, &rescan, &gapFrom, &gapTo)
+	row, err = scanRow(db.QueryRowContext(ctx, `SELECT `+rowColumns+` FROM coverage
+		WHERE team_id = ? AND conversation_id = ?`, team, conversation))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Row{}, false, nil
 	}
 	if err != nil {
 		return Row{}, false, fmt.Errorf("read coverage: %w", err)
 	}
-	row.TeamID, row.ConversationID = team, conversation
+	row.TeamID = team
+	return row, true, nil
+}
+
+// Rows reads every coverage row of the team, by conversation id.
+func Rows(ctx context.Context, db Querier, team string) (map[string]Row, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+rowColumns+` FROM coverage WHERE team_id = ?`, team)
+	if err != nil {
+		return nil, fmt.Errorf("read coverage: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]Row{}
+	for rows.Next() {
+		row, err := scanRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("read coverage: %w", err)
+		}
+		row.TeamID = team
+		out[row.ConversationID] = row
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read coverage: %w", err)
+	}
+	return out, nil
+}
+
+// scanRow reads one rowColumns result.
+func scanRow(sc interface{ Scan(dest ...any) error }) (Row, error) {
+	var row Row
+	var oldest, newest, reason sql.NullString
+	var reconciled, rescan sql.NullInt64
+	var exhausted, capped int
+	if err := sc.Scan(&row.ConversationID, &oldest, &newest, &exhausted, &capped, &row.State, &reason,
+		&reconciled, &rescan); err != nil {
+		return Row{}, err
+	}
 	row.OldestTS, row.NewestTS, row.Reason = oldest.String, newest.String, reason.String
 	row.HistoryExhausted, row.HistoryCapped = exhausted == 1, capped == 1
 	row.LastReconciledAt, row.LastRescanAt = millis(reconciled), millis(rescan)
-	if gapFrom.Valid {
-		row.GapBefore = &Range{From: gapFrom.String, To: gapTo.String}
-	}
-	return row, true, nil
+	return row, nil
 }
 
 func millis(v sql.NullInt64) time.Time {
