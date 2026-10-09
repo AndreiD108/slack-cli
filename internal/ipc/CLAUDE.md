@@ -20,7 +20,7 @@ client/              CLI side: Do (30 s or Call.Timeout), Stream (NDJSON, no tim
   client_test.go     absent daemon, mismatch, pass-through, malformed replies, timeout, streams
   errors.go          transport/reply failures → daemon class with start/restart next step; ErrUnanswered (maybe delivered)
 wire/                every type that crosses the socket; one file per endpoint group
-  daemon.go          health and reload paths and replies, login header
+  daemon.go          health and reload paths and replies (health vector block), login header
   error.go           error envelope, class → HTTP status, WriteJSON/WriteError
   files.go           files download path, FileDownloaded reply, UploadAllowance (CLI and daemon wait for uploads)
   content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
@@ -32,9 +32,10 @@ wire/                every type that crosses the socket; one file per endpoint g
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
   personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
-  search.go          search route, SearchQuery (repeatable filters, untrimmed --limit), envelope: results, footers, gaps
+  search.go          search route, SearchQuery (repeatable filters, untrimmed --limit), envelope: results, footers (+ reason), gaps
   search_test.go     query round trip and rejects, envelope field names pinned
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
+  vector.go          vector addon health: states, semantic_unavailable reasons, catching_up, VectorHealth
   sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
   watch.go           watch path, WatchQuery (conversations, conversation:thread_ts, kinds), stream records, gap/closed reasons
   workspaces.go      workspace purge path, request, reply (deleted rows per table)

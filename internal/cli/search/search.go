@@ -23,6 +23,9 @@ Words are lowercased; common English words (the, of, to, ...) are dropped
 unless the query has nothing else; punctuation separates words and is never
 query syntax. A chunk matching more of the words, or rarer ones, ranks
 higher. Matching is on whole words: "deploy" does not match "deployed".
+When the daemon has the vector addon, results also include messages close
+in meaning that share no word with the query, merged into one ranking; a
+footer says when that semantic part did not run.
 
 Scope: by default every joined channel, private channel (left ones too),
 DM, and group DM. --include-unjoined adds public channels the login is not
@@ -61,14 +64,20 @@ Reply:
                     full message, ` + "`threads replies`" + ` the whole thread
   footers[]         {kind, conversations}: hydrating (not current, or still
                     being indexed: matches there may be missing); gap (a past
-                    outage: see gaps[])
+                    outage: see gaps[]); semantic_unavailable (vector addon
+                    configured but not usable now: keyword results only;
+                    reason and message say why; reason validating clears
+                    within seconds, the others need a human to fix the
+                    daemon's Postgres or embedder); embedder_changed (the semantic index is being
+                    rebuilt: semantic matches may be missing). The last two
+                    have empty conversations: they concern every one
   gaps[]            {conversation, from, to}: edits and deletes in that range
                     may be missing
   truncated         true when dropped > 0 or retrieval_capped is not empty
   dropped           matches left out by the cap or the relevance cut
-  retrieval_capped  ["lexical"] when the candidate count was reached: more
-                    matches may exist; rerun with a larger --limit or a
-                    tighter filter
+  retrieval_capped  "lexical", "dense": legs that reached their candidate
+                    count: more matches may exist; rerun with a larger
+                    --limit or a tighter filter
   freshness         a conversation block per result conversation and per
                     conversation a filter named; with no results, for every
                     conversation searched, so "no match" and "not stored yet"

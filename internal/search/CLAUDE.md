@@ -1,12 +1,12 @@
 # search
 
 The search subsystem: chunking messages, keeping the chunk index current from the store's
-`pending_changes` queue, and the query pipeline that answers `slack-cli search` (vector addon later). See `../../CLAUDE.md` for the
-wider system.
+`pending_changes` queue, the query pipeline that answers `slack-cli search`, and the optional vector addon
+that adds a semantic leg. See `../../CLAUDE.md` for the wider system.
 
 ## Scope
 
-Everything under `internal/search/`. Child map: `chunker/CLAUDE.md`.
+Everything under `internal/search/`. Child maps: `chunker/CLAUDE.md`, `vector/CLAUDE.md`.
 
 ## File tree
 
@@ -15,6 +15,11 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 chunker/               messages → chunks, pure: thread/timeline rules, splitter, o200k tokens, BLAKE3 — see chunker/CLAUDE.md
+embed/                 embedding service client over a Unix socket
+  embed.go             Client: Ready, Query (instruction, 10 s), Chunks (60 s), State epoch per readiness change, errors
+  embed_test.go        epoch moves, query instruction vs none, 5xx unavailable, wrong dimension retried once
+  embedtest/           test fake of the embedder
+    fake.go            temp-socket server: bag-of-words vectors, seed (other model), noise, dim, down, call counts
 index/                 sole pending_changes consumer: chunk tables, FTS per tier, embed backlog
   helpers_test.go      store fixture, chunk/backlog snapshots, rebuild oracle, coverage + FTS consistency checks
   index.go             Indexer: Run (version check, drain on signal, retry), Drain, plan, apply (ack in write tx), affected
@@ -29,6 +34,10 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   users_test.go        rename re-renders text + FTS, adds only changed chunks, no-op user, pending, purge fence
   version.go           CheckVersions: other/missing chunker version → drop, rebuild rows, one reset, record version
   write.go             replace a chunk set (ids kept, members + named users, add/remove backlog), moveTier, noteVersion
+vector/                vector addon: pgvector index, embedder gate, backlog worker, dense query — see vector/CLAUDE.md
+dense.go               DenseLeg, dense leg: query from the plan, hits validated per searched tier + hash, addon footers
+dense_integration_test.go  (integration) real addon over pgvector: fusion order, capped legs, chunker rebuild reuses vectors
+dense_test.go          dense-only hit fused, dropped hits (gone, hash, tier), footer per reason, capped
 fuse.go                Hit (score relative to its list's best), bm25 → relative, interleave by rank, Fuse (weighted RRF)
 group.go               hits → conversations, ISO weeks, UTC days, thread/run units; runs merge when padded spans touch
 group_test.go          thread across days, two hits in one thread, run padding within the day, merges, weeks, DM members
@@ -37,7 +46,7 @@ knee.go                Knee bounds (provisional), trim: floor, knee cut on sorte
 plan.go                filters → ids: --channel/--dm/--user resolvers, kinds, ts bounds, searched tiers; allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: lexical leg per tier, validate, fuse, cap, trim, group; footers, gaps, freshness
+search.go              Searcher.Search: one read snapshot for both legs, validate, fuse, cap, trim, group; footers, freshness
 search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, limit, no_match, footers
 validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold
 ```

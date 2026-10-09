@@ -37,6 +37,10 @@ func render(w io.Writer, r wire.SearchResult) error {
 			fmt.Fprintf(&b, "hydrating: %s (not current or still being indexed; matches there may be missing)\n",
 				strings.Join(f.Conversations, ", "))
 		case wire.FooterGap: // the gaps lines below name each range
+		case wire.FooterSemanticUnavailable:
+			fmt.Fprintf(&b, "semantic_unavailable: %s (keyword results only; %s)\n", f.Reason, f.Message)
+		case wire.FooterEmbedderChanged:
+			b.WriteString("embedder_changed (semantic index rebuilding; semantic matches may be missing)\n")
 		default:
 			fmt.Fprintf(&b, "%s: %s\n", f.Kind, strings.Join(f.Conversations, ", "))
 		}

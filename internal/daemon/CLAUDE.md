@@ -14,13 +14,13 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-daemon.go                     Run: paths, listen, store, search indexer, bus + applier, sync service, sessions, routes, serve
+daemon.go                     Run: paths, listen, store, search indexer, vector addon (when set), bus + applier, sync service, sessions, routes, serve
 daemon_test.go                Run lifecycle on temp socket/data/config dirs; smoke routes gated by the smoke root
 integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
 server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain
 httpapi/                      routes and middleware; route types live in ipc/wire
   content.go                  Content: read routes (conversations, members, messages, threads) and search for the request's login
-  daemon.go                   Lifecycle: GET /v1/health, POST /v1/reload
+  daemon.go                   Lifecycle: GET /v1/health (+ vector addon state), POST /v1/reload
   files.go                    GET /v1/files/download: attach.Fetch for the request's login (Streaming, no consent)
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   mutations.go                Mutations: consented POST write routes → mutate.Mutator; GET /v1/attempts/get

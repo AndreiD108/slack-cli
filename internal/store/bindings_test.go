@@ -118,7 +118,7 @@ func fill(t *testing.T, s *Store, team string) {
 func TestEveryTableHasTeamID(t *testing.T) {
 	s := openTest(t)
 	rows, err := s.Reader().QueryContext(t.Context(), `SELECT m.name FROM sqlite_schema m
-		WHERE m.type = 'table' AND m.name NOT IN ('schema_migrations', 'sqlite_sequence')
+		WHERE m.type = 'table' AND m.name NOT IN ('schema_migrations', 'sqlite_sequence', 'archive')
 		AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'team_id')
 		AND NOT EXISTS (SELECT 1 FROM sqlite_schema v WHERE v.sql LIKE 'CREATE VIRTUAL TABLE%'
 			AND (m.name = v.name OR m.name LIKE v.name || '\_%' ESCAPE '\'))`)

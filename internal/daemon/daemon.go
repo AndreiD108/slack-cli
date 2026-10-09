@@ -22,6 +22,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/search"
 	"github.com/AndreiD108/slack-cli/internal/search/index"
+	"github.com/AndreiD108/slack-cli/internal/search/vector"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -84,6 +85,14 @@ func Run(ctx context.Context, opts Options) error {
 		index.New(db, opts.Log).Run(indexCtx)
 	}()
 	defer func() { stopIndex(); <-indexDone }()
+	addon := vector.New(config.VectorSettings(), db, opts.Log)
+	addonCtx, stopAddon := context.WithCancel(ctx)
+	addonDone := make(chan struct{})
+	go func() {
+		defer close(addonDone)
+		addon.Run(addonCtx)
+	}()
+	defer func() { stopAddon(); <-addonDone }()
 
 	sessions := session.New(ctx, session.Options{
 		Auth:      auth.NewManager(auth.NewStore(auth.StoreOptions{Dir: paths.ConfigDir})),
@@ -113,7 +122,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	mux := http.NewServeMux()
-	lifecycle := &httpapi.Lifecycle{Version: opts.Version, Started: time.Now(), Reload: sessions.Reload}
+	lifecycle := &httpapi.Lifecycle{
+		Version: opts.Version, Started: time.Now(), Reload: sessions.Reload, Vector: addon.Health,
+	}
 	lifecycle.Routes(mux)
 	workspaces := &httpapi.Workspaces{Purge: func(ctx context.Context, login string) (wire.WorkspacePurge, error) {
 		p, err := sessions.PurgeWorkspace(ctx, login)
@@ -144,7 +155,11 @@ func Run(ctx context.Context, opts Options) error {
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
 		}
 	}
-	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: &search.Searcher{Reads: reader}, Scope: scope}
+	searcher := &search.Searcher{Reads: reader}
+	if addon != nil {
+		searcher.Dense = addon
+	}
+	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: searcher, Scope: scope}
 	content.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)

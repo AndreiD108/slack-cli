@@ -53,3 +53,12 @@ func (s *Store) tsList(ctx context.Context, q string, args ...any) ([]string, er
 	}
 	return out, rows.Err()
 }
+
+// ArchiveID is this archive's random id, fixed at creation.
+func (s *Store) ArchiveID(ctx context.Context) (string, error) {
+	var id string
+	if err := s.reader.QueryRowContext(ctx, "SELECT id FROM archive").Scan(&id); err != nil {
+		return "", fmt.Errorf("read archive id: %w", err)
+	}
+	return id, nil
+}

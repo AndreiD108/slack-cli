@@ -1,0 +1,114 @@
+//go:build integration
+
+package search
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AndreiD108/slack-cli/internal/config"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/search/embed/embedtest"
+	"github.com/AndreiD108/slack-cli/internal/search/index"
+	"github.com/AndreiD108/slack-cli/internal/search/vector"
+	"github.com/AndreiD108/slack-cli/internal/search/vector/pgtest"
+)
+
+func TestMain(m *testing.M) { pgtest.Main(m) }
+
+// startAddon runs the vector addon over f's store, a fake embedder, and a
+// fresh Postgres database, and waits until it is ready.
+func (f *fixture) startAddon() (*vector.Addon, *embedtest.Fake) {
+	f.t.Helper()
+	fake := embedtest.Start(f.t)
+	a := vector.New(config.Vector{DSN: pgtest.DSN(f.t), EmbedSocket: fake.Socket}, f.st,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		a.Run(ctx)
+		close(done)
+	}()
+	f.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	f.waitReady(a)
+	return a, fake
+}
+
+func (f *fixture) waitReady(a *vector.Addon) {
+	f.t.Helper()
+	require.Eventually(f.t, func() bool { return a.Health(f.t.Context()).State == wire.VectorReady },
+		30*time.Second, 50*time.Millisecond, "the vector addon never became ready")
+}
+
+func (f *fixture) seedSemantic() {
+	f.add(post("C1", at(0, 10), "U2", "deploy deploy release"), post("P1", at(0, 20), "U2", "deploy notes"),
+		post("D1", at(0, 30), "U2", "lunch plans"), post("G1", at(0, 40), "U3", "weekend hike"))
+	f.drain()
+}
+
+func TestFusionThroughVectorAddon(t *testing.T) {
+	f := newFixture(t)
+	f.seedSemantic()
+	keyword := f.search(wire.SearchQuery{Query: "deploy", Limit: 10})
+	assert.Equal(t, []string{"C1", "P1"}, convIDs(keyword))
+
+	a, _ := f.startAddon()
+	f.s.Dense = a
+	r := f.search(wire.SearchQuery{Query: "deploy", Limit: 10})
+	ids := convIDs(r)
+	require.Len(t, ids, 4, "dense-only chunks join the fused list")
+	assert.Equal(t, []string{"C1", "P1"}, ids[:2], "chunks both legs rank come first")
+	assert.ElementsMatch(t, []string{"D1", "G1"}, ids[2:])
+	assert.Empty(t, r.RetrievalCapped)
+	assert.Empty(t, r.Footers)
+	assert.Equal(t, wire.SearchOK, r.Status)
+
+	r = f.search(wire.SearchQuery{Query: "deploy", Limit: 2})
+	assert.Equal(t, []string{"C1", "P1"}, convIDs(r))
+	assert.Equal(t, []string{"lexical", "dense"}, r.RetrievalCapped)
+}
+
+func TestChunkerVersionRebuildReusesVectors(t *testing.T) {
+	f := newFixture(t)
+	f.seedSemantic()
+	a, fake := f.startAddon()
+	_, embedded := fake.Calls()
+
+	f.exec(`INSERT INTO chunker_versions (team_id, version) VALUES (?, 1000)
+		ON CONFLICT DO UPDATE SET version = excluded.version`, team)
+	ix := index.New(f.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, ix.CheckVersions(t.Context()))
+	require.NoError(t, ix.Drain(t.Context()))
+	f.waitReady(a)
+	_, after := fake.Calls()
+	assert.Equal(t, embedded, after, "rebuilt chunks with unchanged text copy their vectors")
+
+	var want []int64
+	rows, err := f.st.Reader().QueryContext(t.Context(), "SELECT id FROM chunks WHERE team_id = ?", team)
+	require.NoError(t, err)
+	for rows.Next() {
+		var id int64
+		require.NoError(t, rows.Scan(&id))
+		want = append(want, id)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.Len(t, want, 4)
+
+	res, err := a.Dense(t.Context(), vector.Query{TeamID: team, Text: "deploy", Tiers: []string{"joined", "unjoined"}, Limit: 100})
+	require.NoError(t, err)
+	var got []int64
+	for _, h := range res.Hits {
+		got = append(got, h.ChunkID)
+	}
+	assert.ElementsMatch(t, want, got, "vector rows follow the rebuilt chunk ids; the old ones are gone")
+}

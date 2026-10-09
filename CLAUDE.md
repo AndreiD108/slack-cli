@@ -8,7 +8,7 @@ of command output; humans only authenticate and manage the daemon.
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
 `internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`,
-`internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
+`internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`, `internal/slackapi/CLAUDE.md`,
 `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
@@ -56,6 +56,8 @@ internal/                application packages
     settings_test.go     upload cap default, MB values, rejected values
     smoke.go             smoke env names, SmokeRoot: SLACK_CLI_SMOKE=1 + config override + .smoke-root marker
     smoke_test.go        smoke root accepted only with all three conditions
+    vector.go            vector addon settings: DSN + embedder socket, Problem instead of start failure
+    vector_test.go       off, socket default, explicit values, each problem case
   consent/               consent seam for mutation routes
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
@@ -85,7 +87,7 @@ internal/                application packages
     refresh.go           steppable Refreshers (restart when an event raced the commit): saved, markers (counts + thread view), sections
     refresh_test.go      refresh over fakeslack: every filter read, vanished removed, raced restart, markers, sidebar replaced
   reads/                 read commands from the store: rows → wire records, cursors, freshness per scope, resolvers — see internal/reads/CLAUDE.md
-  search/                search: chunker, index (chunk tables, FTS per tier, embed backlog), keyword pipeline (filters, fusion, knee, grouping) — see internal/search/CLAUDE.md
+  search/                search: chunker, index, keyword + dense legs, fusion, grouping, vector addon — see internal/search/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding
     archive.go           bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
     archive_test.go      second user blocked until purge, re-login moves the write scope, purge restarts services
@@ -119,7 +121,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Go rules
 
 - Module `github.com/AndreiD108/slack-cli`, Go 1.26, vendored deps (`-mod=vendor`). Run `go mod tidy && go mod vendor` when deps change.
-- Stack: cobra + pflag, stdlib HTTP/JSON, `golang.org/x/term`, testify, gotestsum, golangci-lint v2. Keep the implementation self-contained and follow the conventions in this repository.
+- Stack: cobra + pflag, stdlib HTTP/JSON, `golang.org/x/term`, pgx v5 (vector addon), testify, testcontainers-go (integration), gotestsum, golangci-lint v2. Keep the implementation self-contained and follow the conventions in this repository.
 - Layout: `cmd/<entrypoint>/{main.go,setup.go}` only; packages under `internal/`. Command groups live in `internal/cli/<group>/` subpackages and use `internal/cli/command` helpers; the root `cli` package registers them.
 - Root map keeps one line per package under `internal/`; a package gets its own child map once it passes about 15 rows.
 - Use the `LSP` tool (gopls) and `go doc` for navigation instead of reading dependency trees.
@@ -155,7 +157,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 12 (search).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 13 (vector addon: health vector block, semantic footers).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts.
@@ -171,6 +173,6 @@ tools.go                 build-tag import pins for vendored deps
 ## Testing contract
 
 - unit: `make test` (`gotestsum --format pkgname-and-test-fails ./...`). Go toolchain only, offline.
-- integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden.
+- integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden. Vector tests run a pgvector container through `vector/pgtest`, which needs Docker or rootless podman (`systemctl --user start podman.socket`).
 - smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through `test/smoke/harness` (lane rules in `test/smoke/CLAUDE.md`); credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.
 - A test that runs `daemon.Run` sets `SLACK_CLI_SOCKET`, `SLACK_CLI_CONFIG_DIR`, and `SLACK_CLI_DATA_DIR` to temp dirs; otherwise it opens the developer's real archive and registry.

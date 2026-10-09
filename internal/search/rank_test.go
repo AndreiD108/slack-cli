@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/search/index"
 )
@@ -67,26 +68,26 @@ func TestTrimRescueCap(t *testing.T) {
 
 func TestRelative(t *testing.T) {
 	got := relative([]index.Candidate{{ChunkID: 1, Rank: -4}, {ChunkID: 2, Rank: -2}, {ChunkID: 3, Rank: -1}})
-	assert.Equal(t, []Hit{{1, 1}, {2, 0.5}, {3, 0.25}}, got)
+	assert.Equal(t, []Hit{{ChunkID: 1, Score: 1}, {ChunkID: 2, Score: 0.5}, {ChunkID: 3, Score: 0.25}}, got)
 }
 
 func TestInterleave(t *testing.T) {
-	joined := []Hit{{1, 1}, {2, 0.5}, {3, 0.2}}
-	unjoined := []Hit{{10, 1}}
-	assert.Equal(t, []Hit{{1, 1}, {10, 1}, {2, 0.5}, {3, 0.2}}, interleave(joined, unjoined))
+	joined := []Hit{{ChunkID: 1, Score: 1}, {ChunkID: 2, Score: 0.5}, {ChunkID: 3, Score: 0.2}}
+	unjoined := []Hit{{ChunkID: 10, Score: 1}}
+	assert.Equal(t, []Hit{{ChunkID: 1, Score: 1}, {ChunkID: 10, Score: 1}, {ChunkID: 2, Score: 0.5}, {ChunkID: 3, Score: 0.2}}, interleave(joined, unjoined))
 	assert.Equal(t, joined, interleave(joined, nil))
 }
 
 func TestFuseLexicalOnly(t *testing.T) {
-	lex := []Hit{{1, 1}, {2, 0.4}}
+	lex := []Hit{{ChunkID: 1, Score: 1}, {ChunkID: 2, Score: 0.4}}
 	got, knee := Fuse(lex, nil)
 	assert.Equal(t, lex, got)
 	assert.Equal(t, LexicalKnee, knee)
 }
 
 func TestFuseTwoLegs(t *testing.T) {
-	lex := []Hit{{1, 1}, {2, 0.9}, {3, 0.5}}
-	dense := []Hit{{4, 1}, {2, 0.8}}
+	lex := []Hit{{ChunkID: 1, Score: 1}, {ChunkID: 2, Score: 0.9}, {ChunkID: 3, Score: 0.5}}
+	dense := []Hit{{ChunkID: 4, Score: 1}, {ChunkID: 2, Score: 0.8}}
 	got, knee := Fuse(lex, dense)
 	assert.Equal(t, FusedKnee, knee)
 	ids := make([]int64, len(got))
@@ -97,4 +98,12 @@ func TestFuseTwoLegs(t *testing.T) {
 	assert.Equal(t, []int64{2, 4, 1, 3}, ids)
 	assert.InDelta(t, 1.0, got[0].Score, 1e-9)
 	assert.InDelta(t, (0.75/61)/(1.0/62), got[1].Score, 1e-9)
+}
+
+func TestFuseDenseOnly(t *testing.T) {
+	got, knee := Fuse(nil, []Hit{{ChunkID: 7}, {ChunkID: 3}})
+	assert.Equal(t, FusedKnee, knee)
+	require.Len(t, got, 2)
+	assert.Equal(t, int64(7), got[0].ChunkID)
+	assert.InDelta(t, 61.0/62, got[1].Score, 1e-9, "0.75/62 over 0.75/61")
 }

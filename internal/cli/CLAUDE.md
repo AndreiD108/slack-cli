@@ -71,8 +71,8 @@ personal/                     `saved`, `reminders`, `read`, `sections` groups: L
   sections.go                 sections list, create, rename, delete, move --after, add/remove conversations
 root.go                       NewRoot, Execute, Dependencies, Options, --login, root help text
 root_test.go                  contract tests: documents, streams, usage errors, panics, daemon
-search/                       `search`: keyword search over the archive; JSON envelope or --format prose
-  prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines
+search/                       `search`: keyword (+ semantic, with the vector addon) search over the archive; JSON envelope or --format prose
+  prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines (incl. semantic)
   prose_test.go               byte-exact prose for results with padding and files, and for no_match
   search.go                   NewCommand, filters, --limit, agent help (envelope fields, footers, truncation)
   search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, sync off

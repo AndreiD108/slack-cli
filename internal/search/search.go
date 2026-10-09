@@ -17,6 +17,7 @@ import (
 // Searcher answers searches over one store.
 type Searcher struct {
 	Reads *reads.Reader
+	Dense DenseLeg // nil: the vector addon is off
 }
 
 // Search runs q for the login in sc: retrieve per leg, validate, fuse,
@@ -35,14 +36,30 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	out := wire.SearchResult{Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
 	chunks := map[int64]chunk{}
 	convs := map[string]store.Conversation{}
-	lexical, capped, err := s.lexical(ctx, sc.TeamID, p, limit, chunks, convs)
+	// One snapshot for retrieval and the revision check: the index keeps a
+	// chunk's id when it rewrites it, so a later read could validate a
+	// rewritten chunk that no longer matches.
+	tx, err := s.Reads.Store.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return wire.SearchResult{}, fmt.Errorf("begin search snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	lexical, capped, err := s.lexical(ctx, tx, sc.TeamID, p, limit, chunks, convs)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
 	if capped {
 		out.RetrievalCapped = append(out.RetrievalCapped, "lexical")
 	}
-	fused, knee := Fuse(lexical, nil)
+	dense, capped, addon, err := s.dense(ctx, tx, sc.TeamID, q.Query, p, limit, chunks, convs)
+	if err != nil {
+		return wire.SearchResult{}, err
+	}
+	if capped {
+		out.RetrievalCapped = append(out.RetrievalCapped, "dense")
+	}
+	_ = tx.Rollback()
+	fused, knee := Fuse(lexical, dense)
 	if len(fused) > limit {
 		out.Dropped, fused = len(fused)-limit, fused[:limit]
 	}
@@ -65,7 +82,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	}
 	out.Results = append(out.Results, results...)
 	out.Truncated = out.Dropped > 0 || len(out.RetrievalCapped) > 0
-	if err := s.outcome(ctx, sc, p, &out); err != nil {
+	if err := s.outcome(ctx, sc, p, addon, &out); err != nil {
 		return wire.SearchResult{}, err
 	}
 	out.QueryDurationMS = time.Since(start).Milliseconds()
@@ -75,20 +92,12 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 // lexical runs the lexical leg on each searched tier, validates each list,
 // and interleaves them by rank position. capped is true when a tier
 // returned its full candidate count.
-func (s *Searcher) lexical(ctx context.Context, team string, p plan, limit int, chunks map[int64]chunk,
-	convs map[string]store.Conversation,
+func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p plan, limit int,
+	chunks map[int64]chunk, convs map[string]store.Conversation,
 ) (hits []Hit, capped bool, err error) {
 	if p.conversations != nil && len(p.conversations) == 0 {
 		return nil, false, nil
 	}
-	// One snapshot for retrieval and the revision check: the index keeps a
-	// chunk's id when it rewrites it, so a later read could validate a
-	// rewritten chunk that no longer matches.
-	tx, err := s.Reads.Store.Reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, false, fmt.Errorf("begin search snapshot: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
 	var lists [][]Hit
 	for _, tier := range p.tiers {
 		cands, err := index.Lexical(ctx, tx, index.LexicalQuery{
@@ -127,9 +136,12 @@ func rescore(kept []Hit, cands []index.Candidate) []Hit {
 
 // outcome sets status, footers, gaps, and freshness. Footers and gaps
 // cover every conversation in the filtered scope, since any of them may
-// hide matches. Freshness blocks cover the result conversations and those a
-// filter named; with no results, the whole scope.
-func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, out *wire.SearchResult) error {
+// hide matches; addon footers from the dense leg follow them. Freshness
+// blocks cover the result conversations and those a filter named; with no
+// results, the whole scope.
+func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []wire.SearchFooter,
+	out *wire.SearchResult,
+) error {
 	scope, err := s.scope(ctx, sc.TeamID, p)
 	if err != nil {
 		return err
@@ -167,6 +179,7 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, out *wir
 	if len(gapped) > 0 {
 		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterGap, Conversations: gapped})
 	}
+	out.Footers = append(out.Footers, addon...)
 	switch {
 	case len(out.Results) == 0:
 		out.Status = wire.SearchNoMatch

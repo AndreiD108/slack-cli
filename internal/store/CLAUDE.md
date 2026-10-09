@@ -21,10 +21,11 @@ migrations/                 numbered schema steps, embedded; append only
   0003_attempts.sql         attempts: one row per remote mutation, state, Slack summary, stored outcome, unapplied local events
   0004_personal.sql         saved_items (+ saved_deleted fences), read_markers, sections (+ sections_deleted), personal_changes
   0005_index.sql            chunks (+ messages, users), FTS5 per tier, embed_backlog, chunker_versions; pending user op
+  0006_archive.sql          archive: one random id per archive (keys its rows in the shared vector database)
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
-bindings_test.go            generation rejection, second user refused, purge one team only, every table has team_id
+bindings_test.go            generation rejection, second user refused, purge one team only, every table but archive has team_id
 checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx): durable sync cursors ("" = team-wide), History/Membership/Replies kinds
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
@@ -44,7 +45,7 @@ pending_test.go             per-container collapse, consumer writing during drai
 personal_changes.go         per-resource last change time; refresh commits begun earlier refused (ErrRefreshRaced)
 personal_repo_test.go       saved/deletion fences, replace/filters/paging, markers replace, raced refreshes, section order, relink
 purge.go                    Purge: delete a team from every table with team_id, counts per table, then a backlog reset
-search_repo.go              search reads: TopLevelTS (day span), ThreadTS, MessagesAt (undeleted, oldest first)
+search_repo.go              search reads: TopLevelTS (day span), ThreadTS, MessagesAt (undeleted, oldest first), ArchiveID
 saved_repo.go               Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
 sections_repo.go            sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
 users_repo.go               UpsertUser (new/renamed → user change), Users (filters, handle/id paging), User, MissingUsers (authors without a row)

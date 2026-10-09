@@ -84,6 +84,12 @@ const (
 const (
 	FooterHydrating = "hydrating" // not current, or index work still queued
 	FooterGap       = "gap"       // a past gap may hide edits and deletes; see gaps
+	// FooterSemanticUnavailable: the vector addon is configured but its
+	// leg did not run; results are keyword-only. Reason is a Semantic*.
+	FooterSemanticUnavailable = "semantic_unavailable"
+	// FooterEmbedderChanged: the vector index is being rebuilt for a new
+	// embedder; semantic results cover only part of the archive.
+	FooterEmbedderChanged = "embedder_changed"
 )
 
 // Search unit kinds.
@@ -165,7 +171,9 @@ type SearchMessage struct {
 // SearchFooter marks a degraded result and the conversations it concerns.
 type SearchFooter struct {
 	Kind          string   `json:"kind"`
-	Conversations []string `json:"conversations"`
+	Conversations []string `json:"conversations"`     // empty for addon footers: they concern every conversation
+	Reason        string   `json:"reason,omitempty"`  // semantic_unavailable only
+	Message       string   `json:"message,omitempty"` // semantic_unavailable only: what is wrong and who fixes it
 }
 
 // SearchGap is a conversation's gap_before range.

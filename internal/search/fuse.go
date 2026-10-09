@@ -13,6 +13,7 @@ import (
 type Hit struct {
 	ChunkID int64
 	Score   float64
+	Hash    string // dense hits: the text hash the vector was embedded from
 }
 
 // RRF weights (08-search.md "Retrieval").

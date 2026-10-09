@@ -37,6 +37,7 @@ reads_test.go       read lane: posted thread read back; conversations, members, 
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read unjoined (probe stored, unjoined FTS), rejoin → joined tier + FTS
+vector_test.go      vector lane, in-process (no daemon, no Slack): sentinels stable, keyword-free semantic query hit
 watch_test.go       watch lane: general channel stream sees a harness post and reaction; SIGINT → canceled
 ```
 <!-- END FILE TREE -->
@@ -45,7 +46,9 @@ watch_test.go       watch lane: general channel stream sees a harness post and r
 
 `make test-smoke` sources `~/.config/slack-cli-smoke/env` (mode 600, outside the repo, never copied or
 committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_CLI_SMOKE_CONSENT`, and
-`SLACK_CLI_SMOKE_WORKSPACE`. A missing variable fails every lane; nothing skips.
+`SLACK_CLI_SMOKE_WORKSPACE`. A missing variable fails every lane; nothing skips. The vector lane also needs
+`SLACK_CLI_SMOKE_VECTOR_DSN` (a Postgres database with pgvector ≥ 0.8) and an embedder socket
+(`SLACK_CLI_SMOKE_EMBED_SOCKET`, default `$XDG_RUNTIME_DIR/waysearch/embed.sock`); without them it fails.
 
 ## Adding a lane
 

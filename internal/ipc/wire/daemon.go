@@ -10,10 +10,11 @@ const (
 
 // Health is the GET /v1/health reply.
 type Health struct {
-	Version       string    `json:"version"`
-	Protocol      int       `json:"protocol"`
-	StartedAt     time.Time `json:"started_at"`
-	UptimeSeconds int64     `json:"uptime_seconds"`
+	Version       string       `json:"version"`
+	Protocol      int          `json:"protocol"`
+	StartedAt     time.Time    `json:"started_at"`
+	UptimeSeconds int64        `json:"uptime_seconds"`
+	Vector        VectorHealth `json:"vector"`
 }
 
 // Reload is the POST /v1/reload reply: the login registry revision now loaded.

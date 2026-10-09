@@ -16,6 +16,7 @@ type chunk struct {
 	Conversation string
 	Container    string // thread | timeline
 	ThreadTS     string
+	Hash         string
 	Members      []string // ts, oldest first
 }
 
@@ -60,6 +61,9 @@ func (s *Searcher) validate(ctx context.Context, db index.Querier, team string, 
 		if !ok {
 			continue
 		}
+		if h.Hash != "" && h.Hash != c.Hash {
+			continue
+		}
 		conv, ok := convs[c.Conversation]
 		if !ok || store.TierOf(conv.Kind, conv.Joined) != tier || !p.allows(conv) {
 			continue
@@ -78,7 +82,7 @@ const inBatch = 500
 // still have the revision recorded at build time.
 func loadChunks(ctx context.Context, db index.Querier, team string, ids []any, out map[int64]chunk) error {
 	in := "(?" + strings.Repeat(", ?", len(ids)-1) + ")"
-	rows, err := db.QueryContext(ctx, `SELECT id, conversation_id, container, COALESCE(thread_ts, '')
+	rows, err := db.QueryContext(ctx, `SELECT id, conversation_id, container, COALESCE(thread_ts, ''), hash
 		FROM chunks WHERE team_id = ? AND id IN `+in, append([]any{team}, ids...)...)
 	if err != nil {
 		return fmt.Errorf("read search candidates: %w", err)
@@ -86,7 +90,7 @@ func loadChunks(ctx context.Context, db index.Querier, team string, ids []any, o
 	batch := map[int64]chunk{}
 	for rows.Next() {
 		var c chunk
-		if err := rows.Scan(&c.ID, &c.Conversation, &c.Container, &c.ThreadTS); err != nil {
+		if err := rows.Scan(&c.ID, &c.Conversation, &c.Container, &c.ThreadTS, &c.Hash); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("read search candidates: %w", err)
 		}
