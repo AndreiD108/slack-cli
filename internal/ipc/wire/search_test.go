@@ -48,7 +48,7 @@ func TestSearchQueryRejects(t *testing.T) {
 func TestSearchResultFieldsArePinned(t *testing.T) {
 	raw, err := json.Marshal(SearchResult{
 		Results: []SearchConversation{{Weeks: []SearchWeek{{Days: []SearchDay{{Units: []SearchUnit{{
-			Messages: []Message{{}}, Padding: &SearchPadding{},
+			Position: SearchPosition{From: 2, To: 3, Of: 9}, Parent: &Message{}, Messages: []Message{{}},
 		}}}}}}}},
 		Footers: []SearchFooter{{Kind: FooterHydrating, Count: 1, Conversations: []string{"C1"}}},
 	})
@@ -58,7 +58,8 @@ func TestSearchResultFieldsArePinned(t *testing.T) {
 		"query_duration_ms": 0,
 		"footers": [{"kind": "hydrating", "count": 1, "conversations": ["C1"]}],
 		"results": [{"conversation": "", "kind": "", "weeks": [{"week": "", "from": "", "to": "", "days": [
-			{"date": "", "units": [{"kind": "", "messages": [{"conversation": "", "ts": "", "author": {"id": ""}, "text": "", "permalink": ""}],
-				"padding": {}}]}]}]}]
+			{"date": "", "units": [{"kind": "", "position": {"from": 2, "to": 3, "of": 9},
+				"parent": {"conversation": "", "ts": "", "author": {"id": ""}, "text": "", "permalink": ""},
+				"messages": [{"conversation": "", "ts": "", "author": {"id": ""}, "text": "", "permalink": ""}]}]}]}]}]
 	}`, string(raw))
 }

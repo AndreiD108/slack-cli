@@ -68,16 +68,27 @@ Reply:
   results[]         conversations, best match first: conversation, kind,
                     name, members (DM and group DM participants), weeks[]
     weeks[]         ISO week (UTC): week (2026-W41), from, to, days[]
-    days[]          date (UTC), units[] in time order
-    units[]         kind thread (thread_ts; messages open with the parent,
-                    then the matched replies) or run (consecutive top-level
-                    messages of one day); padding.before and padding.after
-                    are neighbouring messages shown for context
-    messages[]      the message records ` + "`messages history`" + ` returns (its
-                    --help lists the fields: ts, thread_ts, author, text,
-                    files, attachments, ...); ` + "`threads replies`" + ` shows a
-                    whole thread (results[].conversation is the conversation
-                    id)
+    days[]          date (UTC), units[] in time order; a thread's units
+                    sit under its parent's day
+    units[]         a retrieved passage with its neighbours: kind thread
+                    (thread_ts; a span of the thread's messages) or run (a
+                    span of top-level messages, starting on that day); two
+                    passages far apart in one thread are two units
+      position      {from, to, of}: where the span sits, 1-based. Thread:
+                    among the thread's messages, the parent is 1, of is the
+                    thread's message count. Run: among the top-level
+                    messages from the span's first day through its last
+      parent        the thread's parent message, once per thread, on its
+                    first unit; absent when a unit of the thread holds it
+      messages[]    the span, oldest first, as the message records
+                    ` + "`messages history`" + ` returns (its --help lists the fields:
+                    ts, thread_ts, author, text, files, attachments, ...).
+                    A neighbour's text (or the parent's) of 400 or more
+                    characters is cut from the middle with
+                    "[… N chars omitted …]"; ` + "`messages get`" + ` has it whole.
+                    Search locates; read a whole thread with
+                    ` + "`threads replies <conversation> <thread_ts>`" + `
+                    (results[].conversation is the conversation id)
   footers[]         {kind, count, conversations}: hydrating (not current:
                     history still being fetched, feed down, a gap open, or
                     index work still queued; matches there may be missing;
@@ -92,7 +103,10 @@ Reply:
                     missing). The last two have empty conversations: they
                     concern every one
   truncated         true when dropped > 0 or retrieval_capped is not empty
-  dropped           matches left out by the cap or the relevance cut
+  dropped           matches left out by the cap or the relevance cut, or
+                    because no single message in them meets every filter
+                    (--user, --since, --until) and, for a keyword match,
+                    holds a query word
   retrieval_capped  "lexical", "dense": legs that reached their candidate
                     count: more matches may exist; rerun with a larger
                     --limit or a tighter filter

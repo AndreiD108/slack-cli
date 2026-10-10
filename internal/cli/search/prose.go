@@ -9,8 +9,8 @@ import (
 )
 
 // render writes a search reply as text: per conversation, week, day, and
-// unit, one line per message; matched messages start with ">", padding
-// with "·". The footer repeats status, footers, truncation, and freshness.
+// unit, a unit header, then one line per message. The footer repeats
+// status, footers, truncation, and freshness.
 func render(w io.Writer, r wire.SearchResult) error {
 	var b strings.Builder
 	for _, c := range r.Results {
@@ -20,7 +20,7 @@ func render(w io.Writer, r wire.SearchResult) error {
 			for _, d := range wk.Days {
 				fmt.Fprintf(&b, "### %s\n", d.Date)
 				for _, u := range d.Units {
-					writeUnit(&b, u)
+					writeUnit(&b, d.Date, u)
 				}
 			}
 		}
@@ -74,34 +74,23 @@ func conversationTitle(c wire.SearchConversation) string {
 	}
 }
 
-func writeUnit(b *strings.Builder, u wire.SearchUnit) {
+func writeUnit(b *strings.Builder, date string, u wire.SearchUnit) {
+	p := u.Position
 	if u.Kind == wire.UnitThread {
-		fmt.Fprintf(b, "thread %s\n", u.ThreadTS)
+		fmt.Fprintf(b, "thread %s · messages %d–%d of %d\n", u.ThreadTS, p.From, p.To, p.Of)
 	} else {
-		b.WriteString("run\n")
+		fmt.Fprintf(b, "run %s · top-level %d–%d of %d\n", date, p.From, p.To, p.Of)
 	}
-	var before, after []wire.Message
-	if u.Padding != nil {
-		before, after = u.Padding.Before, u.Padding.After
+	if u.Parent != nil {
+		writeMessage(b, "parent: ", *u.Parent)
 	}
-	msgs := u.Messages
-	if u.Kind == wire.UnitThread && len(msgs) > 0 && msgs[0].TS == u.ThreadTS && len(before) > 0 {
-		writeMessage(b, ">", msgs[0])
-		msgs = msgs[1:]
-	}
-	for _, m := range before {
-		writeMessage(b, "·", m)
-	}
-	for _, m := range msgs {
-		writeMessage(b, ">", m)
-	}
-	for _, m := range after {
-		writeMessage(b, "·", m)
+	for _, m := range u.Messages {
+		writeMessage(b, "", m)
 	}
 }
 
-func writeMessage(b *strings.Builder, mark string, m wire.Message) {
-	fmt.Fprintf(b, "%s %s %s (%s):", mark, m.TS, nameOr(m.Author.Name, m.Author.ID), m.Author.ID)
+func writeMessage(b *strings.Builder, prefix string, m wire.Message) {
+	fmt.Fprintf(b, "%s%s %s (%s):", prefix, m.TS, nameOr(m.Author.Name, m.Author.ID), m.Author.ID)
 	for i, line := range strings.Split(m.Text, "\n") {
 		if i == 0 {
 			b.WriteString(" " + line + "\n")

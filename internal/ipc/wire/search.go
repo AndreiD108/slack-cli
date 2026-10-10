@@ -107,8 +107,8 @@ const (
 
 // Search unit kinds.
 const (
-	UnitThread = "thread" // a thread, opener first
-	UnitRun    = "run"    // consecutive top-level messages of one day
+	UnitThread = "thread" // a span of one thread
+	UnitRun    = "run"    // a span of top-level messages, starting on one day
 )
 
 // Search tiers, as SearchResult.Tiers names them.
@@ -162,21 +162,27 @@ type SearchDay struct {
 	Units []SearchUnit `json:"units"`
 }
 
-// SearchUnit is a thread or a run of top-level messages. Messages are the
-// matched span, as compact message records; Padding holds neighbours shown
-// for context.
+// SearchUnit is a retrieved passage with its neighbours: a span of a
+// thread or of a day's top-level messages, oldest first, as compact
+// message records. A neighbour's text of 400 or more characters is cut
+// from the middle with a "[… N chars omitted …]" marker.
 type SearchUnit struct {
 	Kind     string         `json:"kind"`
 	ThreadTS string         `json:"thread_ts,omitempty"`
-	Messages []Message      `json:"messages"`
-	Padding  *SearchPadding `json:"padding,omitempty"`
+	Position SearchPosition `json:"position"`
+	// Parent is the thread's parent, at most once per thread per reply, on
+	// the thread's first unit; absent when a unit of the thread contains it.
+	Parent   *Message  `json:"parent,omitempty"`
+	Messages []Message `json:"messages"`
 }
 
-// SearchPadding is context around a unit's span, oldest first per side; a
-// thread's before side follows the opener.
-type SearchPadding struct {
-	Before []Message `json:"before,omitempty"`
-	After  []Message `json:"after,omitempty"`
+// SearchPosition places a unit's span in its container, 1-based: a
+// thread's messages (the parent is 1), or the top-level messages of the
+// days the span covers. Of is the container's message count.
+type SearchPosition struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+	Of   int `json:"of"`
 }
 
 // FooterConversationsCap is how many conversation ids a footer lists.

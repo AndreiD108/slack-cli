@@ -26,6 +26,7 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   index_integration_test.go  (integration) Run woken by commits: edits, replies, deletes, join → joined FTS, leave → back
   index_test.go        metadata, one-thread edit, deletes, parent leaving timeline, 999-row page, replay, tiers, rebuild
   load.go              read + render a conversation's messages from the content columns (names, files; empty ones left out)
+  members.go           Members: chunks' member messages rendered as chunks hold them (search's message-level filter)
   migration_integration_test.go  (integration) schema-10 archive with raw rows migrated: records equal apply's, chunk input unchanged
   measure_test.go      (build tag measure) rule verdict per conversation and a full rebuild (time, chunks per tier) over ~/tmp/slack-cli-measure
   monitoring.go        the monitoring rule (95% bot posts over 100 messages), writer.classify per pass → SetMonitoringAuto
@@ -43,14 +44,16 @@ dense.go               DenseLeg, dense leg: query from the plan (vector tiers on
 dense_integration_test.go  (integration) real addon over pgvector: fusion order, capped legs, monitoring tier drops/re-embeds, chunker rebuild reuses vectors
 dense_test.go          dense-only hit fused, dropped hits (gone, hash, tier), footer per reason, capped
 fuse.go                Hit (score relative to its list's best), bm25 → relative, interleave by rank, Fuse (weighted RRF)
-group.go               hits → conversations, ISO weeks, UTC days, thread/run units; runs merge when padded spans touch
-group_test.go          thread across days, two hits in one thread, run padding within the day, merges, weeks, DM members
+group.go               hits → conversations, ISO weeks, UTC days; unit = padded chunk span, merged on touch; position, parent prelude, cut
+group_test.go          spans (pad, merge, union, day end, midnight), cut, far-apart thread hits, parent in span, run padding, weeks
 helpers_test.go        bound store fixture: members, five conversation kinds, current coverage, drain, ts per day
 knee.go                Knee bounds (provisional), trim: floor, knee cut on sorted curve, ceiling clamp, rescue
 plan.go                filters → ids: --channel/--dm/--user resolvers, kinds, ts bounds, searched tiers (--monitoring alone; named adds); semantic, allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: one read snapshot for both legs, validate, fuse, cap, trim, group; footers, batch freshness
+search.go              Searcher.Search: one read snapshot for both legs, validate, sieve, fuse, cap, trim, group; footers, freshness
+sieve.go               message-level filter: a chunk needs one member meeting --user/--since/--until (+ a query word for keyword)
+sieve_test.go          date and user drops counted in dropped, dense needs no word, whole-word and diacritic matching
 monitoring_test.go     --monitoring tier alone, default excludes, named monitoring channel, auto classify and off, dense leg skipped
 search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, limit, no_match, footers
 validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold

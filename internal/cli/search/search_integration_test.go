@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +141,17 @@ func TestSearchThroughDaemon(t *testing.T) {
 	ws.Reply("C1", at(2), fakeslack.SimMessage{TS: at(3), User: "U0SELF", Text: "rollback of the deploy is done"})
 	ws.Post("C2", fakeslack.SimMessage{TS: at(4), User: "U0PEER", Text: "deploy notes for elsewhere"})
 	ws.Post("D1", fakeslack.SimMessage{TS: at(5), User: "U0PEER", Text: "can you deploy later"})
+	// A long thread with two hits far apart; each reply is long enough to
+	// stand alone, so the passages are 14 replies apart.
+	filler := strings.Repeat(" filler", 110)
+	ws.Post("C1", fakeslack.SimMessage{TS: at(10), User: "U0PEER", Text: "postmortem" + filler})
+	for i := 1; i <= 25; i++ {
+		text := "reply" + filler
+		if i == 8 || i == 22 {
+			text = "kestrel" + filler
+		}
+		ws.Reply("C1", at(10), fakeslack.SimMessage{TS: at(10 + i), User: "U0SELF", Text: text})
+	}
 	srv := fakeslack.New(fakeXOXC, fakeXOXD)
 	t.Cleanup(srv.Close)
 	srv.ServeWorkspace(ws)
@@ -185,6 +197,23 @@ func TestSearchThroughDaemon(t *testing.T) {
 	var one wire.MessageReply
 	require.NoError(t, json.Unmarshal([]byte(got.stdout), &one))
 	assert.Equal(t, one.Message, thread.Messages[1], "a search message is the compact record messages get returns")
+
+	raw := e.run("search", "kestrel")
+	require.Equal(t, 0, raw.code, raw.stderr)
+	assert.NotContains(t, raw.stdout, `"padding"`)
+	var far wire.SearchResult
+	require.NoError(t, json.Unmarshal([]byte(raw.stdout), &far))
+	require.Len(t, far.Results, 1)
+	units := far.Results[0].Weeks[0].Days[0].Units
+	require.Len(t, units, 2, "two passages of one thread, far apart: two units")
+	for _, u := range units {
+		assert.Equal(t, at(10), u.ThreadTS)
+		assert.Equal(t, 26, u.Position.Of, "the thread's message count, parent included")
+	}
+	assert.Less(t, units[0].Position.To, units[1].Position.From)
+	require.NotNil(t, units[0].Parent, "no unit holds the parent")
+	assert.Equal(t, at(10), units[0].Parent.TS)
+	assert.Nil(t, units[1].Parent)
 
 	require.Eventually(t, func() bool {
 		return slices.Contains(resultIDs(e.search("deploy", "--include-unjoined")), "C2")

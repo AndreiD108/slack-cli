@@ -25,14 +25,14 @@ func TestRenderResults(t *testing.T) {
 				Week: "2026-W41", From: "2026-10-05", To: "2026-10-11",
 				Days: []wire.SearchDay{{Date: "2026-10-05", Units: []wire.SearchUnit{
 					{
-						Kind: wire.UnitThread, ThreadTS: opener.TS,
-						Messages: []wire.Message{opener, msg("1791158700.000100", "U2", "fixed\nby restart")},
-						Padding: &wire.SearchPadding{
-							Before: []wire.Message{msg("1791158500.000100", "U2", "looking")},
-							After:  []wire.Message{msg("1791158800.000100", "U1", "thanks")},
+						Kind: wire.UnitThread, ThreadTS: opener.TS, Position: wire.SearchPosition{From: 3, To: 5, Of: 6},
+						Parent: &opener,
+						Messages: []wire.Message{
+							msg("1791158500.000100", "U2", "looking"), msg("1791158700.000100", "U2", "fixed\nby restart"),
+							msg("1791158800.000100", "U1", "thanks"),
 						},
 					},
-					{Kind: wire.UnitRun, Messages: []wire.Message{{
+					{Kind: wire.UnitRun, Position: wire.SearchPosition{From: 7, To: 7, Of: 9}, Messages: []wire.Message{{
 						TS: "1791160000.000100", Author: wire.MemberRef{ID: "U1", Name: "Ana"}, Text: "log attached",
 						Files: []wire.File{{ID: "F1", Name: "log.txt"}},
 					}}},
@@ -41,7 +41,10 @@ func TestRenderResults(t *testing.T) {
 			{Conversation: "D1", Kind: "dm", Members: []wire.MemberRef{{ID: "U2", Name: "bob"}}, Weeks: []wire.SearchWeek{{
 				Week: "2026-W41", From: "2026-10-05", To: "2026-10-11",
 				Days: []wire.SearchDay{{Date: "2026-10-06", Units: []wire.SearchUnit{
-					{Kind: wire.UnitRun, Messages: []wire.Message{msg("1791244800.000100", "U2", "restart again?")}},
+					{Kind: wire.UnitRun, Position: wire.SearchPosition{From: 1, To: 3, Of: 3}, Messages: []wire.Message{
+						msg("1791244800.000100", "U2", "restart again?"), msg("1791244900.000100", "U1", "yes"),
+						msg("1791245000.000100", "U2", "ok"),
+					}},
 				}}},
 			}}},
 		},
@@ -60,22 +63,24 @@ func TestRenderResults(t *testing.T) {
 	assert.Equal(t, `# general (C1, channel)
 ## 2026-W41 (2026-10-05 to 2026-10-11)
 ### 2026-10-05
-thread 1791158400.000100
-> 1791158400.000100 Ana (U1): incident in the cluster
+thread 1791158400.000100 · messages 3–5 of 6
+parent: 1791158400.000100 Ana (U1): incident in the cluster
     [thread: 5 replies]
-· 1791158500.000100 U2 (U2): looking
-> 1791158700.000100 U2 (U2): fixed
+1791158500.000100 U2 (U2): looking
+1791158700.000100 U2 (U2): fixed
     by restart
-· 1791158800.000100 Ana (U1): thanks
-run
-> 1791160000.000100 Ana (U1): log attached
+1791158800.000100 Ana (U1): thanks
+run 2026-10-05 · top-level 7–7 of 9
+1791160000.000100 Ana (U1): log attached
     [file F1: log.txt]
 
 # dm with bob (D1)
 ## 2026-W41 (2026-10-05 to 2026-10-11)
 ### 2026-10-06
-run
-> 1791244800.000100 U2 (U2): restart again?
+run 2026-10-06 · top-level 1–3 of 3
+1791244800.000100 U2 (U2): restart again?
+1791244900.000100 Ana (U1): yes
+1791245000.000100 U2 (U2): ok
 
 ---
 status: degraded

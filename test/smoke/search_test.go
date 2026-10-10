@@ -82,13 +82,15 @@ func TestSearch(t *testing.T) {
 			switch u.Kind {
 			case wire.UnitThread:
 				thread = thread || u.ThreadTS == parent && u.Messages[0].TS == parent && len(u.Messages) == 2
+				assert.Equal(t, wire.SearchPosition{From: 1, To: 2, Of: 2}, u.Position, "%s: the whole thread", filter)
+				assert.Nil(t, u.Parent, "%s: the span holds the parent", filter)
 			case wire.UnitRun:
 				for _, m := range u.Messages {
 					run = run || m.TS == single
 				}
 			}
 		}
-		assert.True(t, thread, "%s: one thread unit, opener first, then the reply", filter)
+		assert.True(t, thread, "%s: one thread unit, parent first, then the reply", filter)
 		assert.True(t, run, "%s: the top-level message in a run unit", filter)
 		for _, m := range units(res)[0].Messages {
 			assert.Equal(t, self, m.Author.ID, filter)
@@ -120,8 +122,8 @@ func TestSearch(t *testing.T) {
 	assert.Contains(t, string(prose.Stdout), "smoke search reply "+word)
 }
 
-// hitTS lists the distinct messages of every unit, padding left out; a
-// thread opener can be in a thread unit and a run.
+// hitTS lists the distinct messages of every unit; a thread parent can be
+// in a thread unit and a run.
 func hitTS(res wire.SearchResult) []string {
 	var out []string
 	for _, u := range units(res) {

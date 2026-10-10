@@ -80,19 +80,7 @@ func (l *loader) query(ctx context.Context, where string, args ...any) (page, er
 	var msgs []chunker.Message
 	var out []message
 	for _, r := range got {
-		var users []string
-		if r.user != "" {
-			users = append(users, r.user)
-		}
-		mention := func(id string) string {
-			users = append(users, id)
-			return l.mention(id)
-		}
-		author := l.mention(r.user)
-		if author == "" {
-			author = firstNonEmpty(r.botName, r.user, "unknown")
-		}
-		text := chunker.Render(author, r.text, normalize.DecodeAttachments([]byte(r.attachments)), files[r.ts], mention)
+		text, users := render(l.names[l.team], r.user, r.text, r.botName, r.attachments, files[r.ts])
 		if text == "" {
 			continue
 		}
@@ -136,32 +124,57 @@ func (l *loader) files(ctx context.Context, lo, hi string) (map[string][]string,
 	return out, rows.Err()
 }
 
+// render is a stored message as chunks hold it, and the users it names
+// (author first, then mentions); "" when it renders to nothing.
+func render(names map[string]string, user, text, botName, attachments string, files []string) (string, []string) {
+	var users []string
+	if user != "" {
+		users = append(users, user)
+	}
+	mention := func(id string) string {
+		users = append(users, id)
+		return names[id]
+	}
+	author := names[user]
+	if author == "" {
+		author = firstNonEmpty(botName, user, "unknown")
+	}
+	return chunker.Render(author, text, normalize.DecodeAttachments([]byte(attachments)), files, mention), users
+}
+
 func (l *loader) loadNames(ctx context.Context) error {
 	if _, ok := l.names[l.team]; ok {
 		return nil
 	}
-	rows, err := l.db.QueryContext(ctx, `SELECT id, CASE WHEN display_name <> '' THEN display_name
-		WHEN real_name <> '' THEN real_name ELSE name END FROM users WHERE team_id = ?`, l.team)
+	team, err := teamNames(ctx, l.db, l.team)
 	if err != nil {
-		return fmt.Errorf("read user names: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	team := map[string]string{}
-	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return fmt.Errorf("read user names: %w", err)
-		}
-		team[id] = name
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read user names: %w", err)
+		return err
 	}
 	l.names[l.team] = team
 	return nil
 }
 
-func (l *loader) mention(id string) string { return l.names[l.team][id] }
+// teamNames maps the team's user ids to the names chunks show.
+func teamNames(ctx context.Context, db Querier, team string) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, CASE WHEN display_name <> '' THEN display_name
+		WHEN real_name <> '' THEN real_name ELSE name END FROM users WHERE team_id = ?`, team)
+	if err != nil {
+		return nil, fmt.Errorf("read user names: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("read user names: %w", err)
+		}
+		out[id] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read user names: %w", err)
+	}
+	return out, nil
+}
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

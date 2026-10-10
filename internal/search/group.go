@@ -16,15 +16,17 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// unit is a thread or run laid out on its container sequence: a thread's
-// messages, or the top-level messages of the run's days.
+// unit is one padded chunk span, or overlapping or touching spans merged,
+// on its container sequence: a thread's messages (parent first), or the
+// top-level messages of the run's days. members are the chunks' messages;
+// the rest of the span is padding.
 type unit struct {
 	kind     string
 	threadTS string
 	seq      []string
-	opener   bool // a thread whose seq[0] is its opener, shown first
-	i, j     int  // matched span, inclusive
-	hi       int  // last index the after padding may reach
+	i, j     int // padded span, inclusive
+	of       int // container length: the thread, or the run's days through its last
+	members  map[string]bool
 }
 
 func (u unit) anchor() string {
@@ -34,23 +36,22 @@ func (u unit) anchor() string {
 	return u.seq[u.i]
 }
 
-func (u unit) pad() int { return min(max((u.j-u.i+1)/3, 2), 8) }
+// pad is the context shown on each side of n chunk members.
+func pad(n int) int { return min(max(n/3, 2), 8) }
 
-// span lists the unit's messages and padding as ts.
-func (u unit) span() (msgs, before, after []string) {
-	lo := 0
-	if u.opener {
-		lo = 1
-		if u.i > 0 {
-			msgs = append(msgs, u.seq[0])
-		}
+// Text of a padding message or a parent prelude this long (runes) or
+// longer is cut from the middle, keeping cutKeep runes on each side.
+const (
+	cutAt   = 400
+	cutKeep = 150
+)
+
+func cut(text string) string {
+	r := []rune(text)
+	if len(r) < cutAt {
+		return text
 	}
-	msgs = append(msgs, u.seq[u.i:u.j+1]...)
-	if u.i > lo {
-		before = u.seq[max(lo, u.i-u.pad()):u.i]
-	}
-	after = u.seq[u.j+1 : min(u.hi, u.j+u.pad())+1]
-	return msgs, before, after
+	return string(r[:cutKeep]) + fmt.Sprintf(" [… %d chars omitted …] ", len(r)-2*cutKeep) + string(r[len(r)-cutKeep:])
 }
 
 // group lays the kept hits out as conversations (ordered by their best
@@ -94,18 +95,18 @@ func (s *Searcher) group(ctx context.Context, sc reads.Scope, hits []Hit, chunks
 	return out, nil
 }
 
-// units merges a conversation's hit chunks into thread and run units.
+// units lays a conversation's hit chunks on their containers: threads, and
+// runs grouped by the day their first member is on.
 func (s *Searcher) units(ctx context.Context, team, conv string, hit []chunk) ([]unit, error) {
-	threads := map[string][]string{}
-	runDays := map[string][][2]string{}
+	threads := map[string][][]string{}
+	runDays := map[string][][]string{}
 	for _, c := range hit {
 		if c.Container == "thread" {
-			threads[c.ThreadTS] = append(threads[c.ThreadTS], c.Members...)
+			threads[c.ThreadTS] = append(threads[c.ThreadTS], c.Members)
 			continue
 		}
-		r := [2]string{c.Members[0], c.Members[len(c.Members)-1]}
-		day := dayOf(r[0])
-		runDays[day] = append(runDays[day], r)
+		day := dayOf(c.Members[0])
+		runDays[day] = append(runDays[day], c.Members)
 	}
 	var out []unit
 	for _, thread := range slices.Sorted(maps.Keys(threads)) {
@@ -113,57 +114,61 @@ func (s *Searcher) units(ctx context.Context, team, conv string, hit []chunk) ([
 		if err != nil {
 			return nil, err
 		}
-		members := threads[thread]
-		u := unit{kind: wire.UnitThread, threadTS: thread, seq: seq, hi: len(seq) - 1}
-		u.opener = len(seq) > 0 && seq[0] == thread
-		u.i, u.j = locate(seq, slices.Min(members), slices.Max(members))
-		if u.i <= u.j {
-			out = append(out, u)
-		}
+		last := func(int) int { return len(seq) - 1 }
+		out = append(out, spans(unit{kind: wire.UnitThread, threadTS: thread, seq: seq}, threads[thread], last)...)
 	}
 	for _, day := range slices.Sorted(maps.Keys(runDays)) {
-		units, err := s.runs(ctx, team, conv, day, runDays[day])
+		end := ""
+		for _, members := range runDays[day] {
+			end = max(end, dayEnd(dayOf(members[len(members)-1])))
+		}
+		seq, err := s.Reads.Store.TopLevelTS(ctx, team, conv, dayStart(day), end)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, units...)
+		// A run can end on a later day; its after padding stays within the
+		// day it ends on.
+		dayLast := func(j int) int { return sort.SearchStrings(seq, dayEnd(dayOf(seq[j]))+"\x00") - 1 }
+		out = append(out, spans(unit{kind: wire.UnitRun, seq: seq}, runDays[day], dayLast)...)
 	}
 	return out, nil
 }
 
-// runs lays one day's timeline hits on the day's top-level messages and
-// merges those whose padded spans touch or overlap. A run can end on a
-// later day; its after padding stays within the day it ends on.
-func (s *Searcher) runs(ctx context.Context, team, conv, day string, ranges [][2]string) ([]unit, error) {
-	end := ""
-	for _, r := range ranges {
-		end = max(end, dayEnd(dayOf(r[1])))
-	}
-	seq, err := s.Reads.Store.TopLevelTS(ctx, team, conv, dayStart(day), end)
-	if err != nil {
-		return nil, err
-	}
-	var spans []unit
-	for _, r := range ranges {
-		u := unit{kind: wire.UnitRun, seq: seq}
-		if u.i, u.j = locate(seq, r[0], r[1]); u.i <= u.j {
-			spans = append(spans, u)
-		}
-	}
-	slices.SortFunc(spans, func(a, b unit) int { return cmp.Or(cmp.Compare(a.i, b.i), cmp.Compare(a.j, b.j)) })
+// spans pads each chunk's members on base's sequence, then merges spans
+// that overlap or touch. last(j) is the furthest index padding after j may
+// reach; last of a span's end is its container's last index.
+func spans(base unit, chunks [][]string, last func(j int) int) []unit {
 	var out []unit
-	for _, u := range spans {
-		if n := len(out); n > 0 && u.i-u.pad() <= out[n-1].j+out[n-1].pad()+1 {
-			out[n-1].j = max(out[n-1].j, u.j)
+	for _, members := range chunks {
+		i, j := locate(base.seq, members[0], members[len(members)-1])
+		set := map[string]bool{}
+		for _, ts := range members {
+			if k := sort.SearchStrings(base.seq, ts); k < len(base.seq) && base.seq[k] == ts {
+				set[ts] = true
+			}
+		}
+		if i > j || len(set) == 0 {
 			continue
 		}
+		u := base
+		u.i, u.j, u.members = max(0, i-pad(len(set))), min(last(j), j+pad(len(set))), set
 		out = append(out, u)
 	}
-	for k := range out {
-		last := dayEnd(dayOf(seq[out[k].j]))
-		out[k].hi = sort.SearchStrings(seq, last+"\x00") - 1
+	slices.SortFunc(out, func(a, b unit) int { return cmp.Or(cmp.Compare(a.i, b.i), cmp.Compare(a.j, b.j)) })
+	var merged []unit
+	for _, u := range out {
+		if n := len(merged); n > 0 && u.i <= merged[n-1].j+1 {
+			prev := &merged[n-1]
+			prev.j = max(prev.j, u.j)
+			maps.Copy(prev.members, u.members)
+			continue
+		}
+		merged = append(merged, u)
 	}
-	return out, nil
+	for k := range merged {
+		merged[k].of = last(merged[k].j) + 1
+	}
+	return merged
 }
 
 // locate returns the inclusive index span of seq within [from, to]; i > j
@@ -172,12 +177,18 @@ func locate(seq []string, from, to string) (int, int) {
 	return sort.SearchStrings(seq, from), sort.SearchStrings(seq, to+"\x00") - 1
 }
 
-// layout loads the units' messages and nests them by ISO week and day.
+// layout loads the units' messages and nests them by ISO week and day. A
+// thread no unit of which holds its parent gets the parent as a prelude on
+// its first unit.
 func (s *Searcher) layout(ctx context.Context, sc reads.Scope, conv string, units []unit) ([]wire.SearchWeek, error) {
+	holds := map[string]bool{}
 	var all []string
 	for _, u := range units {
-		m, b, a := u.span()
-		all = append(append(append(all, m...), b...), a...)
+		if u.kind == wire.UnitThread && len(u.seq) > 0 && u.seq[0] == u.threadTS {
+			holds[u.threadTS] = holds[u.threadTS] || u.i == 0
+			all = append(all, u.threadTS)
+		}
+		all = append(all, u.seq[u.i:u.j+1]...)
 	}
 	slices.Sort(all)
 	rows, err := s.Reads.Store.MessagesAt(ctx, sc.TeamID, conv, slices.Compact(all))
@@ -192,25 +203,34 @@ func (s *Searcher) layout(ctx context.Context, sc reads.Scope, conv string, unit
 	for _, m := range recs {
 		byTS[m.TS] = m
 	}
-	pick := func(tss []string) []wire.Message {
-		var out []wire.Message
-		for _, ts := range tss {
-			if m, ok := byTS[ts]; ok {
-				out = append(out, m)
-			}
-		}
-		return out
-	}
-	slices.SortStableFunc(units, func(a, b unit) int { return cmp.Compare(a.anchor(), b.anchor()) })
+	// A thread's units sit together under its parent's day, in span order.
+	slices.SortStableFunc(units, func(a, b unit) int {
+		return cmp.Or(cmp.Compare(a.anchor(), b.anchor()), cmp.Compare(a.kind, b.kind), cmp.Compare(a.seq[a.i], b.seq[b.i]))
+	})
+	parented := map[string]bool{}
 	var weeks []wire.SearchWeek
 	for _, u := range units {
-		m, b, a := u.span()
-		wu := wire.SearchUnit{Kind: u.kind, ThreadTS: u.threadTS, Messages: pick(m)}
+		wu := wire.SearchUnit{
+			Kind: u.kind, ThreadTS: u.threadTS, Position: wire.SearchPosition{From: u.i + 1, To: u.j + 1, Of: u.of},
+			Messages: []wire.Message{},
+		}
+		for _, ts := range u.seq[u.i : u.j+1] {
+			if m, ok := byTS[ts]; ok {
+				if !u.members[ts] {
+					m.Text = cut(m.Text)
+				}
+				wu.Messages = append(wu.Messages, m)
+			}
+		}
 		if len(wu.Messages) == 0 {
 			continue
 		}
-		if before, after := pick(b), pick(a); len(before)+len(after) > 0 {
-			wu.Padding = &wire.SearchPadding{Before: before, After: after}
+		if held, ok := holds[u.threadTS]; ok && !held && !parented[u.threadTS] {
+			parented[u.threadTS] = true
+			if m, ok := byTS[u.threadTS]; ok {
+				m.Text = cut(m.Text)
+				wu.Parent = &m
+			}
 		}
 		date := dayOf(u.anchor())
 		week, from, to := isoWeek(date)

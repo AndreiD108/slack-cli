@@ -133,12 +133,16 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
 - Narrow with `--channel`, `--user <member>`, `--dm <member>`, `--kind channel|private|dm|group_dm`,
   `--since`, `--until`. Repeating a flag means "either"; different flags must all match. All direct
   conversations: `--kind dm --kind group_dm`.
-- Results group by conversation, then ISO week, day, and unit: a `thread` (the parent, then the
-  matching replies) or a `run` (top-level messages of one day). `padding.before` and `padding.after`
-  are context, not matches.
+- Results group by conversation, then ISO week, day, and unit. A unit is a retrieved passage with
+  its neighbours, in a `thread` or a `run` of top-level messages; `position` places it in its
+  container, and `parent` is the thread's parent when the passage does not hold it. Text with
+  `[… N chars omitted …]` is a neighbour cut short; `messages get` has it whole.
+- Search locates; to read what was said, read the thread with `threads replies <conversation>
+  <thread_ts>`.
 - Without `--limit`, at most 100 matches are ranked and cut where relevance drops sharply.
   `--limit N` returns the best N with no cut.
-- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed.
+- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed, and passages
+  where no single message meets every filter.
   `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a larger
   `--limit` or a tighter filter.
 - `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say

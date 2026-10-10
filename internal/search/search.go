@@ -20,9 +20,9 @@ type Searcher struct {
 	Dense DenseLeg // nil: the vector addon is off
 }
 
-// Search runs q for the login in sc: retrieve per leg, validate, fuse,
-// cap, trim with the knee (unless q.Limit is set), group, and report how
-// far the searched conversations can be trusted.
+// Search runs q for the login in sc: retrieve per leg, validate, sieve,
+// fuse, cap, trim with the knee (unless q.Limit is set), group, and report
+// how far the searched conversations can be trusted.
 func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (wire.SearchResult, error) {
 	start := time.Now()
 	p, err := s.plan(ctx, sc, q)
@@ -44,14 +44,15 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 		return wire.SearchResult{}, fmt.Errorf("begin search snapshot: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	lexical, capped, err := s.lexical(ctx, tx, sc.TeamID, p, limit, chunks, convs)
+	sv := newSieve()
+	lexical, capped, err := s.lexical(ctx, tx, sc.TeamID, p, limit, sv, chunks, convs)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
 	if capped {
 		out.RetrievalCapped = append(out.RetrievalCapped, "lexical")
 	}
-	dense, capped, addon, err := s.dense(ctx, tx, sc.TeamID, q.Query, p, limit, chunks, convs)
+	dense, capped, addon, err := s.dense(ctx, tx, sc.TeamID, q.Query, p, limit, sv, chunks, convs)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
@@ -60,8 +61,9 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	}
 	_ = tx.Rollback()
 	fused, knee := Fuse(lexical, dense)
+	out.Dropped = sv.dropped(fused)
 	if len(fused) > limit {
-		out.Dropped, fused = len(fused)-limit, fused[:limit]
+		out.Dropped, fused = out.Dropped+len(fused)-limit, fused[:limit]
 	}
 	if q.Limit == 0 {
 		scores := make([]float64, len(fused))
@@ -89,10 +91,10 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	return out, nil
 }
 
-// lexical runs the lexical leg on each searched tier, validates each list,
-// and interleaves them by rank position. capped is true when a tier
-// returned its full candidate count.
-func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p plan, limit int,
+// lexical runs the lexical leg on each searched tier, validates and sieves
+// each list, and interleaves them by rank position. capped is true when a
+// tier returned its full candidate count.
+func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p plan, limit int, sv *sieve,
 	chunks map[int64]chunk, convs map[string]store.Conversation,
 ) (hits []Hit, capped bool, err error) {
 	if p.conversations != nil && len(p.conversations) == 0 {
@@ -114,6 +116,9 @@ func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p
 		}
 		kept, err := s.validate(ctx, tx, team, p, tier, raw, chunks, convs)
 		if err != nil {
+			return nil, false, err
+		}
+		if kept, err = sv.keep(ctx, tx, team, p, kept, true); err != nil {
 			return nil, false, err
 		}
 		lists = append(lists, rescore(kept, cands))

@@ -17,11 +17,11 @@ type DenseLeg interface {
 	Dense(ctx context.Context, q vector.Query) (vector.Result, error)
 }
 
-// dense runs the dense leg and validates its hits like the lexical ones,
-// plus a hash check: a vector embedded from older text is dropped even
+// dense runs the dense leg and validates and sieves its hits like the
+// lexical ones (no term test), plus a hash check: a vector embedded from older text is dropped even
 // while the backlog is behind. footers says why the leg did not run, or
 // that it sees only part of a rebuilding index.
-func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text string, p plan, limit int,
+func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text string, p plan, limit int, sv *sieve,
 	chunks map[int64]chunk, convs map[string]store.Conversation,
 ) (hits []Hit, capped bool, footers []wire.SearchFooter, err error) {
 	if s.Dense == nil || !p.semantic() || p.conversations != nil && len(p.conversations) == 0 {
@@ -71,6 +71,9 @@ func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text strin
 		if kept[h.ChunkID] {
 			hits = append(hits, h)
 		}
+	}
+	if hits, err = sv.keep(ctx, db, team, p, hits, false); err != nil {
+		return nil, false, nil, err
 	}
 	return hits, len(res.Hits) == limit, footers, nil
 }
