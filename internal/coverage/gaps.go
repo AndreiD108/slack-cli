@@ -99,6 +99,49 @@ func Reconciled(ctx context.Context, db DB, team, conversation string, fence int
 		now.UnixMilli(), now.UnixMilli(), string(Gap), string(Stale), string(Current), team, conversation)
 }
 
+// Outage is the downtime the closed disconnect gaps not yet repaired
+// record: every gap up to Fence (the newest of them) is closed, changes from
+// From onward may have been missed, and the repair owed for it covers edits,
+// reactions, deletes, and replies the reconciliation could not see.
+type Outage struct {
+	Fence    int64     // newest unrepaired gap id
+	From     string    // oldest from_ts among them; "" when none named one
+	OpenedAt time.Time // earliest open
+	ClosedAt time.Time // latest close
+}
+
+// UnrepairedOutage reads the outage owed a repair: the disconnect gaps closed
+// with repaired_at null. ok is false when none is.
+func UnrepairedOutage(ctx context.Context, db DB, team string) (Outage, bool, error) {
+	var o Outage
+	var from *string
+	var opened, closed *int64
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0), MIN(from_ts), MIN(opened_at), MAX(closed_at) FROM gaps
+		WHERE team_id = ? AND reason = ? AND closed_at IS NOT NULL AND repaired_at IS NULL`,
+		team, ReasonDisconnect).Scan(&o.Fence, &from, &opened, &closed)
+	if err != nil {
+		return o, false, fmt.Errorf("read unrepaired gaps: %w", err)
+	}
+	if o.Fence == 0 {
+		return o, false, nil
+	}
+	if from != nil {
+		o.From = *from
+	}
+	o.OpenedAt, o.ClosedAt = time.UnixMilli(*opened), time.UnixMilli(*closed)
+	return o, true, nil
+}
+
+// Repaired records the repair of the closed disconnect gaps up to fence.
+func Repaired(ctx context.Context, db DB, team string, fence int64, now time.Time) error {
+	if _, err := db.ExecContext(ctx, `UPDATE gaps SET repaired_at = ? WHERE team_id = ? AND reason = ?
+		AND closed_at IS NOT NULL AND repaired_at IS NULL AND id <= ?`,
+		now.UnixMilli(), team, ReasonDisconnect, fence); err != nil {
+		return fmt.Errorf("repair gaps: %w", err)
+	}
+	return nil
+}
+
 // GapOpen reports whether scope has an open gap.
 func GapOpen(ctx context.Context, db DB, team, scope string) (bool, error) {
 	var open bool

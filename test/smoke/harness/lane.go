@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/client"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
@@ -37,8 +38,22 @@ func NewLane(t *testing.T) *Lane {
 		for _, err := range l.cleanup.Run(ctx) {
 			t.Errorf("%s", h.Redact(err.Error()))
 		}
+		if t.Failed() {
+			t.Logf("daemon log, last %d lines (redacted):\n%s", logTail, tail(h.DaemonLog(), logTail))
+		}
 	})
 	return l
+}
+
+// logTail is how many daemon log lines a failed lane prints.
+const logTail = 60
+
+func tail(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Cleanup registers fn to remove a fixture; call it right after creating
@@ -73,6 +88,14 @@ func (l *Lane) ExecMutation(ctx context.Context, args ...string) (Result, error)
 // team and carries the consent code; the route allows only the methods in
 // httpapi's smoke allow-list. It returns Slack's raw reply.
 func (l *Lane) SlackCall(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
+	raw, err := l.slackCall(ctx, method, params)
+	if err != nil {
+		return nil, fmt.Errorf("smoke call %s: %s", method, l.Redact(err.Error()))
+	}
+	return raw, nil
+}
+
+func (l *Lane) slackCall(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
 	if err := l.RequireTeam(ctx); err != nil {
 		return nil, err
 	}
@@ -82,9 +105,34 @@ func (l *Lane) SlackCall(ctx context.Context, method string, params map[string]s
 		Body: wire.SmokeCall{Method: method, Params: params},
 	}
 	if err := l.Daemon().Do(ctx, call, &raw); err != nil {
-		return nil, fmt.Errorf("smoke call %s: %s", method, l.Redact(err.Error()))
+		return nil, err
 	}
 	return raw, nil
+}
+
+// ArchiveChannel removes a channel fixture: the login leaves it, then
+// archives it. An archived channel the login still belongs to stays a member
+// conversation forever (Slack refuses to leave an archived channel), and
+// every one of them is crawled at the start of each run; the leave keeps the
+// smoke login's conversation list small. Use it for every channel a lane
+// creates, in the cleanup or in the lane body.
+func (l *Lane) ArchiveChannel(ctx context.Context, id string) error {
+	if _, err := l.slackCall(ctx, "conversations.leave", map[string]string{"channel": id}); err != nil && !slackCode(err, "not_in_channel") {
+		return fmt.Errorf("smoke call conversations.leave: %s", l.Redact(err.Error()))
+	}
+	_, err := l.SlackCall(ctx, "conversations.archive", map[string]string{"channel": id})
+	return err
+}
+
+// slackCode reports whether err is the daemon's relay of a Slack ok:false
+// reply with the given error code.
+func slackCode(err error, code string) bool {
+	f, ok := errors.AsType[*failure.Error](err)
+	if !ok {
+		return false
+	}
+	cause, _ := f.Details["cause"].(string)
+	return strings.HasSuffix(cause, "slack error "+code)
 }
 
 // DropFeed ends the daemon's live feed connection for the lane's login, as a

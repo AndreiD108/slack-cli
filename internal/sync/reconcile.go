@@ -142,42 +142,12 @@ func (r *reconcile) page(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	floor := run.floor
+	floor := pageFloor(run.floor, page.Messages)
 	var changed []*slackapi.Message
 	if err := r.commit(ctx, func(tx *store.TeamTx) error {
-		changed = changed[:0]
-		for i := range page.Messages {
-			m := &page.Messages[i]
-			if floor == "" || store.CompareTS(m.TS, floor) < 0 {
-				floor = m.TS
-			}
-			moved, err := threadMoved(tx, r.conversation, m)
-			if err != nil {
-				return err
-			}
-			if err := writeMsg(tx, r.conversation, m); err != nil {
-				return err
-			}
-			if !moved {
-				continue
-			}
-			if m.ReplyCount == 0 {
-				// Slack shows no replies left: there is no thread to fetch.
-				stored, err := tx.ReplyTS(r.conversation, m.TS, "", run.started)
-				if err != nil {
-					return err
-				}
-				if err := tombstone(tx, r.conversation, stored, nil); err != nil {
-					return err
-				}
-				continue
-			}
-			changed = append(changed, m)
-			if err := tx.SetCheckpoint(r.conversation, store.RepliesCheckpoint(m.TS), ""); err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		changed, err = writePage(tx, r.conversation, page.Messages, run.started)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -193,6 +163,53 @@ func (r *reconcile) page(ctx context.Context) error {
 	run.paged = !page.HasMore
 	run.floor = floor
 	return r.c.noteAuthors(ctx, authors(page.Messages))
+}
+
+// pageFloor is the oldest ts among floor and the messages.
+func pageFloor(floor string, messages []slackapi.Message) string {
+	for i := range messages {
+		if ts := messages[i].TS; floor == "" || store.CompareTS(ts, floor) < 0 {
+			floor = ts
+		}
+	}
+	return floor
+}
+
+// writePage stores a history page read while comparing with the store and
+// returns the parents whose thread gained or changed replies: their replies
+// checkpoint is reset so the thread is fetched again. A parent Slack shows
+// without replies has its stored replies written before started tombstoned.
+func writePage(tx *store.TeamTx, conversation string, messages []slackapi.Message, started time.Time) ([]*slackapi.Message, error) {
+	var changed []*slackapi.Message
+	for i := range messages {
+		m := &messages[i]
+		moved, err := threadMoved(tx, conversation, m)
+		if err != nil {
+			return nil, err
+		}
+		if err := writeMsg(tx, conversation, m); err != nil {
+			return nil, err
+		}
+		if !moved {
+			continue
+		}
+		if m.ReplyCount == 0 {
+			// Slack shows no replies left: there is no thread to fetch.
+			stored, err := tx.ReplyTS(conversation, m.TS, "", started)
+			if err != nil {
+				return nil, err
+			}
+			if err := tombstone(tx, conversation, stored, nil); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		changed = append(changed, m)
+		if err := tx.SetCheckpoint(conversation, store.RepliesCheckpoint(m.TS), ""); err != nil {
+			return nil, err
+		}
+	}
+	return changed, nil
 }
 
 // threadMoved reports whether m's reply count or latest reply differs from

@@ -113,13 +113,13 @@ func (r *markersRefresh) Step(ctx context.Context, c *slackapi.Client, write Wri
 		}
 		return false, nil
 	}
-	threads, err := c.ThreadsView(ctx)
+	threads, err := c.ThreadsView(ctx, "", 0)
 	if err != nil {
 		return false, err
 	}
 	markers, started := r.markers, r.started
 	*r = markersRefresh{}
-	for _, t := range threads {
+	for _, t := range threads.Threads {
 		if t.Root.Channel != "" && t.Root.ThreadTS != "" && t.Root.LastRead != "" {
 			markers = append(markers, store.ReadMarker{Conversation: t.Root.Channel, ThreadTS: t.Root.ThreadTS, LastRead: t.Root.LastRead})
 		}

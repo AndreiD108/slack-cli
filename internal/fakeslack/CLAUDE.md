@@ -23,7 +23,8 @@ socket.go            websocket side: getWebSocketURL, credential check, hello, p
 webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
 workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, bot cards, plan cutoff
 workspace_files.go   ServeFiles: upload URL/bytes (bearer), completion → message (ShareOnly), files.info (delay), downloads
-workspace_personal.go ServePersonal: saved.* (reminders as Later items), marks + thread view, channelSections (built-ins first)
-workspace_writes.go  ServeWrites: post/update/delete (escaped text), reactions (thumbsup → +1), open, join/leave, info
+workspace_personal.go ServePersonal: saved.* (reminders as Later items), marks, thread view paged by current_ts/limit, SubscribeThread, channelSections
+workspace_search.go  search.messages: public or member conversations, words + after:date, pages from 1 newest first, reply thread_ts in permalink
+workspace_writes.go  ServeWrites: post/update/delete (escaped text), reactions (thumbsup → +1), open, join/leave, info; React helper
 ```
 <!-- END FILE TREE -->

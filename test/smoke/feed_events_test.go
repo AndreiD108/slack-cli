@@ -48,11 +48,12 @@ func TestFeedEventShapesMatchFixtures(t *testing.T) {
 	require.NotEmpty(t, id)
 	archived := false
 	l.Cleanup("archive channel "+id, func(ctx context.Context) error {
-		if archived {
-			return nil
+		if archived { // the lane archived it as a member to see the event; redo it without membership
+			if _, err := l.SlackCall(ctx, "conversations.unarchive", map[string]string{"channel": id}); err != nil {
+				return err
+			}
 		}
-		_, err := l.SlackCall(ctx, "conversations.archive", map[string]string{"channel": id})
-		return err
+		return l.ArchiveChannel(ctx, id)
 	})
 
 	var posted struct {
@@ -114,15 +115,25 @@ func waitFeedLive(t *testing.T, l *harness.Lane, login string) wire.SyncLogin {
 	t.Helper()
 	var st wire.SyncLogin
 	require.Eventually(t, func() bool {
-		raw, err := json.Marshal(l.Doc("sync", "status", "--login", login))
-		require.NoError(t, err)
-		var doc wire.SyncStatus
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		require.Len(t, doc.Logins, 1)
-		st = doc.Logins[0]
+		st = syncLogin(l, login)
 		return st.State == wire.SyncIdle && st.Feed.State == wire.FeedLive && st.Feed.Reconciling == 0
-	}, 5*time.Minute, 2*time.Second, "feed of %s never went live with every member conversation current", login)
+	}, 5*time.Minute, 2*time.Second, "feed of %s never went live with every member conversation current: %+v", login, &st)
 	return st
+}
+
+// syncLogin reads the login's sync status; a reply that does not decode
+// leaves the zero value, so a waiter's condition stays false instead of
+// failing the test from the condition's goroutine.
+func syncLogin(l *harness.Lane, login string) wire.SyncLogin {
+	res, err := l.Exec(l.T.Context(), "sync", "status", "--login", login)
+	if err != nil {
+		return wire.SyncLogin{}
+	}
+	var doc wire.SyncStatus
+	if err := json.Unmarshal(res.Stdout, &doc); err != nil || len(doc.Logins) != 1 {
+		return wire.SyncLogin{}
+	}
+	return doc.Logins[0]
 }
 
 // frameName is a frame's fixture name: its type, then ".subtype" when set.

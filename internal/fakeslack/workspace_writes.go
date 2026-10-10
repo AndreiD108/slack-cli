@@ -224,3 +224,22 @@ func (w *Workspace) leave(r Request) any {
 	c.Member = false
 	return map[string]any{"ok": true}
 }
+
+// React adds user's reaction name to a message or reply.
+func (w *Workspace) React(conv, ts, name, user string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.each(conv, func(m *SimMessage) bool {
+		if m.TS != ts {
+			return false
+		}
+		for i := range m.Reactions {
+			if m.Reactions[i].Name == name {
+				m.Reactions[i].Users = append(m.Reactions[i].Users, user)
+				return true
+			}
+		}
+		m.Reactions = append(m.Reactions, SimReaction{Name: name, Users: []string{user}})
+		return true
+	})
+}

@@ -18,7 +18,7 @@ const codeNotInChannel = "not_in_channel"
 // unjoinedStep reads an unjoined public channel, which gets no live events:
 // first everything back to the oldest message Slack returns, newest first;
 // then, every rescan period, the messages newer than coverage's newest end
-// or ThreadLookback, whichever is older.
+// or RescanLookback, whichever is older.
 // Coverage stays stale between rescans; last_rescan_at says when the newest
 // end was read.
 func (h *history) unjoinedStep(ctx context.Context, conv store.Conversation, row coverage.Row, cur cursor) (bool, error) {
@@ -51,7 +51,7 @@ func (h *history) unjoinedStep(ctx context.Context, conv store.Conversation, row
 		return true, nil
 	}
 	if !rescanning {
-		cur = cursor{Pass: passRescan, Top: slackTS(now), Bottom: min(row.NewestTS, slackTS(now.Add(-ThreadLookback)))}
+		cur = cursor{Pass: passRescan, Top: slackTS(now), Bottom: min(row.NewestTS, slackTS(now.Add(-RescanLookback)))}
 	}
 	if !cur.Paged {
 		return false, h.unjoinedPage(ctx, cur, slackapi.HistoryParams{Latest: cur.Floor, Oldest: cur.Bottom})

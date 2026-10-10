@@ -26,7 +26,8 @@ type SyncLogin struct {
 	TeamID    string `json:"team_id"`
 	State     string `json:"state"`
 	NextStep  string `json:"next_step,omitempty"`
-	// Phase is the priority class being worked: bootstrap, window, full, ...
+	// Phase is the priority class being worked: bootstrap, reconcile, repair,
+	// window, full, unjoined, refresh.
 	Phase    string    `json:"phase,omitempty"`
 	Tiers    SyncTiers `json:"tiers"`
 	Feed     SyncFeed  `json:"feed"`
@@ -53,6 +54,10 @@ type SyncTiers struct {
 	Full SyncProgress `json:"full"`
 	// Partial: member conversations whose coverage is frozen, by reason.
 	Partial map[string]int `json:"partial,omitempty"`
+	// Repair: present while a feed outage is owed a repair pass (the
+	// reconciliation after it re-read only what was posted meanwhile): member
+	// conversations re-read 5 days back since it, and those still to re-read.
+	Repair *SyncProgress `json:"repair,omitempty"`
 	// Unjoined: public channels the login is not in, read last.
 	Unjoined SyncUnjoined `json:"unjoined"`
 }

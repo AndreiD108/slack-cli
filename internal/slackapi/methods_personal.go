@@ -174,22 +174,35 @@ func (c *Client) ThreadMarkOf(ctx context.Context, channel, threadTS string) (Th
 // ThreadView is one subscribed thread of subscriptions.thread.getView.
 type ThreadView struct {
 	Root struct {
-		Channel  string `json:"channel"`
-		ThreadTS string `json:"thread_ts"`
+		Channel     string `json:"channel"`
+		ThreadTS    string `json:"thread_ts"`
+		ReplyCount  int    `json:"reply_count"`
+		LatestReply string `json:"latest_reply"`
 		ThreadMark
 	} `json:"root_msg"`
 }
 
-// ThreadsView reads the first page of the member's subscribed threads with
-// their read markers.
-func (c *Client) ThreadsView(ctx context.Context) ([]ThreadView, error) {
-	var out struct {
-		Threads []ThreadView `json:"threads"`
+// ThreadsViewPage is one page of subscribed threads, newest reply first.
+type ThreadsViewPage struct {
+	Threads []ThreadView `json:"threads"`
+	HasMore bool         `json:"has_more"`
+}
+
+// ThreadsView reads one page of the member's subscribed threads with their
+// reply state and read markers, newest reply first. before is the
+// latest_reply the page starts strictly below; "" starts at the newest.
+// limit 0 takes Slack's default.
+func (c *Client) ThreadsView(ctx context.Context, before string, limit int) (*ThreadsViewPage, error) {
+	v := url.Values{}
+	setIf(v, "current_ts", before)
+	if limit > 0 {
+		v.Set("limit", strconv.Itoa(limit))
 	}
-	if _, err := c.callInto(ctx, "subscriptions.thread.getView", nil, &out); err != nil {
+	var out ThreadsViewPage
+	if _, err := c.callInto(ctx, "subscriptions.thread.getView", v, &out); err != nil {
 		return nil, err
 	}
-	return out.Threads, nil
+	return &out, nil
 }
 
 // ChannelSection is one sidebar section. Type is standard for the member's

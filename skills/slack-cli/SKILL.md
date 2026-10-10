@@ -73,6 +73,11 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
   can raise the cap with `slack-cli sync enable --history-days <N>` (fetches only the difference;
   lowering deletes nothing, so `oldest_ts` can be older than the floor).
 - A thread block with `replies_pending: true` is missing replies that Slack has.
+- After the daemon was down (restart, network drop), `current` returns once the messages posted
+  meanwhile are re-read. Edits, reactions, deletes, and thread replies made during the downtime on
+  older messages come back through a repair pass that follows: it re-reads the last 5 days of every
+  conversation and recovers replies in threads up to 60 days old (`sync status` shows a `repair` tier
+  until it is done). Changes made during the downtime to anything older than that are not recovered.
 - Public channels the login has not joined have `partial_by_design: true`: no live updates, read
   again about once a day (`rescanned_at`).
 - `slack-cli sync status` shows overall progress per login. When a scope is not `current`, tell the

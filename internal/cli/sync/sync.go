@@ -112,12 +112,18 @@ func newStatusCmd(deps Deps) *cobra.Command {
 		Long: `Show synchronization progress for every login, or only --login. Per login:
   state       syncing, idle (caught up until live updates arrive), starting,
               disabled, expired, or blocked; the last three carry next_step
-  phase       class being worked: bootstrap, window, full, unjoined
+  phase       class being worked: bootstrap, reconcile, repair, window, full,
+              unjoined, refresh
   tiers       member conversations with their latest 30 days stored (window)
               and stored back to the oldest message Slack returns (full),
               each as done/remaining; partial counts frozen conversations by
               reason (plan_limit: the workspace plan may hide older history;
               left_private: a private channel the login left);
+              repair appears while a feed outage is owed its repair pass
+              (the reconciliation stored only what was posted during it;
+              the repair re-reads 5 days of every member conversation and
+              recovers thread replies up to 60 days back): conversations
+              re-read done/remaining
               unjoined covers public channels the login is not in: history
               done/remaining, not_member (Slack refuses their history to a
               non-member; name, topic, and purpose only), rescan_every, and

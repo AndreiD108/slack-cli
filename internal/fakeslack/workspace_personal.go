@@ -72,16 +72,54 @@ func (s *Server) ServePersonal(w *Workspace) {
 		w.threadMarks()[[2]string{r.Form.Get("channel"), r.Form.Get("thread_ts")}] = ts
 		return map[string]any{"ok": true}
 	}))
-	s.Handle("subscriptions.thread.getView", w.locked(func(Request) any {
-		var threads []any
-		for k, last := range w.threadMarks() {
-			threads = append(threads, map[string]any{"root_msg": map[string]any{
-				"channel": k[0], "thread_ts": k[1], "last_read": last, "subscribed": true,
-			}})
-		}
-		return map[string]any{"ok": true, "threads": threads}
-	}))
+	s.Handle("subscriptions.thread.getView", w.locked(w.threadsView))
 	w.serveSections(s)
+}
+
+// threadsView pages the subscribed threads (those with a thread mark) by
+// latest reply, newest first: current_ts starts the page strictly below that
+// latest reply, limit cuts it (default 10), has_more says more follow. Each
+// root carries the thread's reply state as conversations.history shows it.
+func (w *Workspace) threadsView(r Request) any {
+	type view struct {
+		root   map[string]any
+		latest string
+	}
+	var views []view
+	for k, last := range w.threadMarks() {
+		root := map[string]any{"channel": k[0], "thread_ts": k[1], "ts": k[1], "last_read": last, "subscribed": true}
+		latest := ""
+		if c := w.find(k[0]); c != nil {
+			for _, p := range c.messages {
+				if p.TS == k[1] && len(p.replies) > 0 {
+					latest = p.replies[len(p.replies)-1].TS
+					root["reply_count"], root["latest_reply"] = len(p.replies), latest
+				}
+			}
+		}
+		if before := r.Form.Get("current_ts"); before != "" && compareTS(latest, before) >= 0 {
+			continue
+		}
+		views = append(views, view{root: root, latest: latest})
+	}
+	slices.SortFunc(views, func(a, b view) int { return compareTS(b.latest, a.latest) })
+	limit, err := strconv.Atoi(r.Form.Get("limit"))
+	if err != nil || limit <= 0 {
+		limit = 10
+	}
+	threads := make([]any, 0, limit)
+	for _, v := range views[:min(limit, len(views))] {
+		threads = append(threads, map[string]any{"root_msg": v.root})
+	}
+	return map[string]any{"ok": true, "threads": threads, "has_more": len(views) > limit}
+}
+
+// SubscribeThread marks the session user subscribed to a thread, read up to
+// lastRead, so subscriptions.thread.getView lists it.
+func (w *Workspace) SubscribeThread(conv, parent, lastRead string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.threadMarks()[[2]string{conv, parent}] = lastRead
 }
 
 func (w *Workspace) marks() map[string]string {

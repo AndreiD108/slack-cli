@@ -237,8 +237,9 @@ func (w *Workspace) conv(id string) *simConv {
 
 // ServeWorkspace answers auth.test, client.userBoot, client.counts,
 // conversations.list, conversations.history, conversations.replies,
-// conversations.members, users.list, and users.info from w.
+// conversations.members, users.list, users.info, and search.messages from w.
 func (s *Server) ServeWorkspace(w *Workspace) {
+	w.serveSearch(s)
 	s.Handle("auth.test", w.locked(func(Request) any {
 		return map[string]any{"ok": true, "team_id": w.TeamID, "user_id": w.UserID, "team": "Sim", "user": "sim"}
 	}))

@@ -112,6 +112,78 @@ func (t *TeamTx) SetThreadState(conversation, parent string, count int, latest s
 	return true, t.setThread(conversation, parent, count, latest)
 }
 
+// NoteLatestReply records that Slack holds reply under a stored parent
+// without the reply itself. A reply not stored makes the thread a fetch
+// target: latest_reply moves to it when newer, the count becomes at least
+// the stored replies plus this one, and when the reply sits at or below the
+// replies fetched (a later reply was fetched live and moved the mark past
+// it) the mark is cleared, so the fetch reads the whole thread. Reports
+// false when the reply is stored, a pending fetch already covers it, or the
+// parent is not stored.
+func (t *TeamTx) NoteLatestReply(conversation, parent, reply string) (bool, error) {
+	p, _, ok, err := t.parent(conversation, parent)
+	if err != nil || !ok {
+		return false, err
+	}
+	if _, err := t.message(conversation, reply); err == nil {
+		return false, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	fetched, _, err := t.Checkpoint(conversation, RepliesCheckpoint(parent))
+	if err != nil {
+		return false, err
+	}
+	newer, below := compareTS(reply, p.LatestReply) > 0, fetched != "" && compareTS(reply, fetched) <= 0
+	if !newer && !below {
+		return false, nil
+	}
+	count, _, err := t.storedReplies(conversation, parent)
+	if err != nil {
+		return false, err
+	}
+	if below {
+		if err := t.SetCheckpoint(conversation, RepliesCheckpoint(parent), ""); err != nil {
+			return false, err
+		}
+	}
+	t.MarkCoverage()
+	return true, t.setThread(conversation, parent, max(count+1, p.ReplyCount), newerTS(reply, p.LatestReply))
+}
+
+func newerTS(a, b string) string {
+	if compareTS(a, b) > 0 {
+		return a
+	}
+	return b
+}
+
+// RepairThreadState applies Slack's reply count and latest reply to a stored
+// parent after an outage, when the replies fetched may not be every reply
+// Slack holds: a count other than the stored replies or a newer latest reply
+// clears the fetched mark and makes the thread a target, so the fetch reads
+// and compares the whole thread. Reports false when the stored replies match,
+// Slack shows no replies left (nothing to fetch), or the parent is not
+// stored.
+func (t *TeamTx) RepairThreadState(conversation, parent string, count int, latest string) (bool, error) {
+	p, _, ok, err := t.parent(conversation, parent)
+	if err != nil || !ok || count == 0 {
+		return false, err
+	}
+	stored, _, err := t.storedReplies(conversation, parent)
+	if err != nil {
+		return false, err
+	}
+	if count == stored && compareTS(latest, p.LatestReply) <= 0 {
+		return false, nil
+	}
+	if err := t.SetCheckpoint(conversation, RepliesCheckpoint(parent), ""); err != nil {
+		return false, err
+	}
+	t.MarkCoverage()
+	return true, t.setThread(conversation, parent, count, newerTS(latest, p.LatestReply))
+}
+
 // parent reads a stored, undeleted thread parent and whether every reply up
 // to its latest was fetched; ok is false when there is none.
 func (t *TeamTx) parent(conversation, ts string) (p Message, complete, ok bool, err error) {

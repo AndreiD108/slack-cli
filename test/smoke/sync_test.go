@@ -4,7 +4,6 @@ package smoke
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -69,14 +68,9 @@ func waitSyncIdle(t *testing.T, l *harness.Lane) wire.SyncLogin {
 	login := l.Doc("auth", "status")["name"].(string)
 	var status wire.SyncLogin
 	require.Eventually(t, func() bool {
-		raw, err := json.Marshal(l.Doc("sync", "status", "--login", login))
-		require.NoError(t, err)
-		var doc wire.SyncStatus
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		require.Len(t, doc.Logins, 1)
-		status = doc.Logins[0]
+		status = syncLogin(l, login)
 		return status.State == wire.SyncIdle
-	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle", login)
+	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle: %+v", login, &status)
 	return status
 }
 

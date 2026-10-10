@@ -15,19 +15,20 @@ import (
 // smokeMethods are the Slack methods the smoke harness may call raw, to make
 // fixtures that no command makes yet.
 var smokeMethods = map[string]slackapi.Mode{
-	"conversations.create":   slackapi.Mutation,
-	"conversations.join":     slackapi.Mutation,
-	"conversations.leave":    slackapi.Mutation,
-	"conversations.archive":  slackapi.Mutation,
-	"chat.postMessage":       slackapi.Mutation,
-	"chat.update":            slackapi.Mutation,
-	"chat.delete":            slackapi.Mutation,
-	"conversations.rename":   slackapi.Mutation,
-	"reactions.add":          slackapi.Mutation,
-	"reactions.remove":       slackapi.Mutation,
-	"files.delete":           slackapi.Mutation,
-	"conversations.history":  slackapi.Read,
-	"client.getWebSocketURL": slackapi.Read,
+	"conversations.create":    slackapi.Mutation,
+	"conversations.join":      slackapi.Mutation,
+	"conversations.leave":     slackapi.Mutation,
+	"conversations.archive":   slackapi.Mutation,
+	"conversations.unarchive": slackapi.Mutation,
+	"chat.postMessage":        slackapi.Mutation,
+	"chat.update":             slackapi.Mutation,
+	"chat.delete":             slackapi.Mutation,
+	"conversations.rename":    slackapi.Mutation,
+	"reactions.add":           slackapi.Mutation,
+	"reactions.remove":        slackapi.Mutation,
+	"files.delete":            slackapi.Mutation,
+	"conversations.history":   slackapi.Read,
+	"client.getWebSocketURL":  slackapi.Read,
 }
 
 // SmokeFeed is the smoke side of the logins' live feeds.

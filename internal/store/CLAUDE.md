@@ -27,6 +27,7 @@ migrations/                 numbered schema steps, embedded; append only
   0009_monitoring.sql       conversations.monitoring (+auto), messages.bot_post backfilled from raw, chunk tables rebuilt with a monitoring tier
   0010_message_content.sql  messages.bot_name + attachments (summaries JSON), backfill_progress (0011's resume point)
   0011_drop_message_raw.sql after the Go backfill: drop backfill_progress, DROP COLUMN raw and blocks
+  0012_gap_repaired.sql   gaps.repaired_at (null on a closed disconnect gap: repair owed) + partial index
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 backfill.go                 0011's Go step: text with blocks folded in, bot_name, attachments from raw, batched by rowid, resumable
@@ -41,12 +42,13 @@ history_repo.go             History (top-level, newest first), Replies (after ts
 membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 messages_repo.go            Message upsert/WriteMessage (idempotent on the content columns, edit order, revision), tombstones, children, ThreadTargets
-live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, SetThreadState, reactions; TimelineTS/ReplyTS
+live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, NoteLatestReply, SetThreadState, reactions; TimelineTS/ReplyTS
 markers_repo.go             read markers per conversation ("" thread) and thread: ReplaceReadMarkers (whole set), SetReadMarker, ReadMarker
 measure_test.go             (build tag measure) migrates the archive copy at ~/tmp/slack-cli-measure (destructive) and vacuums it, timing both
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, optional Go step per version (own transactions, resumable), refuse a newer database
 monitoring.go               Monitoring setting (auto|on|off), Monitored/Tier, SetMonitoring (queues tier), BotPosts, SetMonitoringAuto
+thread_state_test.go        NoteLatestReply: raises latest_reply and a count lower bound into a thread target, no-ops, top-level parent
 monitoring_test.go          effective flag table, override queues tier moves, auto moves only under auto, bot post counts, 0009→0011 backfill
 open.go                     Open: private dir/file, archive flock, escaped URI, writer + query_only pools, FTS5, migration log, start signal
 open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5

@@ -56,7 +56,7 @@ internal/                application packages
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
     coverage.go          State, Row (HistoryExhausted, HistoryCapped), Ensure, OnMembership (hydrating / stale / partial), Get, Rows
     coverage_test.go     missing row, gap close keeps the first close time
-    gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapOpen, GapFence, Reconciled (closes by id fence; rows kept)
+    gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapFence, Reconciled (by id fence; rows kept), UnrepairedOutage, Repaired
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
     progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Cap/Reopen (history floor), Rescanned, Freeze
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
@@ -92,7 +92,7 @@ internal/                application packages
   search/                search: chunker, index, keyword + dense legs, fusion, grouping, vector addon — see internal/search/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding — see internal/session/CLAUDE.md
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
-  sync/                  per-login sync: scheduler, coverage planners, crawl and reconcile units, live feed — see internal/sync/CLAUDE.md
+  sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
 scripts/                 repository scripts
   install/               the one install path: build, link onto PATH, user service, upgrade, uninstall
@@ -172,7 +172,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 17 (search --monitoring and tiers, conversation monitoring fields and override route).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 18 (sync status tiers.repair, phase repair).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

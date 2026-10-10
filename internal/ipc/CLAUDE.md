@@ -36,7 +36,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   search_test.go     query round trip and rejects, envelope field names pinned
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   vector.go          vector addon health: states, semantic_unavailable reasons, catching_up, VectorHealth
-  sync.go            sync status path and reply: per-login state, tiers (unjoined rescans), feed, messages, last error
+  sync.go            sync status path and reply: per-login state, tiers (repair when owed, unjoined rescans), feed, messages, last error
   watch.go           watch path, WatchQuery (conversations, conversation:thread_ts, kinds), stream records, gap/closed reasons
   workspaces.go      workspace purge path, request, reply (deleted rows per table)
 ```

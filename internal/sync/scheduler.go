@@ -19,14 +19,15 @@ type Class int
 // scheduler.
 const (
 	ClassBootstrap Class = iota // identity, conversations, users
-	ClassReconcile              // repair gaps after the feed was down
+	ClassReconcile              // close gaps after the feed was down; fetch changed threads
+	ClassRepair                 // catch up what an outage hid from the reconciliation
 	ClassWindow                 // the latest 30 days of member conversations
 	ClassFull                   // the rest of member conversations' history
 	ClassUnjoined               // unjoined public channels
 	ClassRefresh                // organization resources
 )
 
-var classNames = [...]string{"bootstrap", "reconcile", "window", "full", "unjoined", "refresh"}
+var classNames = [...]string{"bootstrap", "reconcile", "repair", "window", "full", "unjoined", "refresh"}
 
 func (c Class) String() string { return classNames[c] }
 

@@ -67,7 +67,7 @@ func TestBackfillMessageContentResumes(t *testing.T) {
 
 	require.NoError(t, migrate(ctx, db, migrations, nil))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_migrations").Scan(&version))
-	assert.Equal(t, 11, version)
+	assert.Equal(t, SchemaVersion(), version)
 	for _, column := range []string{"raw", "blocks"} {
 		var n int
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = ?", column).Scan(&n))

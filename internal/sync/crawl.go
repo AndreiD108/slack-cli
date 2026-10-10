@@ -127,6 +127,11 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 			return nil, err
 		}
 		units = append(units, c.planReconcile(rows, gaps, threads)...)
+		repair, err := c.planRepair(ctx, gaps)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, repair...)
 	}
 	if len(units) == 0 {
 		var rescan time.Time

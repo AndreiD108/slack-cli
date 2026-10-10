@@ -83,7 +83,7 @@ func TestReconcileRecoversGapAndTurnsCurrent(t *testing.T) {
 	assert.Equal(t, "during gap", e.message("C1", newer).Text)
 	assert.Equal(t, "edited", e.message("C1", msgs[4]).Text)
 	assert.True(t, e.message("C1", msgs[2]).Deleted, "deleted in the gap's range")
-	assert.False(t, e.message("C1", msgs[0]).Deleted, "older than the oldest returned ts stays")
+	assert.True(t, e.message("C1", msgs[0]).Deleted, "older than the gap: the repair after the reconciliation re-reads it")
 	assert.True(t, e.message("C1", replies[0]).Deleted, "reply gone from a changed thread")
 	assert.False(t, e.message("C1", replies[1]).Deleted)
 	assert.Equal(t, "r3", e.message("C1", r3).Text)
@@ -112,8 +112,10 @@ func TestReconcileEmptyPaginationDeletesNothing(t *testing.T) {
 	e, msgs, _ := hydrated(t)
 	e.openGap("C1", msgs[5], time.Now())
 	e.ws.Delete("C1", msgs[5])
-	e.liveRun()
-	assert.False(t, e.message("C1", msgs[5]).Deleted, "nothing returned, nothing deleted")
+	r := &reconcile{c: e.crawl(1), conversation: "C1"}
+	r.c.live = true
+	steps(t, r)
+	assert.False(t, e.message("C1", msgs[5]).Deleted, "nothing returned, nothing deleted; the repair re-reads it")
 	assert.Equal(t, coverage.Current, e.coverage("C1").State)
 }
 
@@ -177,8 +179,11 @@ func TestLateCommittedOlderGapGetsAnotherRun(t *testing.T) {
 
 	e.liveRun()
 	assert.Empty(t, e.openGaps("C1"))
-	calls := e.historyCalls("C1")
-	assert.Equal(t, msgs[2], calls[len(calls)-1].Get("oldest"), "the next run starts from the older gap")
+	var oldest []string
+	for _, call := range e.historyCalls("C1") {
+		oldest = append(oldest, call.Get("oldest"))
+	}
+	assert.Contains(t, oldest, msgs[2], "the next run starts from the older gap")
 	assert.Equal(t, coverage.Current, e.coverage("C1").State)
 }
 

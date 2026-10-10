@@ -14,10 +14,16 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// ThreadLookback is how far back a rescan or a join's window pass reads at
-// least, though older messages are stored: a parent there shows its newest
-// replies, and the thread drain fetches them.
-const ThreadLookback = 7 * 24 * time.Hour
+// ThreadLookback is how far back a join's window pass reads at least,
+// though older messages are stored: a parent there shows its newest
+// replies, and the thread drain fetches them. RescanLookback is the same
+// floor for an unjoined channel's rescan, which gets no live events and no
+// repair: twice as deep, so a rescan a day late still re-reads what a
+// week of outage may have changed.
+const (
+	ThreadLookback = 7 * 24 * time.Hour
+	RescanLookback = 14 * 24 * time.Hour
+)
 
 // Pass names in a history checkpoint.
 const (

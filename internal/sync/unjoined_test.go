@@ -125,7 +125,7 @@ func TestRescanComesDueAfterItsPeriod(t *testing.T) {
 	e.runAt(later)
 	after := e.historyCalls("C2")[calls:]
 	require.Len(t, after, 1)
-	assert.Equal(t, slackTS(later.Add(-ThreadLookback)), after[0].Get("oldest"))
+	assert.Equal(t, slackTS(later.Add(-RescanLookback)), after[0].Get("oldest"), "a rescan re-reads the rescan lookback")
 	row := e.coverage("C2")
 	assert.Equal(t, later.Unix(), row.LastRescanAt.Unix())
 	assert.Equal(t, slackTS(later), row.NewestTS)

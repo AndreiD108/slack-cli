@@ -206,6 +206,9 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		return l, err
 	}
 	l.Tiers, l.OldestTS = tiers(rows)
+	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, rt.TeamID(), rows); err != nil {
+		return l, err
+	}
 	l.Feed.Current, l.Feed.Reconciling = freshness(rows)
 	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
 	l.HistoryDays = rt.HistoryDays()

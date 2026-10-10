@@ -37,6 +37,8 @@ type Harness struct {
 
 	bin     string
 	consent string
+	xoxd    string
+	direct  *direct
 	cliEnv  []string
 	redact  *Redactor
 	daemon  *daemonProc
@@ -114,6 +116,7 @@ func setup(ctx context.Context) (*Harness, error) {
 		Roots:     NewRoots(dir),
 		Workspace: workspace,
 		consent:   vars[config.EnvSmokeConsent],
+		xoxd:      vars[config.EnvSmokeXOXD],
 		redact:    NewRedactor(vars[config.EnvSmokeXOXD], vars[config.EnvSmokeConsent]),
 	}
 	h.suite.Add("remove run directory", func(context.Context) error { return os.RemoveAll(dir) })
@@ -183,12 +186,26 @@ func (h *Harness) checkPaths(ctx context.Context) error {
 }
 
 // RestartDaemon stops the run's daemon and starts a new one on the same
-// roots, as a service restart does; the login and archive are kept. The
-// stopped daemon's log is checked for secrets like at the end of the run.
+// roots, as a service restart does; the login and archive are kept.
 func (h *Harness) RestartDaemon(ctx context.Context) error {
+	if err := h.StopDaemon(); err != nil {
+		return err
+	}
+	return h.StartDaemon(ctx)
+}
+
+// StopDaemon stops the run's daemon; no command works until StartDaemon.
+// The stopped daemon's log is checked for secrets like at the end of the
+// run. A lane that stops the daemon starts it again before it ends.
+func (h *Harness) StopDaemon() error {
 	if err := h.stopDaemon(); err != nil {
 		return fmt.Errorf("stop daemon: %w", err)
 	}
+	return nil
+}
+
+// StartDaemon starts a new daemon on the run's roots after StopDaemon.
+func (h *Harness) StartDaemon(ctx context.Context) error {
 	d, err := startDaemon(ctx, h.bin, h.Roots)
 	if d == nil {
 		return fmt.Errorf("start daemon: %w", err)

@@ -38,13 +38,7 @@ func TestMutations(t *testing.T) {
 	require.NoError(t, json.Unmarshal(created, &channel))
 	id := channel.Channel.ID
 	require.NotEmpty(t, id)
-	l.Cleanup("archive channel "+id, func(ctx context.Context) error {
-		if _, err := l.SlackCall(ctx, "conversations.join", map[string]string{"channel": id}); err != nil {
-			return err
-		}
-		_, err := l.SlackCall(ctx, "conversations.archive", map[string]string{"channel": id})
-		return err
-	})
+	l.Cleanup("archive channel "+id, func(ctx context.Context) error { return l.ArchiveChannel(ctx, id) })
 	require.Eventually(t, func() bool { return l.Run("conversations", "get", id).Exit == 0 },
 		time.Minute, time.Second, "the created channel never reached the archive from the feed")
 

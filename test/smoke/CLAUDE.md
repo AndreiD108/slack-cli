@@ -16,9 +16,10 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
   cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
-  harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), RestartDaemon, Finish, RequireTeam
+  direct.go         DirectSlackCall: Slack mutation with the run's cookie while the daemon is stopped (xoxc from the web page)
+  harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Stop/Start/RestartDaemon, Finish, RequireTeam
   harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
-  lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), DropFeed, FeedFrames, Unsupported
+  lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), ArchiveChannel, DropFeed, FeedFrames
   process.go        Roots and from-scratch env, go build of the working tree, CLI exec, daemon start/stop
   redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
   runid.go          RunID per run; Name prefixes fixture names
@@ -36,6 +37,7 @@ monitoring_test.go  monitoring lane: run-id channel alert card; override on → 
 search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until; no_match
 attachments_test.go attachment lane: link unfurl and quoted message read as summaries; --full reactions members; --full on search refused
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
+repair_test.go      repair lane: parent stored, daemon stopped, reply posted directly while down, started: reply recovered, gaps repaired, legs served
 restart_test.go     restart lane: search ok before, daemon restarted mid-lane, search ok again: current, no footer, no gaps, reconciled after
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)
@@ -60,4 +62,6 @@ committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_C
   route allow-list in `internal/daemon/httpapi/smoke.go`): they re-check the pinned team and hold the consent code.
 - Name fixtures with `RunID.Name`; call `Cleanup` right after creating one, before asserting on it. Cleanup
   steps run after the test context ends, so they use `Exec`/`ExecMutation` with the context they receive.
+- Remove a channel fixture with `ArchiveChannel` (leave, then archive). Archiving as a member leaves a member
+  conversation nobody can leave, and every one of them is crawled at the start of each run.
 - Print command output only through `Redact`. A free-plan gap is `Unsupported`, never a skip.

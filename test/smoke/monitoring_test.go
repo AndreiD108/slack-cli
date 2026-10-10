@@ -36,10 +36,7 @@ func TestMonitoring(t *testing.T) {
 	require.NoError(t, json.Unmarshal(created, &channel))
 	id := channel.Channel.ID
 	require.NotEmpty(t, id)
-	l.Cleanup("archive channel "+id, func(ctx context.Context) error {
-		_, err := l.SlackCall(ctx, "conversations.archive", map[string]string{"channel": id})
-		return err
-	})
+	l.Cleanup("archive channel "+id, func(ctx context.Context) error { return l.ArchiveChannel(ctx, id) })
 
 	word := "alrt" + string(l.RunID)[strings.LastIndex(string(l.RunID), "-")+1:]
 	card, err := json.Marshal([]map[string]any{{
