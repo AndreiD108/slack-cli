@@ -32,6 +32,9 @@ type SyncLogin struct {
 	Tiers    SyncTiers `json:"tiers"`
 	Feed     SyncFeed  `json:"feed"`
 	Messages int64     `json:"messages"`
+	// MessagesPerMinute: messages sync stored over the last minute, live
+	// feed excluded; present only while syncing.
+	MessagesPerMinute *int64 `json:"messages_per_minute,omitempty"`
 	// OldestTS is the oldest Slack timestamp any member conversation's
 	// coverage reaches.
 	OldestTS string `json:"oldest_ts,omitempty"`
@@ -106,6 +109,11 @@ type SyncFeed struct {
 type SyncProgress struct {
 	Done      int `json:"done"`
 	Remaining int `json:"remaining"`
+	// RatePerHour and ETASeconds: conversations finished per hour since the
+	// stage started in this daemon run, and the time left at that rate.
+	// Present only while the stage is pending and has finished one since.
+	RatePerHour float64 `json:"rate_per_hour,omitempty"`
+	ETASeconds  int64   `json:"eta_seconds,omitempty"`
 }
 
 // SyncLastError is the login's most recent sync failure; units retry with

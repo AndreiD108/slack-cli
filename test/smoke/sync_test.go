@@ -5,6 +5,7 @@ package smoke
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,17 @@ func TestCrawlHydratesMemberConversations(t *testing.T) {
 	assert.Contains(t, prose, fmt.Sprintf("Window (latest 30 days): %d done, 0 remaining.\n", status.Tiers.Window.Done))
 	assert.Contains(t, prose, fmt.Sprintf("%d messages stored, oldest ", status.Messages))
 	assert.Contains(t, l.DaemonLog(), `msg="sync progress"`, "the daemon logged the crawl's progress")
+	assert.Nil(t, status.MessagesPerMinute, "no message rate while idle")
+	assert.Zero(t, status.Tiers.Window.ETASeconds)
+
+	pretty := strings.Split(strings.TrimSuffix(string(l.Run("sync", "status", "--login", status.Login, "--pretty").Stdout), "\n"), "\n")
+	require.Len(t, pretty, 5, "a header and four rows (no repair owed): %q", pretty)
+	assert.True(t, strings.HasPrefix(pretty[0], status.Login+"  idle, feed "), pretty[0])
+	for i, label := range []string{"window", "full", "unjoined", "messages"} {
+		assert.True(t, strings.HasPrefix(pretty[i+1], fmt.Sprintf("  %-10s", label)), pretty[i+1])
+	}
+	assert.Equal(t, fmt.Sprintf("  window    %d done", status.Tiers.Window.Done), pretty[1])
+	assert.True(t, strings.HasPrefix(pretty[4], fmt.Sprintf("  messages  %d (oldest ", status.Messages)), pretty[4])
 
 	db := openArchive(t, l)
 

@@ -84,13 +84,15 @@ search/                       `search`: keyword (+ semantic, with the vector add
   search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, agent help (scope, tiers, footers, truncation)
   search_integration_test.go  (integration) real daemon over fakeslack (restartable env): scope, unjoined, thread unit, no_match, prose, sync off
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
-sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon; --format prose)
+sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon; --format prose, --pretty)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
+  pretty.go                   --pretty: a block per login for `watch`, a row per tier with ETA, messages per minute; local clock
+  pretty_test.go              byte-exact block: mid-crawl, repair owed, frozen, idle with next rescan, due, expired, starting; span
   prose.go                    prose rendering of sync status: a paragraph per login, a sentence per line (state, feed, tiers, messages, error)
   prose_test.go               byte-exact prose for a syncing, a disabled, and a blocked login; no login
-  sync.go                     NewGroup, enable --unjoined-rescan/--history-days, sync_setting and sync_status (FiniteProse) documents
+  sync.go                     NewGroup, enable --unjoined-rescan/--history-days, sync_setting and sync_status (FiniteProse, --pretty wrapper) documents
   sync_integration_test.go    (integration) real daemon over a fakeslack workspace: idle status, tiers, disable
-  sync_test.go                enable/disable without daemon (note), failures: unknown login, consent flag, prose, daemon
+  sync_test.go                enable/disable without daemon (note), failures: unknown login, consent flag, prose, --pretty misuse, daemon
 version.go                    `version` document
 watch/                        `watch`: NDJSON stream of live changes from the daemon (filters, end records → exit class)
   helpers_test.go             CLI env over a temp registry, run/failure helpers, login seeding

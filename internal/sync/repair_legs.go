@@ -237,6 +237,7 @@ func (r *repair) page(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.c.wrote(len(page.Messages))
 	cur.cursor = next
 	if next.Done {
 		run.current = nil

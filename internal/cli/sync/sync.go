@@ -3,9 +3,11 @@
 package sync
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/client"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/output"
 )
 
 // Deps are the services the group uses; every field is called only inside a
@@ -130,7 +133,11 @@ func newStatusCmd(deps Deps) *cobra.Command {
               oldest_rescan_at (every channel's newest messages were read at
               or after it; change the period with sync enable
               --unjoined-rescan)
-  messages    messages stored for the workspace
+              every done/remaining pair also carries rate_per_hour and
+              eta_seconds once one conversation finished since the daemon
+              started, until none remains
+  messages    messages stored for the workspace; messages_per_minute,
+              while syncing, is what sync stored over the last minute
   oldest_ts   oldest Slack timestamp member coverage reaches
   history_days, history_floor_ts
               how far back history is fetched, counted from the first login;
@@ -139,10 +146,14 @@ func newStatusCmd(deps Deps) *cobra.Command {
               --history-days)
   last_error  most recent failure; units retry on their own with backoff
 --format prose renders the same reply as text, a paragraph per login.
+--pretty is a view for a human, meant for
+` + "`watch -n 5 slack-cli sync status --pretty`" + `: a block per login with a
+row per tier, an estimate of the time left from the rate since the daemon
+started, and messages stored per minute; agents read the JSON.
 Needs the daemon running.`,
 		Args: cobra.NoArgs,
 	}
-	command.FiniteProse(cmd, "sync_status", func(cmd *cobra.Command, _ []string) (wire.SyncStatus, error) {
+	read := func(cmd *cobra.Command, _ []string) (wire.SyncStatus, error) {
 		c, err := deps.Daemon()
 		if err != nil {
 			return wire.SyncStatus{}, err
@@ -156,6 +167,30 @@ Needs the daemon running.`,
 			return wire.SyncStatus{}, err
 		}
 		return reply, nil
-	}, render)
+	}
+	command.FiniteProse(cmd, "sync_status", read, render)
+	pretty := cmd.Flags().Bool("pretty", false, "a block per login for a human, e.g. watch -n 5 slack-cli sync status --pretty")
+	document := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if !*pretty {
+			return document(cmd, args)
+		}
+		if f := cmd.Flags().Lookup(output.FormatFlag); f != nil && f.Value.String() == string(output.FormatProse) {
+			return command.Report(cmd, failure.New(failure.Usage, "--pretty and --format prose are two text views; pick one",
+				"rerun with only one of --pretty and --format prose"))
+		}
+		s, err := read(cmd, args)
+		if err != nil {
+			return command.Report(cmd, err)
+		}
+		var buf bytes.Buffer
+		if err := renderPretty(&buf, s, time.Now()); err != nil {
+			return command.Report(cmd, err)
+		}
+		if _, err := buf.WriteTo(cmd.OutOrStdout()); err != nil {
+			return command.Report(cmd, err)
+		}
+		return nil
+	}
 	return cmd
 }

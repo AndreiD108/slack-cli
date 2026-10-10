@@ -82,6 +82,10 @@ func TestSyncFailures(t *testing.T) {
 		{args: []string{"sync", "disable", "--history-days", "90"}, class: "usage", code: 2},
 		{args: []string{"sync", "enable", "--format", "prose"}, class: "usage", code: 2},
 		{args: []string{"sync", "status"}, class: "daemon", code: 8},
+		{args: []string{"sync", "status", "--pretty"}, class: "daemon", code: 8},
+		{args: []string{"sync", "status", "--pretty", "--format", "prose"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--pretty"}, class: "usage", code: 2},
+		{args: []string{"auth", "list", "--pretty"}, class: "usage", code: 2},
 	} {
 		r := e.run(tc.args...)
 		f := r.failure(t)

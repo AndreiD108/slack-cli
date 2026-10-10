@@ -39,6 +39,7 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		c, f = nil, nil
 	}
 	snap := running(c, f, &l)
+	syncing := false
 	switch {
 	case rt.Blocked() != nil:
 		l.State, l.NextStep = wire.SyncBlocked, failure.From(rt.Blocked()).NextStep
@@ -49,12 +50,16 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 		l.NextStep = fmt.Sprintf("run `slack-cli sync enable --login %s` to start it", rt.Name())
 	default:
 		l.State, l.Phase = stateOf(snap)
+		syncing = c != nil
 	}
 	if rt.Blocked() != nil {
 		return l, nil
 	}
 	if err := s.counts(ctx, rt.TeamID(), &l); err != nil {
 		return l, err
+	}
+	if syncing {
+		c.rates.fill(c.now(), &l)
 	}
 	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
 	l.HistoryDays = rt.HistoryDays()

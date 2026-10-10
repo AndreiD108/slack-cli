@@ -134,27 +134,36 @@ func (p *progress) write(ctx context.Context, due func(snap Snapshot, logged tim
 }
 
 // statusAttrs renders a login's status as log attributes: state and phase,
-// done and remaining per tier, the feed, and the message count.
+// done, remaining, and ETA per tier, the feed, and the message count and rate.
 func statusAttrs(l wire.SyncLogin) []any {
 	attrs := []any{"state", l.State}
 	if l.Phase != "" {
 		attrs = append(attrs, "phase", l.Phase)
 	}
-	attrs = append(attrs,
-		slog.Group("window", "done", l.Tiers.Window.Done, "remaining", l.Tiers.Window.Remaining),
-		slog.Group("full", "done", l.Tiers.Full.Done, "remaining", l.Tiers.Full.Remaining),
-	)
+	attrs = append(attrs, tierGroup("window", l.Tiers.Window), tierGroup("full", l.Tiers.Full))
 	if r := l.Tiers.Repair; r != nil {
-		attrs = append(attrs, slog.Group("repair", "done", r.Done, "remaining", r.Remaining))
+		attrs = append(attrs, tierGroup("repair", *r))
 	}
 	u := l.Tiers.Unjoined
 	attrs = append(attrs,
-		slog.Group("unjoined", "done", u.History.Done, "remaining", u.History.Remaining, "not_member", u.NotMember),
+		tierGroup("unjoined", u.History, "not_member", u.NotMember),
 		slog.Group("feed", "state", l.Feed.State, "current", l.Feed.Current, "reconciling", l.Feed.Reconciling),
 		"messages", l.Messages,
 	)
+	if n := l.MessagesPerMinute; n != nil {
+		attrs = append(attrs, "messages_per_minute", *n)
+	}
 	if e := l.LastError; e != nil {
 		attrs = append(attrs, slog.Group("last_error", "unit", e.Unit, "at", e.At, "message", e.Message))
 	}
 	return attrs
+}
+
+// tierGroup is one tier's done and remaining, its ETA when known, then extra.
+func tierGroup(name string, p wire.SyncProgress, extra ...any) slog.Attr {
+	args := []any{"done", p.Done, "remaining", p.Remaining}
+	if p.ETASeconds > 0 {
+		args = append(args, "eta", (time.Duration(p.ETASeconds) * time.Second).String())
+	}
+	return slog.Group(name, append(args, extra...)...)
 }

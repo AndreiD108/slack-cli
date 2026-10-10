@@ -59,6 +59,7 @@ func (h *history) threadPage(ctx context.Context) error {
 		h.thread = nil
 		return err
 	}
+	h.c.wrote(len(page.Messages))
 	if last {
 		h.thread = nil
 	} else {

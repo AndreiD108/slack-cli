@@ -74,3 +74,61 @@ func TestProgressLinesPerPhase(t *testing.T) {
 	assert.Contains(t, last, "messages=1530")
 	assert.NotContains(t, out, "last_error")
 }
+
+// TestProgressRatesDuringACrawl runs a first crawl over member conversations
+// and reads the window tier's ETA and the message rate from the progress
+// lines: present while the window is pending once one conversation finished,
+// gone when idle.
+func TestProgressRatesDuringACrawl(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddUser("U2")
+	old := e.now.Add(-days(200)).Unix()
+	for _, id := range []string{"C1", "C2", "C3", "C4", "C5", "C6"} {
+		e.ws.AddConversation(fakeslack.SimConversation{ID: id, Name: "chan-" + id, Kind: "channel", Member: true, Created: old})
+		e.postSpread(id, "U2", 250, days(29), 0)
+	}
+
+	var buf bytes.Buffer
+	var mu stdsync.Mutex
+	log := slog.New(slog.NewTextHandler(&lockedBuf{buf: &buf, mu: &mu}, nil))
+	e.login = newLogin(e.srv.URL, 15*time.Millisecond)
+	settle := time.Duration(0)
+	s := NewSyncer(SyncerOptions{Store: e.store, Log: log, PhaseSettle: &settle, ProgressEvery: 10 * time.Millisecond, Workers: 1})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.run(ctx, e.login) }()
+	lines := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []string
+		for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			if strings.Contains(l, `msg="sync progress"`) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	require.Eventually(t, func() bool {
+		ls := lines()
+		return len(ls) > 0 && strings.Contains(ls[len(ls)-1], "state=idle ")
+	}, 60*time.Second, 5*time.Millisecond)
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+
+	ls := lines()
+	eta := regexp.MustCompile(` window\.done=([1-5]) window\.remaining=[1-5] window\.eta=\S+ `)
+	rate := regexp.MustCompile(` messages_per_minute=([1-9]\d*)`)
+	var sawETA, sawRate bool
+	for _, l := range ls {
+		if !strings.Contains(l, "state=syncing ") {
+			continue
+		}
+		sawETA = sawETA || eta.MatchString(l)
+		sawRate = sawRate || rate.MatchString(l)
+	}
+	assert.True(t, sawETA, "no window ETA while pending in:\n%s", strings.Join(ls, "\n"))
+	assert.True(t, sawRate, "no message rate while syncing in:\n%s", strings.Join(ls, "\n"))
+	last := ls[len(ls)-1]
+	assert.NotContains(t, last, ".eta=")
+	assert.NotContains(t, last, "messages_per_minute")
+}

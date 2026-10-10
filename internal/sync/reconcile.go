@@ -151,6 +151,7 @@ func (r *reconcile) page(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	r.c.wrote(len(page.Messages))
 	for i := range page.Messages {
 		run.returned[page.Messages[i].TS] = true
 	}
@@ -360,6 +361,7 @@ func (r *reconcile) threadPage(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	r.c.wrote(len(page.Messages))
 	t.floor, t.proven = floor, proven
 	if last {
 		run.threads = run.threads[1:]

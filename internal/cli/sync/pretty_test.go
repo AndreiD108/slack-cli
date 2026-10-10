@@ -1,0 +1,116 @@
+package sync
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+)
+
+func TestRenderPretty(t *testing.T) {
+	zone := time.FixedZone("EEST", 3*3600)
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, zone)
+	s := wire.SyncStatus{Logins: []wire.SyncLogin{
+		{
+			Login: "example-workspace", State: wire.SyncSyncing, Phase: "full",
+			Tiers: wire.SyncTiers{
+				Window:   wire.SyncProgress{Done: 30},
+				Full:     wire.SyncProgress{Done: 10, Remaining: 20, RatePerHour: 55.4, ETASeconds: 7800},
+				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 40}, RescanEvery: "24h"},
+			},
+			Feed:     wire.SyncFeed{State: wire.FeedLive, Since: "2026-10-10T06:53:00Z"},
+			Messages: 5000, MessagesPerMinute: new(int64(1200)), OldestTS: "1735689600.000100",
+		},
+		{
+			Login: "acme", State: wire.SyncSyncing, Phase: "repair",
+			Tiers: wire.SyncTiers{
+				Window:   wire.SyncProgress{Done: 23, Remaining: 7, RatePerHour: 300, ETASeconds: 40},
+				Repair:   &wire.SyncProgress{Done: 12, Remaining: 18, RatePerHour: 380, ETASeconds: 2700},
+				Full:     wire.SyncProgress{Done: 30},
+				Partial:  map[string]int{"left_private": 3},
+				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Remaining: 2}, RescanEvery: "24h"},
+			},
+			Feed:     wire.SyncFeed{State: wire.FeedLive, Since: "2026-10-10T08:05:00Z", Reconciling: 4},
+			Messages: 52000, MessagesPerMinute: new(int64(0)),
+		},
+		{
+			Login: "quiet", State: wire.SyncIdle,
+			Tiers: wire.SyncTiers{
+				Window: wire.SyncProgress{Done: 12}, Full: wire.SyncProgress{Done: 12},
+				Partial: map[string]int{"plan_limit": 2, "left_private": 1},
+				Unjoined: wire.SyncUnjoined{
+					History: wire.SyncProgress{Done: 30}, RescanEvery: "24h", OldestRescanAt: "2026-10-09T11:40:00Z",
+				},
+			},
+			Feed:     wire.SyncFeed{State: wire.FeedDown, Since: "2026-10-10T08:59:00Z"},
+			Messages: 900, OldestTS: "1754784000.000000",
+		},
+		{
+			Login: "due", State: wire.SyncIdle,
+			Tiers: wire.SyncTiers{
+				Unjoined: wire.SyncUnjoined{RescanEvery: "1h", OldestRescanAt: "2026-10-10T07:00:00Z"},
+			},
+			Feed: wire.SyncFeed{State: wire.FeedLive},
+		},
+		{Login: "old", State: wire.SyncExpired, NextStep: "run `slack-cli auth login` again"},
+		{Login: "new", State: wire.SyncStarting},
+	}}
+	var b strings.Builder
+	require.NoError(t, renderPretty(&b, s, now))
+	assert.Equal(t, `example-workspace  syncing, phase full, feed live since 09:53
+  window    30 done
+  full      10 done, 20 left, ~2h10m
+  unjoined  40 left
+  messages  5000 (oldest 2025-01-01), ~1200/min
+
+acme  syncing, phase repair, feed live since 11:05, reconciling 4
+  window    23 done, 7 left, under a minute
+  repair    12 done, 18 left, ~45m
+  full      30 done (3 frozen: left_private)
+  unjoined  40 done, 2 left
+  messages  52000, ~0/min
+
+quiet  idle, feed down since 11:59
+  window    12 done
+  full      12 done (3 frozen: 1 left_private, 2 plan_limit)
+  unjoined  30 done, next rescan in 2h40m
+  messages  900 (oldest 2025-08-10)
+
+due  idle, feed live
+  window    0 done
+  full      0 done
+  unjoined  0 done, rescan due
+  messages  0
+
+old  expired: run `+"`slack-cli auth login`"+` again
+
+new  starting
+`, b.String())
+}
+
+func TestRenderPrettyNoLogin(t *testing.T) {
+	var b strings.Builder
+	require.NoError(t, renderPretty(&b, wire.SyncStatus{}, time.Now()))
+	assert.Equal(t, "no login\n", b.String())
+}
+
+func TestSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		59 * time.Second:                               "under a minute",
+		3*time.Minute + 20*time.Second:                 "3m",
+		59*time.Minute + 40*time.Second:                "1h",
+		2*time.Hour + 5*time.Minute:                    "2h5m",
+		23*time.Hour + 59*time.Minute:                  "23h59m",
+		26*time.Hour + 20*time.Minute:                  "1d2h",
+		72*time.Hour + 10*time.Minute:                  "3d",
+		23*time.Hour + 59*time.Minute + 45*time.Second: "1d",
+	} {
+		assert.Equal(t, want, span(d), d.String())
+	}
+	assert.Equal(t, "under a minute", estimate(40*time.Second))
+	assert.Equal(t, "~45m", estimate(45*time.Minute))
+}

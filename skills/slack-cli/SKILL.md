@@ -81,7 +81,7 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
 - Public channels the login has not joined have `partial_by_design: true`: no live updates, read
   again about once a day (`rescanned_at`).
 - `slack-cli sync status` shows overall progress per login (`--format prose` when the user wants
-  to read it). When a scope is not `current`, tell the user "not found in what is stored so far",
+  to read it; `--pretty` is a view for a human under `watch`). When a scope is not `current`, tell the user "not found in what is stored so far",
   not "it does not exist". Never wait or poll for sync
   to finish unless the user asks you to.
 

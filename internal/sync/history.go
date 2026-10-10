@@ -251,6 +251,7 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 	}); err != nil {
 		return err
 	}
+	h.c.wrote(len(messages))
 	return h.c.noteAuthors(ctx, authors(messages))
 }
 
@@ -270,6 +271,7 @@ func (h *history) capPage(ctx context.Context, cur cursor, messages []slackapi.M
 	}); err != nil {
 		return err
 	}
+	h.c.wrote(len(messages))
 	return h.c.noteAuthors(ctx, authors(messages))
 }
 

@@ -63,6 +63,8 @@ type crawl struct {
 	dirty         map[string]time.Time // organization resource → last event it could not complete, until a later refresh
 	unavailable   map[string]bool      // organization resources Slack refused this run
 	wake          *time.Timer          // re-plans when the next refresh or rescan comes due
+
+	rates rates
 }
 
 // newCrawl builds a login's crawl; onPhase (nil for none) is the scheduler's
@@ -87,6 +89,11 @@ func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Ti
 
 func (c *crawl) write(ctx context.Context, fn func(*store.TeamTx) error) error {
 	return c.store.WriteTeam(ctx, c.scope, fn)
+}
+
+// wrote counts n messages a unit stored for the message rate.
+func (c *crawl) wrote(n int) {
+	c.rates.wrote(c.now(), n)
 }
 
 // run runs the scheduler until ctx ends.
@@ -114,6 +121,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, _ := tiers(rows)
 	units = append(units, c.planHistory(rows)...)
 	if group, err := c.nextGroup(ctx); err != nil {
 		return nil, err
@@ -135,6 +143,9 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 			return nil, err
 		}
 		units = append(units, repair...)
+		c.rates.planned(t, len(repair) > 0)
+	} else {
+		c.rates.planned(t, true)
 	}
 	if len(units) == 0 {
 		var rescan time.Time

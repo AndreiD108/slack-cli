@@ -104,7 +104,11 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	p.read = func(ctx context.Context) (wire.SyncLogin, error) {
 		l := wire.SyncLogin{Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID()}
 		l.State, l.Phase = stateOf(running(c, f, &l))
-		return l, s.counts(ctx, login.TeamID(), &l)
+		if err := s.counts(ctx, login.TeamID(), &l); err != nil {
+			return l, err
+		}
+		c.rates.fill(c.now(), &l)
+		return l, nil
 	}
 	p.snapshot = c.sched.Snapshot
 	wait := p.start(ctx)
