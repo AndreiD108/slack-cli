@@ -22,7 +22,7 @@ members.go           list, get, resolve; member record (profile email/title/tz);
 around.go            messages around: anchor + nearest neighbours in its thread or the top level; thread or conversation freshness
 around_test.go       --replies page + pending thread blocks + cursor split; around containers, edges, one anchor, tombstone not_found
 messages.go          history (top-level, newest first; --replies + pending thread blocks), get (tombstone shown), thread replies, replies_pending
-measure_test.go      (build tag measure) per-field byte counts of history records over the archive copy at ~/tmp/slack-cli-measure
+measure_test.go      (measure) per-field history bytes on an external archive copy; requires SLACK_CLI_MEASURE_TEAM
 messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering full vs compact
 personal.go          saved list, reminders list (due only), sections list; SavedRecord, SectionRecord, last_read lookup
 personal_test.go     saved states/times/paging, foreign cursor, filters; resource freshness by refresh time; last_read

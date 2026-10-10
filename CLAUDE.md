@@ -131,6 +131,10 @@ tools.go                 build-tag import pins for vendored deps
 - Tree descriptions: few words, elliptical, what the file is or a rough overview of its contents — not a sentence; ≤120 chars.
 - Directories with their own CLAUDE.md get a folder summary, not a recursive tree.
 
+## Committed data
+
+- Use synthetic workspace data in committed examples, tests, and work records. Keep private Slack content, workplace identifiers, credentials, and private archive measurements outside Git.
+
 ## Go rules
 
 - Module `github.com/AndreiD108/slack-cli`, Go 1.26, vendored deps (`-mod=vendor`). Run `go mod tidy && go mod vendor` when deps change.

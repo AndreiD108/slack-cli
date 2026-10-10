@@ -18,23 +18,24 @@ import (
 )
 
 func measureTeam(t *testing.T) string {
-    t.Helper()
-    team := os.Getenv("SLACK_CLI_MEASURE_TEAM")
-    require.NotEmpty(t, team, "set SLACK_CLI_MEASURE_TEAM for the external archive copy")
-    return team
+	t.Helper()
+	team := os.Getenv("SLACK_CLI_MEASURE_TEAM")
+	require.NotEmpty(t, team, "set SLACK_CLI_MEASURE_TEAM for the external archive copy")
+	return team
 }
 
 // TestMeasureFields renders a history page per conversation from the live
 // archive copy and prints bytes per field.
 func TestMeasureFields(t *testing.T) {
+	team := measureTeam(t)
 	dir := filepath.Join(os.Getenv("HOME"), "tmp", "slack-cli-measure")
 	st, err := store.Open(context.Background(), store.Options{Dir: dir})
 	require.NoError(t, err)
 	defer st.Close()
 	ctx := context.Background()
 	r := &Reader{Store: st}
-	s := Scope{TeamID: measureTeam(t), Workspace: "example.slack.com"}
-	rows, err := st.Reader().QueryContext(ctx, `SELECT conversation_id, COUNT(*) c FROM messages WHERE team_id = ? GROUP BY conversation_id ORDER BY c DESC LIMIT 12`, measureTeam(t))
+	s := Scope{TeamID: team, Workspace: "example.slack.com"}
+	rows, err := st.Reader().QueryContext(ctx, `SELECT conversation_id, COUNT(*) c FROM messages WHERE team_id = ? GROUP BY conversation_id ORDER BY c DESC LIMIT 12`, team)
 	require.NoError(t, err)
 	var convs []string
 	for rows.Next() {
