@@ -117,7 +117,10 @@ messages.
 results compactly (it keeps ids and ts); use the default JSON when you need to pass fields on.
 
 - Words are ORed and matched as whole words: "deploy" does not match "deployed". Search the word
-  forms you expect, for example `search deploy deployed deploying`.
+  forms you expect, for example `search deploy deployed deploying`. `--all` requires every word.
+  The default searches by words and meaning together; `--mode keyword` searches words only (exact
+  terms, names), `--mode semantic` meaning only. A person's name also matches every message they
+  wrote, so narrow a name search with `--dm`, `--channel`, or `--all` and a second word.
 - Default scope: every channel, private channel, DM, and group DM the login is in, except
   monitoring conversations. `--include-unjoined` adds public channels the login is not in. A
   `--channel` that names an unjoined or monitoring conversation searches it without a flag.

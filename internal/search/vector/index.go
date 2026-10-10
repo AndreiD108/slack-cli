@@ -60,10 +60,12 @@ type Query struct {
 
 // Hit is one dense candidate, nearest first. Hash is the content hash the
 // vector was embedded from; search drops the hit when the chunk changed.
+// Distance is the cosine distance to the query, 0 to 2.
 type Hit struct {
-	ChunkID int64
-	Hash    string
-	Tier    string
+	ChunkID  int64
+	Hash     string
+	Tier     string
+	Distance float64
 }
 
 // errGenerationMoved means a write was refused because the generation it

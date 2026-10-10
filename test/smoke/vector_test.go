@@ -6,9 +6,11 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -95,12 +97,16 @@ func semanticQuery(t *testing.T, cfg config.Vector) {
 		"C1": "The quarterly budget review moved to Thursday afternoon",
 		"C2": "Our cat knocked the coffee mug off the desk again",
 		"C3": "Production database failover completed without data loss",
+		"C4": "Release notes for version two ship next week",
+		"C5": "Lunch order for the whole team arrives at noon",
+		"C6": "Security audit findings are due on Friday",
+		"C7": "The puppy chewed my slipper while I was away",
 	}
 	require.NoError(t, st.WriteTeam(t.Context(), store.Scope{TeamID: team, Generation: 1}, func(tx *store.TeamTx) error {
 		if err := tx.UpsertUser(store.User{ID: "U1", Name: "ana"}); err != nil {
 			return err
 		}
-		for i, conv := range []string{"C1", "C2", "C3"} {
+		for i, conv := range slices.Sorted(maps.Keys(texts)) {
 			if err := tx.UpsertConversation(store.Conversation{ID: conv, Kind: store.KindChannel, Name: "c" + conv, Joined: true}); err != nil {
 				return err
 			}
@@ -142,6 +148,34 @@ func semanticQuery(t *testing.T, cfg config.Vector) {
 	require.Len(t, res.Results, 1)
 	assert.Equal(t, "C2", res.Results[0].Conversation, "the semantic neighbor is found by meaning alone")
 	assert.Empty(t, res.Footers)
+
+	dense, err := addon.Dense(t.Context(), vector.Query{TeamID: team, Text: "kitten broke a cup", Tiers: []string{"joined"}, Limit: 100})
+	require.NoError(t, err)
+	var nearest []string
+	var scores []float64
+	for _, h := range dense.Hits {
+		if 1-h.Distance > 0 {
+			var conv string
+			require.NoError(t, st.Reader().QueryRow("SELECT conversation_id FROM chunks WHERE id = ?", h.ChunkID).Scan(&conv))
+			nearest = append(nearest, conv)
+			scores = append(scores, (1-h.Distance)/(1-dense.Hits[0].Distance))
+		}
+	}
+	var want []string
+	for _, i := range search.Trim(scores, search.DenseKnee) {
+		want = append(want, nearest[i])
+	}
+	res, err = s.Search(t.Context(), sc, wire.SearchQuery{Query: "kitten broke a cup", Mode: wire.SearchSemantic})
+	require.NoError(t, err)
+	var got []string
+	for _, c := range res.Results {
+		got = append(got, c.Conversation)
+	}
+	require.NotEmpty(t, got)
+	assert.Equal(t, "C2", got[0])
+	assert.Equal(t, want, got, "--mode semantic: nearest first, cut by the dense knee")
+	assert.Equal(t, len(nearest)-len(got), res.Dropped)
+	t.Logf("--mode semantic: kept %v of %v (scores %.3f)", got, nearest, scores)
 }
 
 // dropArchive deletes the lane's rows from the shared vector database.

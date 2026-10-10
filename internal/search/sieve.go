@@ -87,8 +87,27 @@ func (p plan) admits(m index.Member, want map[string]bool) bool {
 	if want == nil {
 		return true
 	}
-	words := strings.FieldsFunc(fold(strings.ToLower(m.Text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	return slices.ContainsFunc(words, func(w string) bool { return want[w] })
+	return slices.ContainsFunc(words(m.Text), func(w string) bool { return want[w] })
+}
+
+// words splits text into the whole words the full-text index matches:
+// lowercased runs of letters and digits, diacritics stripped.
+func words(text string) []string {
+	return strings.FieldsFunc(fold(strings.ToLower(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// holdingAll keeps the hits whose chunk text holds every term: --all on
+// the dense leg.
+func holdingAll(ctx context.Context, db index.Querier, team string, terms []string, hits []Hit) ([]Hit, error) {
+	ids := make([]int64, len(hits))
+	for i, h := range hits {
+		ids[i] = h.ChunkID
+	}
+	held, err := index.HoldingAll(ctx, db, team, ids, terms)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(hits, func(h Hit) bool { return !held[h.ChunkID] }), nil
 }
 
 // fold strips diacritics, as the full-text tokenizer does before matching.

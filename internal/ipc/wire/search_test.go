@@ -15,6 +15,7 @@ func TestSearchQueryRoundTrip(t *testing.T) {
 	q := SearchQuery{
 		Query: "deploy failed", Channels: []string{"#general", "C2"}, DMs: []string{"Doe, Jane"}, Users: []string{"U1"},
 		Kinds: []string{"dm"}, Since: "1791158400.000000", Until: "1791244799.999999", IncludeUnjoined: true, Limit: 500,
+		Mode: SearchKeyword, All: true,
 	}
 	got, err := ParseSearchQuery(q.Values())
 	require.NoError(t, err)
@@ -37,6 +38,8 @@ func TestSearchQueryRejects(t *testing.T) {
 		"bad unjoined":            {"q": {"x"}, "include_unjoined": {"maybe"}},
 		"bad monitoring":          {"q": {"x"}, "monitoring": {"maybe"}},
 		"monitoring and unjoined": {"q": {"x"}, "monitoring": {"true"}, "include_unjoined": {"true"}},
+		"unknown mode":            {"q": {"x"}, "mode": {"exact"}},
+		"bad all":                 {"q": {"x"}, "all": {"maybe"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ParseSearchQuery(v)

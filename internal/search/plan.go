@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -28,12 +29,17 @@ type plan struct {
 	since   string
 	until   string
 	tiers   []store.Tier
+	mode    string // a wire.Search* mode, never ""
+	all     bool   // every term must appear in a chunk
 }
 
 var normalTS = regexp.MustCompile(`^\d{10}\.\d{6}$`)
 
 func (s *Searcher) plan(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (plan, error) {
-	p := plan{terms: Terms(q.Query), since: q.Since, until: q.Until, tiers: []store.Tier{store.TierJoined}}
+	p := plan{
+		terms: Terms(q.Query), since: q.Since, until: q.Until, tiers: []store.Tier{store.TierJoined},
+		mode: cmp.Or(q.Mode, wire.SearchHybrid), all: q.All,
+	}
 	if q.Monitoring {
 		if q.IncludeUnjoined {
 			return p, failure.New(failure.Usage, "--monitoring and --include-unjoined do not combine",
@@ -106,13 +112,41 @@ func (s *Searcher) plan(ctx context.Context, sc reads.Scope, q wire.SearchQuery)
 	if monitoring && !q.Monitoring {
 		p.tiers = append(p.tiers, store.TierMonitoring)
 	}
+	if p.mode == wire.SearchSemantic {
+		return p, s.semanticOnly(p)
+	}
 	return p, nil
 }
 
-// semantic reports whether the dense leg applies: monitoring chunks have
-// no vectors, so a search of that tier alone is keyword-only.
+// semanticOnly fails a --mode semantic search the dense leg cannot answer
+// by its configuration or arguments, before any retrieval.
+func (s *Searcher) semanticOnly(p plan) error {
+	const next = "drop --mode to search by keyword, or pass --mode keyword"
+	if s.Dense == nil {
+		return failure.New(failure.Usage, "--mode semantic needs the vector addon, and this daemon has none configured", next)
+	}
+	vectors := p.semantic()
+	if vectors && len(p.conversations) > 0 {
+		vectors = slices.ContainsFunc(p.named, func(c store.Conversation) bool {
+			return p.conversations[c.ID] && c.Tier() != store.TierMonitoring
+		})
+	}
+	if !vectors {
+		return failure.New(failure.Usage,
+			"--mode semantic cannot search monitoring conversations: they are indexed by keyword only", next)
+	}
+	return nil
+}
+
+// keyword reports whether the lexical leg runs.
+func (p plan) keyword() bool { return p.mode != wire.SearchSemantic }
+
+// semantic reports whether the dense leg applies: not in keyword mode, and
+// monitoring chunks have no vectors, so a search of that tier alone is
+// keyword-only.
 func (p plan) semantic() bool {
-	return slices.ContainsFunc(p.tiers, func(t store.Tier) bool { return t != store.TierMonitoring })
+	return p.mode != wire.SearchKeyword &&
+		slices.ContainsFunc(p.tiers, func(t store.Tier) bool { return t != store.TierMonitoring })
 }
 
 func (p plan) tierList() []string {

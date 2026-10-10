@@ -117,6 +117,18 @@ func TestSearch(t *testing.T) {
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--channel general")
 	assert.Equal(t, []string{general}, freshnessConversations(res))
 
+	decodeDoc(t, l, &res, "search", word, "--mode", "keyword")
+	assertFound(res, "--mode keyword")
+	decodeDoc(t, l, &res, "search", word, "single", "--mode", "keyword")
+	assert.Contains(t, hitTS(res), reply, "words are ORed: the thread holds the run word")
+	decodeDoc(t, l, &res, "search", word, "single", "--all")
+	assert.Contains(t, hitTS(res), single, "--all")
+	for _, u := range units(res) {
+		assert.NotEqual(t, wire.UnitThread, u.Kind, "--all: the thread lacks single")
+	}
+	semantic := l.Run("search", word, "--mode", "semantic")
+	assert.Equal(t, 2, semantic.Exit, "the smoke daemon has no vector addon: usage")
+
 	prose := l.Run("--format", "prose", "search", word)
 	require.Equal(t, 0, prose.Exit, l.Redact(string(prose.Stderr)))
 	assert.Contains(t, string(prose.Stdout), "smoke search reply "+word)

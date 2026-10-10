@@ -4,6 +4,7 @@ package search
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,6 +27,16 @@ higher. Matching is on whole words: "deploy" does not match "deployed".
 When the daemon has the vector addon, results also include messages close
 in meaning that share no word with the query, merged into one ranking; a
 footer says when that semantic part did not run.
+
+Retrieval: --mode hybrid (default) merges both; --mode keyword searches
+words only (exact terms, names); --mode semantic searches meaning only,
+nearest first, and fails usage without the vector addon or with
+--monitoring. Author names are part of the searched text, so a person's
+name also matches every message they wrote: narrow a name search with
+--dm, --channel, or --all and a second word. --all keeps only passages
+holding every word; semantic matches are filtered after their candidates
+(100, or --limit) are fetched, so fewer may return. --mode keyword --all
+is the exact search.
 
 Scope: by default every joined channel, private channel (left ones too),
 DM, and group DM, except monitoring conversations. --include-unjoined adds
@@ -141,6 +152,8 @@ func NewCommand(deps Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&q.IncludeUnjoined, "include-unjoined", false, "also search public channels the login is not in")
 	cmd.Flags().BoolVar(&q.Monitoring, "monitoring", false, "search only monitoring conversations (alert feeds), keyword only")
 	cmd.Flags().IntVar(&q.Limit, "limit", 0, "return the best N matches, untrimmed (default: up to 100, trimmed)")
+	cmd.Flags().StringVar(&q.Mode, "mode", wire.SearchHybrid, "hybrid, keyword (words only), or semantic (meaning only)")
+	cmd.Flags().BoolVar(&q.All, "all", false, "require every query word in a match")
 	command.FiniteProse(cmd, "search", func(cmd *cobra.Command, args []string) (wire.SearchResult, error) {
 		var zero wire.SearchResult
 		q.Query = strings.TrimSpace(strings.Join(args, " "))
@@ -149,6 +162,9 @@ func NewCommand(deps Deps) *cobra.Command {
 		}
 		if q.Monitoring && q.IncludeUnjoined {
 			return zero, command.UsageError(cmd, "--monitoring already covers channels the login is not in; drop --include-unjoined")
+		}
+		if !slices.Contains(wire.SearchModes, q.Mode) {
+			return zero, command.UsageError(cmd, fmt.Sprintf("--mode %q is not hybrid, keyword, or semantic", q.Mode))
 		}
 		if cmd.Flags().Changed("limit") && q.Limit < 1 {
 			return zero, command.UsageError(cmd, fmt.Sprintf("--limit %d is not 1 or more", q.Limit))

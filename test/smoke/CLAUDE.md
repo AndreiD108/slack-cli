@@ -34,7 +34,7 @@ main_test.go        TestMain: Finish after the lanes (cleanup failure fails the 
 mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delete, leave + join, self-DM send
 personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
 monitoring_test.go  monitoring lane: run-id channel alert card; override on → found by --monitoring only, get shows it; auto moves back
-search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until; no_match
+search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until, --mode, --all; no_match
 attachments_test.go attachment lane: link unfurl and quoted message read as summaries; --full reactions members; --full on search refused
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
 repair_test.go      repair lane: parent stored, daemon stopped, reply posted directly while down, started: reply recovered, gaps repaired, legs served
@@ -42,7 +42,7 @@ restart_test.go     restart lane: search ok before, daemon restarted mid-lane, s
 storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read unjoined (probe stored, unjoined FTS), rejoin → joined tier + FTS
-vector_test.go      vector lane, in-process (no daemon, no Slack): sentinels stable, keyword-free semantic query hit
+vector_test.go      vector lane, in-process (no daemon, no Slack): sentinels stable, keyword-free semantic query hit, --mode semantic order + knee
 watch_test.go       watch lane: general channel stream sees a harness post and reaction; SIGINT → canceled
 ```
 <!-- END FILE TREE -->

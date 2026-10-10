@@ -81,8 +81,8 @@ search/                       `search`: keyword (+ semantic, with the vector add
   prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines (status, tiers, semantic)
   prose_test.go               byte-exact prose for results with padding and files, and for no_match
   restart_integration_test.go (integration) daemon restart over fakeslack: startup gap reconciled, search ok, no footer, no gaps field
-  search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, agent help (scope, tiers, footers, truncation)
-  search_integration_test.go  (integration) real daemon over fakeslack (restartable env): scope, unjoined, thread unit, no_match, prose, sync off
+  search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, --mode, --all, agent help (retrieval, scope, footers)
+  search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, --mode/--all, sync off
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
 sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon; --format prose, --pretty)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding

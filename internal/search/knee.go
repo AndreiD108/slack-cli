@@ -15,10 +15,12 @@ type Knee struct {
 }
 
 // Provisional bounds, to be tuned on a real archive (08-search.md open
-// question): LexicalKnee trims relative bm25, FusedKnee relative RRF.
+// question): LexicalKnee trims relative bm25, FusedKnee relative RRF,
+// DenseKnee relative cosine similarity (--mode semantic).
 var (
 	LexicalKnee = Knee{Floor: 0.1, Ceiling: 0.5, RescueFloor: 0.3}
 	FusedKnee   = Knee{Floor: 0.1, Ceiling: 0.6, RescueFloor: 0.3}
+	DenseKnee   = LexicalKnee
 )
 
 const (
@@ -26,12 +28,12 @@ const (
 	rescueMax      = 25
 )
 
-// trim returns the indices of scores the knee keeps, in input order.
+// Trim returns the indices of scores the knee keeps, in input order.
 // Scores are relative (higher is better) and need not be sorted: the cut is
 // found on the sorted curve and applied by value. Two or fewer survivors of
 // the floor, or an all-equal set, pass through. The rescue brings back the
 // best ceil(20%) of the cut tail, at most 25, that reach RescueFloor.
-func trim(scores []float64, k Knee) []int {
+func Trim(scores []float64, k Knee) []int {
 	var kept []int
 	for i, s := range scores {
 		if s >= k.Floor {

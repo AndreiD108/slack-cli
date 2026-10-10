@@ -47,7 +47,7 @@ func (p *pgIndex) Dense(ctx context.Context, gen int, q Query, vec []float32) ([
 			SELECT chunk_id, hash, tier, embedding <=> ` + query + ` AS distance FROM chunk_vectors
 			WHERE ` + strings.Join(where, " AND ") + `
 			ORDER BY embedding <=> ` + query + ` LIMIT ` + param(q.Limit) + `
-		) SELECT chunk_id, hash, tier FROM nearest ORDER BY distance, chunk_id`
+		) SELECT chunk_id, hash, tier, distance FROM nearest ORDER BY distance, chunk_id`
 	ctx, cancel := context.WithTimeout(ctx, denseTimeout)
 	defer cancel()
 	var hits []Hit
@@ -64,7 +64,7 @@ func (p *pgIndex) Dense(ctx context.Context, gen int, q Query, vec []float32) ([
 		}
 		hits, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Hit, error) {
 			var h Hit
-			err := r.Scan(&h.ChunkID, &h.Hash, &h.Tier)
+			err := r.Scan(&h.ChunkID, &h.Hash, &h.Tier, &h.Distance)
 			return h, err
 		})
 		return err

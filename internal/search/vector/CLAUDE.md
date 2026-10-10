@@ -18,7 +18,7 @@ pgtest/                  (integration) shared pgvector container for tests
   pgtest.go              one container per test binary, a fresh database per DSN call, podman env, Main stops it
 compat.go                sentinels (3 × query/chunk), threshold, validate (first, match, mismatch → advance), embedChecked
 compat_test.go           gate: first connect, noise passes, embedder swap, embed failure pending, dimension stops, stale batch
-dense.go                 pgIndex.Dense: filters, relaxed iterative HNSW scan (20,000 tuples), exact re-sort
+dense.go                 pgIndex.Dense: filters, relaxed iterative HNSW scan (20,000 tuples), exact re-sort, distance per hit
 index.go                 Meta, stored, put, sentinel, Query, Hit, errGenerationMoved, dbError, index interface
 lifecycle_test.go        silent model swap caught, database outage → health → recovery, stranded embedder_changed cleared
 mem_test.go              memIndex (pgIndex semantics in memory), fixture: temp store, fake embedder, chunk/edit/remove, settle

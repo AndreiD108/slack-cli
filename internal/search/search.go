@@ -60,7 +60,10 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 		out.RetrievalCapped = append(out.RetrievalCapped, "dense")
 	}
 	_ = tx.Rollback()
-	fused, knee := Fuse(lexical, dense)
+	fused, knee := dense, DenseKnee
+	if p.keyword() {
+		fused, knee = Fuse(lexical, dense)
+	}
 	out.Dropped = sv.dropped(fused)
 	if len(fused) > limit {
 		out.Dropped, fused = out.Dropped+len(fused)-limit, fused[:limit]
@@ -70,7 +73,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 		for i, h := range fused {
 			scores[i] = h.Score
 		}
-		keep := trim(scores, knee)
+		keep := Trim(scores, knee)
 		out.Dropped += len(fused) - len(keep)
 		kept := make([]Hit, len(keep))
 		for i, k := range keep {
@@ -97,13 +100,13 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p plan, limit int, sv *sieve,
 	chunks map[int64]chunk, convs map[string]store.Conversation,
 ) (hits []Hit, capped bool, err error) {
-	if p.conversations != nil && len(p.conversations) == 0 {
+	if !p.keyword() || p.conversations != nil && len(p.conversations) == 0 {
 		return nil, false, nil
 	}
 	var lists [][]Hit
 	for _, tier := range p.tiers {
 		cands, err := index.Lexical(ctx, tx, index.LexicalQuery{
-			TeamID: team, Tier: tier, Terms: p.terms, Conversations: slices.Sorted(maps.Keys(p.conversations)),
+			TeamID: team, Tier: tier, Terms: p.terms, All: p.all, Conversations: slices.Sorted(maps.Keys(p.conversations)),
 			Kinds: p.kindList(), Authors: p.authors, Since: p.since, Until: p.until, Limit: limit,
 		})
 		if err != nil {

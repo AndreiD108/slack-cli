@@ -3,6 +3,7 @@ package wire
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
@@ -21,7 +22,8 @@ const DefaultSearchLimit = 100
 // and group DM conversations qualify. Since and Until are Slack ts bounds.
 // Limit 0 means the default with knee trimming; a set Limit returns the best
 // Limit chunks untrimmed. Monitoring searches the monitoring tier alone, by
-// keyword only; it excludes IncludeUnjoined.
+// keyword only; it excludes IncludeUnjoined. Mode picks the retrieval legs
+// ("" is hybrid); All requires every query term in a chunk.
 type SearchQuery struct {
 	Query           string
 	Channels        []string
@@ -33,7 +35,19 @@ type SearchQuery struct {
 	IncludeUnjoined bool
 	Monitoring      bool
 	Limit           int
+	Mode            string
+	All             bool
 }
+
+// Search modes.
+const (
+	SearchHybrid   = "hybrid"   // keyword and dense legs, fused
+	SearchKeyword  = "keyword"  // the lexical leg alone
+	SearchSemantic = "semantic" // the dense leg alone
+)
+
+// SearchModes lists the modes in help order.
+var SearchModes = []string{SearchHybrid, SearchKeyword, SearchSemantic}
 
 // Values encodes q as query parameters.
 func (q SearchQuery) Values() url.Values {
@@ -52,6 +66,10 @@ func (q SearchQuery) Values() url.Values {
 		v.Set("monitoring", "true")
 	}
 	setLimit(v, q.Limit)
+	setNonEmpty(v, "mode", q.Mode)
+	if q.All {
+		v.Set("all", "true")
+	}
 	return v
 }
 
@@ -84,6 +102,15 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 				"pass --limit 1 or more, or leave it out for knee-trimmed results")
 		}
 	}
+	if q.Mode = v.Get("mode"); q.Mode != "" && !slices.Contains(SearchModes, q.Mode) {
+		return q, failure.New(failure.Usage, fmt.Sprintf("--mode %q is not a search mode", q.Mode),
+			"pass --mode hybrid, keyword, or semantic")
+	}
+	all, err := parseBool(v, "all")
+	if err != nil {
+		return q, err
+	}
+	q.All = all != nil && *all
 	return q, nil
 }
 

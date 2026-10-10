@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/config"
+	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/search/embed/embedtest"
 	"github.com/AndreiD108/slack-cli/internal/search/index"
@@ -73,6 +74,10 @@ func TestFusionThroughVectorAddon(t *testing.T) {
 	assert.Empty(t, r.RetrievalCapped)
 	assert.Empty(t, r.Footers)
 	assert.Equal(t, wire.SearchOK, r.Status)
+
+	r = f.search(wire.SearchQuery{Query: "deploy", Limit: 10, Mode: wire.SearchKeyword})
+	assert.Equal(t, []string{"C1", "P1"}, convIDs(r), "--mode keyword: no dense-only chunk with the addon on")
+	assert.Empty(t, r.Footers)
 
 	r = f.search(wire.SearchQuery{Query: "deploy", Limit: 2})
 	assert.Equal(t, []string{"C1", "P1"}, convIDs(r))
@@ -157,4 +162,45 @@ func TestChunkerVersionRebuildReusesVectors(t *testing.T) {
 		got = append(got, h.ChunkID)
 	}
 	assert.ElementsMatch(t, want, got, "vector rows follow the rebuilt chunk ids; the old ones are gone")
+}
+
+func TestSemanticModeThroughVectorAddon(t *testing.T) {
+	f := newFixture(t)
+	f.seedSemantic()
+	a, fake := f.startAddon()
+	f.s.Dense = a
+
+	res, err := a.Dense(t.Context(), vector.Query{TeamID: team, Text: "deploy", Tiers: []string{"joined"}, Limit: 100})
+	require.NoError(t, err)
+	var scores []float64
+	var related []vector.Hit
+	for _, h := range res.Hits {
+		if 1-h.Distance > 0 {
+			related = append(related, h)
+			scores = append(scores, (1-h.Distance)/(1-res.Hits[0].Distance))
+		}
+	}
+	var want []string
+	for _, i := range Trim(scores, DenseKnee) {
+		var conv string
+		require.NoError(t, f.st.Reader().QueryRow("SELECT conversation_id FROM chunks WHERE id = ?", related[i].ChunkID).Scan(&conv))
+		want = append(want, conv)
+	}
+	r := f.search(wire.SearchQuery{Query: "deploy", Mode: wire.SearchSemantic})
+	assert.Equal(t, want, convIDs(r), "nearest first, trimmed by the dense knee")
+	assert.Equal(t, []string{"C1", "P1"}, convIDs(r)[:2])
+	assert.Equal(t, len(related)-len(want), r.Dropped, "unrelated vectors are no match, not drops")
+
+	r = f.search(wire.SearchQuery{Query: "zzqx", Mode: wire.SearchSemantic})
+	assert.Equal(t, wire.SearchNoMatch, r.Status, "orthogonal vectors have no positive similarity")
+
+	r = f.search(wire.SearchQuery{Query: "deploy release", Mode: wire.SearchSemantic, All: true})
+	assert.Equal(t, []string{"C1"}, convIDs(r), "--all filters the dense leg")
+
+	fake.SetDown(true)
+	_, err = f.s.Search(t.Context(), f.sc, wire.SearchQuery{Query: "deploy", Mode: wire.SearchSemantic})
+	e := failure.From(err)
+	require.Equal(t, failure.Remote, e.Class, err)
+	assert.Equal(t, wire.SemanticEmbedderUnavailable, e.Details["reason"])
+	assert.NotEmpty(t, e.Details["message"])
 }

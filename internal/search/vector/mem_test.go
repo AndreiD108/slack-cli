@@ -165,15 +165,13 @@ func (m *memIndex) Dense(_ context.Context, gen int, q Query, vec []float32) ([]
 		return nil, m.fail
 	}
 	var hits []Hit
-	dist := map[int64]float64{}
 	for id, r := range m.rows {
 		if r.Gen != gen || r.Meta.Team != q.TeamID || !slices.Contains(q.Tiers, r.Meta.Tier) {
 			continue
 		}
-		hits = append(hits, Hit{ChunkID: id, Hash: r.Hash, Tier: r.Meta.Tier})
-		dist[id] = 1 - cosine(vec, r.vec)
+		hits = append(hits, Hit{ChunkID: id, Hash: r.Hash, Tier: r.Meta.Tier, Distance: 1 - cosine(vec, r.vec)})
 	}
-	sort.Slice(hits, func(i, j int) bool { return dist[hits[i].ChunkID] < dist[hits[j].ChunkID] })
+	sort.Slice(hits, func(i, j int) bool { return hits[i].Distance < hits[j].Distance })
 	return hits[:min(len(hits), q.Limit)], nil
 }
 

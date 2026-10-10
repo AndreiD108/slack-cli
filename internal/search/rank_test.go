@@ -52,7 +52,7 @@ func TestTrim(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, trim(tc.scores, k))
+			assert.Equal(t, tc.want, Trim(tc.scores, k))
 		})
 	}
 }
@@ -62,7 +62,7 @@ func TestTrimRescueCap(t *testing.T) {
 	for i := range 199 {
 		scores = append(scores, 0.449-float64(i)*0.0007)
 	}
-	got := trim(scores, Knee{Floor: 0.1, Ceiling: 0.5, RescueFloor: 0.3})
+	got := Trim(scores, Knee{Floor: 0.1, Ceiling: 0.5, RescueFloor: 0.3})
 	assert.Len(t, got, 3+rescueMax, "cut at 0.45; ceil(20%% of 199) = 40 capped at 25")
 }
 

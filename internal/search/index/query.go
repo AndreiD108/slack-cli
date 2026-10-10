@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -36,6 +37,7 @@ type LexicalQuery struct {
 	TeamID        string
 	Tier          store.Tier
 	Terms         []string // matched as an OR of quoted terms
+	All           bool     // AND instead: every term must appear
 	Conversations []string
 	Kinds         []store.Kind
 	Authors       []string
@@ -64,12 +66,8 @@ func Lexical(ctx context.Context, db Querier, q LexicalQuery) ([]Candidate, erro
 	if q.Tier == "" {
 		table = "chunks_fts_joined"
 	}
-	quoted := make([]string, len(q.Terms))
-	for i, t := range q.Terms {
-		quoted[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"`
-	}
 	where := []string{table + " MATCH ?", "c.team_id = ?"}
-	args := []any{strings.Join(quoted, " OR "), q.TeamID}
+	args := []any{match(q.Terms, q.All), q.TeamID}
 	in := func(column string, values []string) {
 		if len(values) == 0 {
 			return
@@ -116,4 +114,55 @@ func Lexical(ctx context.Context, db Querier, q LexicalQuery) ([]Candidate, erro
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// match is the full-text expression for terms: each quoted, so no term is
+// query syntax, joined with OR, or with AND when all is set.
+func match(terms []string, all bool) string {
+	quoted := make([]string, len(terms))
+	for i, t := range terms {
+		quoted[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"`
+	}
+	join := " OR "
+	if all {
+		join = " AND "
+	}
+	return strings.Join(quoted, join)
+}
+
+// HoldingAll returns the chunks among ids whose indexed text holds every
+// term, matched by the full-text index itself so the rule is the keyword
+// leg's. A chunk's text is in the table of its tier, so every tier is asked.
+func HoldingAll(ctx context.Context, db Querier, team string, ids []int64, terms []string) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if len(ids) == 0 || len(terms) == 0 {
+		return out, nil
+	}
+	for _, tier := range []store.Tier{store.TierJoined, store.TierUnjoined, store.TierMonitoring} {
+		table := "chunks_fts_" + string(tier)
+		for batch := range slices.Chunk(ids, 500) {
+			args := []any{match(terms, true), team}
+			for _, id := range batch {
+				args = append(args, id)
+			}
+			rows, err := db.QueryContext(ctx, "SELECT c.id FROM "+table+" JOIN chunks c ON c.id = "+table+
+				".rowid WHERE "+table+" MATCH ? AND c.team_id = ? AND c.id IN (?"+strings.Repeat(", ?", len(batch)-1)+")", args...)
+			if err != nil {
+				return nil, fmt.Errorf("match chunk terms: %w", err)
+			}
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err != nil {
+					_ = rows.Close()
+					return nil, fmt.Errorf("match chunk terms: %w", err)
+				}
+				out[id] = true
+			}
+			_ = rows.Close()
+			if err := rows.Err(); err != nil {
+				return nil, fmt.Errorf("match chunk terms: %w", err)
+			}
+		}
+	}
+	return out, nil
 }

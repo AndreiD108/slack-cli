@@ -41,6 +41,8 @@ func TestSearchUsage(t *testing.T) {
 		"bad until":                {"search", "x", "--until", "2026-13-01"},
 		"unknown flag":             {"search", "x", "--nope"},
 		"monitoring with unjoined": {"search", "x", "--monitoring", "--include-unjoined"},
+		"unknown mode":             {"search", "x", "--mode", "exact"},
+		"empty mode":               {"search", "x", "--mode", ""},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -57,11 +59,23 @@ func TestSearchReachesDaemon(t *testing.T) {
 		"every filter":   {"search", "x", "--channel", "#general", "--dm", "Doe, Jane", "--user", "U1", "--kind", "dm,group_dm", "--since", "2026-10-01", "--until", "1791158400", "--include-unjoined", "--limit", "500"},
 		"prose accepted": {"--format", "prose", "search", "x"},
 		"monitoring":     {"search", "x", "--monitoring", "--channel", "#alerts"},
+		"keyword all":    {"search", "x", "y", "--mode", "keyword", "--all"},
+		"semantic":       {"search", "x", "--mode", "semantic"},
+		"hybrid":         {"search", "x", "--mode", "hybrid", "--all"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, class := run(t, args...)
 			assert.Equal(t, 8, code, "valid arguments reach the (absent) daemon")
 			assert.Equal(t, "daemon", class)
 		})
+	}
+}
+
+func TestSearchHelpNamesModes(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := cli.Execute(t.Context(), cli.Options{Args: []string{"search", "--help"}, Stdout: &stdout, Stderr: &stderr})
+	require.Equal(t, 0, code, stderr.String())
+	for _, want := range []string{"--mode hybrid", "--mode keyword", "--mode semantic", "--all"} {
+		assert.Contains(t, stdout.String(), want)
 	}
 }

@@ -51,6 +51,10 @@ func TestLexicalAppliesEveryFilter(t *testing.T) {
 	assert.ElementsMatch(t, []string{"C1/1", "C1/2", "D1/4"}, search(LexicalQuery{Terms: []string{"apple"}}))
 	assert.ElementsMatch(t, []string{"C1/1", "C1/2", "C1/3", "D1/4"}, search(LexicalQuery{Terms: []string{"apple", "cherry"}}),
 		"terms are alternatives")
+	assert.Equal(t, []string{"C1/2"}, search(LexicalQuery{Terms: []string{"apple", "banana"}, All: true}), "All requires every term")
+	assert.ElementsMatch(t, []string{"C1/1", "C1/2", "D1/4"}, search(LexicalQuery{Terms: []string{"apple"}, All: true}),
+		"one term is the same under All")
+	assert.Empty(t, search(LexicalQuery{Terms: []string{"apple", "cherry"}, All: true}))
 	assert.Equal(t, []string{"C2/5"}, search(LexicalQuery{Tier: store.TierUnjoined, Terms: []string{"apple"}}))
 	assert.Equal(t, []string{"D1/4"}, search(LexicalQuery{Terms: []string{"apple"}, Kinds: []store.Kind{store.KindDM}}))
 	assert.ElementsMatch(t, []string{"C1/1", "C1/2"}, search(LexicalQuery{Terms: []string{"apple"}, Conversations: []string{"C1"}}))

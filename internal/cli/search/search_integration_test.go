@@ -230,6 +230,21 @@ func TestSearchThroughDaemon(t *testing.T) {
 	only := e.search("deploy", "--channel", "#general", "--user", "U0PEER")
 	assert.Equal(t, []string{"C1"}, resultIDs(only))
 
+	keyword := e.search("deploy", "--mode", "keyword")
+	assert.ElementsMatch(t, []string{"C1", "D1"}, resultIDs(keyword))
+	either := e.search("deploy", "failed", "--mode", "keyword")
+	assert.ElementsMatch(t, []string{"C1", "D1"}, resultIDs(either), "words are ORed")
+	both := e.search("deploy", "failed", "--mode", "keyword", "--all")
+	assert.Equal(t, []string{"C1"}, resultIDs(both), "--all drops the DM holding only deploy")
+	for _, d := range both.Results[0].Weeks[0].Days {
+		for _, u := range d.Units {
+			assert.NotEqual(t, wire.UnitThread, u.Kind, "the thread reply holds deploy alone")
+		}
+	}
+	semantic := e.run("search", "deploy", "--mode", "semantic")
+	assert.Equal(t, 2, semantic.code, "no vector addon: usage")
+	assert.Contains(t, semantic.stderr, "vector addon")
+
 	prose := e.run("--format", "prose", "search", "deploy", "--channel", "general")
 	require.Equal(t, 0, prose.code, prose.stderr)
 	assert.Contains(t, prose.stdout, "# general (C1, channel)\n")

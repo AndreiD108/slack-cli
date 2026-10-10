@@ -32,28 +32,29 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   monitoring.go        the monitoring rule (95% bot posts over 100 messages), writer.classify per pass → SetMonitoringAuto
   monitoring_test.go   cards render, empty messages unchunked, rule table, auto tier move and back, override moves, no adds
   oracle_test.go       random inserts/replies/edits/deletes/renames, tiny pages; each drain equals a full rebuild
-  query.go             Pending (queued changes, or chunks naming a queued user), Lexical (filtered bm25 on chunks_fts_<tier>)
-  query_test.go        Lexical filters, tiers, limit, query syntax as plain text; Pending per team
+  query.go             Pending (queued changes or users), Lexical (filtered bm25 on chunks_fts_<tier>, OR or AND), HoldingAll
+  query_test.go        Lexical filters, tiers, limit, AND, query syntax as plain text; Pending per team
   timeline.go          windows: seeds a timeline change can reach plus their context; window chunks
   users.go             user changes → one pass per conversation naming them (chunk_users); last acks, others fence
   users_test.go        rename re-renders text + FTS, adds only changed chunks, no-op user, pending, purge fence
   version.go           CheckVersions: other/missing chunker version → drop, rebuild rows, one reset, record version
   write.go             replace a chunk set (ids kept, members + named users, add/remove backlog; monitoring never adds), moveTier
 vector/                vector addon: pgvector index, embedder gate, backlog worker, dense query — see vector/CLAUDE.md
-dense.go               DenseLeg, dense leg: query from the plan (vector tiers only), hits validated per searched tier + hash, addon footers
-dense_integration_test.go  (integration) real addon over pgvector: fusion order, capped legs, monitoring tier drops/re-embeds, chunker rebuild reuses vectors
+dense.go               DenseLeg, dense leg: vector tiers only, validated per tier + hash, --all filter, footers; semantic: similarity, remote
+dense_integration_test.go  (integration) real addon over pgvector: fusion, capped legs, monitoring re-embeds, rebuild reuse, semantic mode
 dense_test.go          dense-only hit fused, dropped hits (gone, hash, tier), footer per reason, capped
 fuse.go                Hit (score relative to its list's best), bm25 → relative, interleave by rank, Fuse (weighted RRF)
 group.go               hits → conversations, ISO weeks, UTC days; unit = padded chunk span, merged on touch; position, parent prelude, cut
 group_test.go          spans (pad, merge, union, day end, midnight), cut, far-apart thread hits, parent in span, run padding, weeks
 helpers_test.go        bound store fixture: members, five conversation kinds, current coverage, drain, ts per day
-knee.go                Knee bounds (provisional), trim: floor, knee cut on sorted curve, ceiling clamp, rescue
-plan.go                filters → ids: --channel/--dm/--user resolvers, kinds, ts bounds, searched tiers (--monitoring alone; named adds); semantic, allows
+knee.go                Knee bounds (provisional; lexical, fused, dense), Trim: floor, knee cut on sorted curve, ceiling clamp, rescue
+plan.go                filters → ids: --channel/--dm/--user, kinds, ts bounds, searched tiers, --mode legs + semantic refusals; allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: one read snapshot for both legs, validate, sieve, fuse, cap, trim, group; footers, freshness
-sieve.go               message-level filter: a chunk needs one member meeting --user/--since/--until (+ a query word for keyword)
+search.go              Searcher.Search: one read snapshot, legs per --mode, validate, sieve, fuse, cap, trim, group; footers, freshness
+sieve.go               message filter (a member meets --user/--since/--until, + a word for keyword); words; --all via HoldingAll
 sieve_test.go          date and user drops counted in dropped, dense needs no word, whole-word and diacritic matching
+mode_test.go           --mode keyword/semantic skip a leg, semantic refusals (usage, remote), similarity + dense knee, --all
 monitoring_test.go     --monitoring tier alone, default excludes, named monitoring channel, auto classify and off, dense leg skipped
 search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, limit, no_match, footers
 validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold
