@@ -138,13 +138,14 @@ func newStatusCmd(deps Deps) *cobra.Command {
               their replies carry history_floor_ts (raise with sync enable
               --history-days)
   last_error  most recent failure; units retry on their own with backoff
+--format prose renders the same reply as text, a paragraph per login.
 Needs the daemon running.`,
 		Args: cobra.NoArgs,
 	}
-	command.Finite(cmd, "sync_status", func(cmd *cobra.Command, _ []string) (any, error) {
+	command.FiniteProse(cmd, "sync_status", func(cmd *cobra.Command, _ []string) (wire.SyncStatus, error) {
 		c, err := deps.Daemon()
 		if err != nil {
-			return nil, err
+			return wire.SyncStatus{}, err
 		}
 		path := wire.PathSyncStatus
 		if login := command.Login(cmd); login != "" {
@@ -152,9 +153,9 @@ Needs the daemon running.`,
 		}
 		var reply wire.SyncStatus
 		if err := c.Do(cmd.Context(), client.Call{Method: http.MethodGet, Path: path}, &reply); err != nil {
-			return nil, err
+			return wire.SyncStatus{}, err
 		}
 		return reply, nil
-	})
+	}, render)
 	return cmd
 }

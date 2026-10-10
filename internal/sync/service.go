@@ -3,16 +3,12 @@ package sync
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	stdsync "sync"
 	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
-	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/bus"
-	"github.com/AndreiD108/slack-cli/internal/coverage"
-	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -36,6 +32,10 @@ type SyncerOptions struct {
 	// Bus receives the feed's lifecycle events (bus.KindFeedDown,
 	// bus.KindFeedStopped) for watchers; nil publishes none.
 	Bus *bus.Bus
+	// ProgressEvery and PhaseSettle time the `sync progress` log lines;
+	// defaults ProgressEvery and PhaseSettle.
+	ProgressEvery time.Duration
+	PhaseSettle   *time.Duration
 }
 
 // Syncer runs the crawl and the feed of every login the session starts it
@@ -53,6 +53,13 @@ func NewSyncer(opts SyncerOptions) *Syncer {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.ProgressEvery <= 0 {
+		opts.ProgressEvery = ProgressEvery
+	}
+	if opts.PhaseSettle == nil {
+		settle := PhaseSettle
+		opts.PhaseSettle = &settle
+	}
 	return &Syncer{opts: opts, crawls: map[string]*crawl{}, feeds: map[string]*live.Feed{}}
 }
 
@@ -66,7 +73,8 @@ func (s *Syncer) Service(ctx context.Context, rt *session.Runtime) error {
 // reconciliation; the session restarts both on a new generation.
 func (s *Syncer) run(ctx context.Context, login Login) error {
 	log := s.opts.Log.With("login", login.Name())
-	c := newCrawl(login, s.opts.Store, log, s.opts.Now, s.opts.Workers)
+	p := &progress{log: log, every: s.opts.ProgressEvery, settle: *s.opts.PhaseSettle}
+	c := newCrawl(login, s.opts.Store, log, s.opts.Now, s.opts.Workers, p.phase)
 	lifecycle := func(kind string) {
 		s.opts.Bus.Publish(bus.Event{
 			Kind: kind, Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID(), UserID: login.UserID(),
@@ -92,11 +100,21 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	s.crawls[login.Name()] = c
 	s.feeds[login.Name()] = f
 	s.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	p.read = func(ctx context.Context) (wire.SyncLogin, error) {
+		l := wire.SyncLogin{Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID()}
+		l.State, l.Phase = stateOf(running(c, f, &l))
+		return l, s.counts(ctx, login.TeamID(), &l)
+	}
+	p.snapshot = c.sched.Snapshot
+	wait := p.start(ctx)
+	defer func() {
+		cancel()
+		wait()
+	}()
 	if f == nil {
 		return c.run(ctx)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -145,160 +163,6 @@ func (s *Syncer) feed(rt *session.Runtime) *live.Feed {
 		return nil
 	}
 	return s.feeds[rt.Name()]
-}
-
-// Status reports every login in logins; one login when only one is given.
-func (s *Syncer) Status(ctx context.Context, logins []*session.Runtime) (wire.SyncStatus, error) {
-	out := wire.SyncStatus{Logins: make([]wire.SyncLogin, 0, len(logins))}
-	for _, rt := range logins {
-		l, err := s.status(ctx, rt)
-		if err != nil {
-			return wire.SyncStatus{}, err
-		}
-		out.Logins = append(out.Logins, l)
-	}
-	return out, nil
-}
-
-func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogin, error) {
-	l := wire.SyncLogin{
-		Login: rt.Name(), Workspace: rt.Workspace(), TeamID: rt.TeamID(),
-		PaceIntervalMS: rt.Client().Interval().Milliseconds(),
-	}
-	s.mu.Lock()
-	c, f := s.crawls[rt.Name()], s.feeds[rt.Name()]
-	s.mu.Unlock()
-	var snap Snapshot
-	l.Feed.State = wire.FeedOff
-	if c != nil && c.login == Login(rt) {
-		snap = c.sched.Snapshot()
-		if f != nil && snap.Running {
-			fs := f.Status()
-			l.Feed.State, l.Feed.Since = string(fs.State), fs.Since.UTC().Format(time.RFC3339)
-			if len(fs.Unhandled) > 0 {
-				l.Feed.IgnoredEvents = fs.Unhandled
-			}
-		}
-	}
-	switch {
-	case rt.Blocked() != nil:
-		l.State, l.NextStep = wire.SyncBlocked, failure.From(rt.Blocked()).NextStep
-	case rt.Expired() != nil:
-		l.State, l.NextStep = wire.SyncExpired, failure.From(rt.Expired()).NextStep
-	case !rt.SyncEnabled():
-		l.State = wire.SyncDisabled
-		l.NextStep = fmt.Sprintf("run `slack-cli sync enable --login %s` to start it", rt.Name())
-	case !snap.Running:
-		l.State = wire.SyncStarting
-	case snap.Pending > 0:
-		l.State, l.Phase = wire.SyncSyncing, snap.Phase
-	default:
-		l.State = wire.SyncIdle
-	}
-	if e := snap.LastError; e != nil {
-		l.LastError = &wire.SyncLastError{Unit: e.Unit, Message: e.Message, At: e.At.UTC().Format(time.RFC3339)}
-	}
-	if rt.Blocked() != nil {
-		return l, nil
-	}
-	rows, err := coverage.List(ctx, s.opts.Store.Reader(), rt.TeamID())
-	if err != nil {
-		return l, err
-	}
-	l.Tiers, l.OldestTS = tiers(rows)
-	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, rt.TeamID(), rows); err != nil {
-		return l, err
-	}
-	l.Feed.Current, l.Feed.Reconciling = freshness(rows)
-	l.Tiers.Unjoined.RescanEvery = authreg.FormatPeriod(rt.UnjoinedRescan())
-	l.HistoryDays = rt.HistoryDays()
-	if floor := rt.HistoryFloor(); !floor.IsZero() {
-		l.HistoryFloorTS = slackTS(floor)
-	}
-	if l.Messages, err = s.opts.Store.MessageCount(ctx, rt.TeamID()); err != nil {
-		return l, err
-	}
-	return l, nil
-}
-
-// tiers counts conversations per sync stage and finds the oldest timestamp
-// member coverage reaches.
-func tiers(rows []coverage.Listed) (wire.SyncTiers, string) {
-	var t wire.SyncTiers
-	oldest := ""
-	var rescanned time.Time
-	partial := func(reason string) {
-		if t.Partial == nil {
-			t.Partial = map[string]int{}
-		}
-		t.Partial[reason]++
-	}
-	for i := range rows {
-		r := &rows[i]
-		switch {
-		case r.Joined:
-		case r.Kind == string(store.KindChannel):
-			unjoined(&t.Unjoined, r, &rescanned)
-			continue
-		default:
-			if r.State == coverage.Partial {
-				partial(r.Reason)
-			}
-			continue
-		}
-		if r.State == coverage.Hydrating {
-			t.Window.Remaining++
-		} else {
-			t.Window.Done++
-		}
-		if r.HistoryExhausted && r.State != coverage.Hydrating {
-			t.Full.Done++
-		} else {
-			t.Full.Remaining++
-		}
-		if r.State == coverage.Partial {
-			partial(r.Reason)
-		}
-		if r.OldestTS != "" && (oldest == "" || r.OldestTS < oldest) {
-			oldest = r.OldestTS
-		}
-	}
-	if !rescanned.IsZero() {
-		t.Unjoined.OldestRescanAt = rescanned.UTC().Format(time.RFC3339)
-	}
-	return t, oldest
-}
-
-// freshness counts member conversations that are current and those waiting
-// for reconciliation.
-func freshness(rows []coverage.Listed) (current, reconciling int) {
-	for i := range rows {
-		switch r := &rows[i]; {
-		case !r.Joined:
-		case r.State == coverage.Current:
-			current++
-		case r.State == coverage.Stale || r.State == coverage.Gap:
-			reconciling++
-		}
-	}
-	return current, reconciling
-}
-
-// unjoined counts one unjoined public channel and lowers *rescanned to its
-// last rescan.
-func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, rescanned *time.Time) {
-	if r.State == coverage.Partial && r.Reason == coverage.ReasonNotMember {
-		u.NotMember++
-		return
-	}
-	if r.NewestTS != "" && r.HistoryExhausted {
-		u.History.Done++
-	} else {
-		u.History.Remaining++
-	}
-	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
-		*rescanned = at
-	}
 }
 
 // ReadState is what read freshness needs from a login's sync.

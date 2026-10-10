@@ -92,7 +92,7 @@ internal/                application packages
   search/                search: chunker, index, keyword + dense legs, fusion, grouping, vector addon — see internal/search/CLAUDE.md
   session/               daemon's per-login runtimes: credentials, client, services, expiry, archive binding — see internal/session/CLAUDE.md
   slackapi/              daemon's Slack HTTP client: pacing, retry, redaction — see internal/slackapi/CLAUDE.md
-  sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed — see internal/sync/CLAUDE.md
+  sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed, progress log — see internal/sync/CLAUDE.md
   store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
 scripts/                 repository scripts
   install/               the one install path: build, link onto PATH, user service, upgrade, uninstall

@@ -1,0 +1,100 @@
+package sync
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+)
+
+// render writes a sync status as text: one paragraph per login, a sentence
+// per line, blank line between logins.
+func render(w io.Writer, s wire.SyncStatus) error {
+	var b strings.Builder
+	for i, l := range s.Logins {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		writeLogin(&b, l)
+	}
+	if len(s.Logins) == 0 {
+		b.WriteString("no login\n")
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func writeLogin(b *strings.Builder, l wire.SyncLogin) {
+	fmt.Fprintf(b, "%s (%s, %s): %s", l.Login, l.Workspace, l.TeamID, l.State)
+	if l.Phase != "" {
+		fmt.Fprintf(b, ", phase %s", l.Phase)
+	}
+	if l.NextStep != "" {
+		fmt.Fprintf(b, "; %s", l.NextStep)
+	}
+	b.WriteString(".\n")
+	if l.State == wire.SyncBlocked {
+		return
+	}
+	fmt.Fprintf(b, "Feed %s", l.Feed.State)
+	if l.Feed.Since != "" {
+		fmt.Fprintf(b, " since %s", l.Feed.Since)
+	}
+	fmt.Fprintf(b, ": %d conversations current, %d reconciling.\n", l.Feed.Current, l.Feed.Reconciling)
+	t := l.Tiers
+	fmt.Fprintf(b, "Window (latest 30 days): %s.\n", progress(t.Window))
+	fmt.Fprintf(b, "Full history: %s", progress(t.Full))
+	if len(t.Partial) > 0 {
+		reasons := make([]string, 0, len(t.Partial))
+		for r := range t.Partial {
+			reasons = append(reasons, r)
+		}
+		sort.Strings(reasons)
+		parts := make([]string, len(reasons))
+		for i, r := range reasons {
+			parts[i] = fmt.Sprintf("%d %s", t.Partial[r], r)
+		}
+		fmt.Fprintf(b, "; frozen: %s", strings.Join(parts, ", "))
+	}
+	b.WriteString(".\n")
+	if r := t.Repair; r != nil {
+		fmt.Fprintf(b, "Repair after a feed outage: %d of %d conversations re-read.\n", r.Done, r.Done+r.Remaining)
+	}
+	u := t.Unjoined
+	fmt.Fprintf(b, "Unjoined public channels: %s, %d not readable as a non-member; rescanned every %s",
+		progress(u.History), u.NotMember, u.RescanEvery)
+	if u.OldestRescanAt != "" {
+		fmt.Fprintf(b, ", oldest rescan %s", u.OldestRescanAt)
+	}
+	b.WriteString(".\n")
+	fmt.Fprintf(b, "%d messages stored", l.Messages)
+	if l.OldestTS != "" {
+		fmt.Fprintf(b, ", oldest %s", day(l.OldestTS))
+	}
+	fmt.Fprintf(b, "; %d days of history", l.HistoryDays)
+	if l.HistoryFloorTS != "" {
+		fmt.Fprintf(b, " (floor %s)", day(l.HistoryFloorTS))
+	}
+	b.WriteString(".\n")
+	if e := l.LastError; e != nil {
+		fmt.Fprintf(b, "Last error at %s in %s: %s.\n", e.At, e.Unit, e.Message)
+	}
+}
+
+func progress(p wire.SyncProgress) string {
+	return fmt.Sprintf("%d done, %d remaining", p.Done, p.Remaining)
+}
+
+// day is a Slack timestamp's UTC date.
+func day(ts string) string {
+	sec, _, _ := strings.Cut(ts, ".")
+	n, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil {
+		return ts
+	}
+	return time.Unix(n, 0).UTC().Format(time.DateOnly)
+}

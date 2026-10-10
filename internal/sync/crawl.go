@@ -65,7 +65,9 @@ type crawl struct {
 	wake          *time.Timer          // re-plans when the next refresh or rescan comes due
 }
 
-func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int) *crawl {
+// newCrawl builds a login's crawl; onPhase (nil for none) is the scheduler's
+// phase hook.
+func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Time, workers int, onPhase func(string)) *crawl {
 	c := &crawl{
 		login: login, scope: login.Scope(), store: st, log: log, now: now, missing: map[string]bool{}, tried: map[string]bool{},
 		relisted: map[string]bool{}, groupsTried: map[string]bool{}, refreshedAt: map[string]time.Time{}, stale: map[string]bool{},
@@ -78,6 +80,7 @@ func newCrawl(login Login, st *store.Store, log *slog.Logger, now func() time.Ti
 		Changed:  st.CoverageChanged,
 		Log:      log,
 		Now:      now,
+		OnPhase:  onPhase,
 	})
 	return c
 }

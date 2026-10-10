@@ -80,7 +80,7 @@ func TestSyncFailures(t *testing.T) {
 		{args: []string{"sync", "enable", "--history-days", "59"}, class: "usage", code: 2},
 		{args: []string{"sync", "enable", "--history-days", "10000"}, class: "usage", code: 2},
 		{args: []string{"sync", "disable", "--history-days", "90"}, class: "usage", code: 2},
-		{args: []string{"sync", "status", "--format", "prose"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--format", "prose"}, class: "usage", code: 2},
 		{args: []string{"sync", "status"}, class: "daemon", code: 8},
 	} {
 		r := e.run(tc.args...)

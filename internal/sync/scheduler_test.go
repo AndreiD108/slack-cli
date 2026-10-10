@@ -1,9 +1,12 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	stdsync "sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
 )
 
 // fakeUnit runs steps steps; onStep runs inside each step.
@@ -326,4 +331,56 @@ func TestDefaultBackoff(t *testing.T) {
 	assert.Equal(t, 5*time.Second, DefaultBackoff(1))
 	assert.Equal(t, 10*time.Second, DefaultBackoff(2))
 	assert.Equal(t, 10*time.Minute, DefaultBackoff(50))
+}
+
+func TestSchedulerLogsFailureOncePerStreak(t *testing.T) {
+	var buf bytes.Buffer
+	var mu stdsync.Mutex
+	log := slog.New(slog.NewTextHandler(&lockedBuf{buf: &buf, mu: &mu}, nil))
+	errs := []error{
+		&slackapi.SlackError{Method: "conversations.history", Code: "ratelimited"},
+		&slackapi.SlackError{Method: "conversations.history", Code: "ratelimited"},
+		errors.New("dial tcp: token xoxc-secret-1234 refused"),
+		nil,
+		errors.New("dial tcp: token xoxc-secret-1234 refused"),
+		nil,
+	}
+	unit := &fakeUnit{key: "history/C1", class: ClassWindow, steps: len(errs), onStep: func(_ context.Context, n int) error {
+		return errs[n-1]
+	}}
+	plan := func(context.Context) ([]Unit, error) {
+		if unit.taken.Load() < int32(unit.steps) {
+			return []Unit{unit}, nil
+		}
+		return nil, nil
+	}
+	var phases []string
+	s := NewScheduler(Options{
+		Planners: []Planner{plan}, Workers: 1, Log: log,
+		Backoff: func(int) time.Duration { return time.Millisecond },
+		OnPhase: func(p string) { phases = append(phases, p) },
+	})
+	runSched(t, s, idle(s))
+	mu.Lock()
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	mu.Unlock()
+	require.Len(t, lines, 3, "one line per failure streak or changed error; a success ends the streak:\n%s", strings.Join(lines, "\n"))
+	assert.Contains(t, lines[0], `unit=history/C1 error="slackapi: conversations.history: slack error ratelimited" code=ratelimited`)
+	assert.Contains(t, lines[1], `error="dial tcp: token xox?-[redacted] refused"`)
+	assert.NotContains(t, lines[1], "code=")
+	assert.Contains(t, lines[2], `error="dial tcp: token xox?-[redacted] refused"`)
+	assert.Equal(t, "dial tcp: token xox?-[redacted] refused", s.Snapshot().LastError.Message)
+	assert.Equal(t, "token xox?-[redacted]", s.recordError("u", errors.New("token xoxc-secret-1234")), "the snapshot keeps the redacted message")
+	assert.Equal(t, []string{"window", ""}, phases, "the phase hook fires on change only")
+}
+
+type lockedBuf struct {
+	buf *bytes.Buffer
+	mu  *stdsync.Mutex
+}
+
+func (w *lockedBuf) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(b)
 }

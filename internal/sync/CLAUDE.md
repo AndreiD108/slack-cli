@@ -37,14 +37,18 @@ membership.go                 conversations listing (start time); refresh: hourl
 membership_test.go            relist after the feed goes live, group DM members read once
 personal.go                   personal/<resource> units: bootstrap first, refresh when stale/after live/hourly; refused → skipped
 personal_test.go              first run refreshes all, stale/live/age plans refresh class, refused resource not retried
+progress.go                   `sync progress` log lines per login: on a settled phase change and every 5 min while pending; statusAttrs
+progress_integration_test.go  (integration) first crawl over fakeslack logs one line per phase, idle last, with the final counts
+progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs
 reconcile.go                  reconcile unit: history from gap start, writePage/absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
 repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
 repair_test.go                recovers older edit/delete/reaction/reply, only when owed, planner gating, cursor resume, extend, each leg, refused legs
-scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan
-scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop
-service.go                    Syncer: crawl + feed per login, feed_down/feed_stopped on the bus, Status, ReadState, Replan, DropFeed, FeedFrames
+scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan, OnPhase, failure logged once per streak
+scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
+service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames
+status.go                     Status: per-login wire.SyncLogin; running (feed, last error), stateOf, counts (tiers, repair, freshness, messages)
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner

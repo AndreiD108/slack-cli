@@ -18,7 +18,7 @@ import (
 // runAt crawls until idle with the clock at now.
 func (e *env) runAt(now time.Time) {
 	e.t.Helper()
-	c := newCrawl(e.login, e.store, slog.New(slog.DiscardHandler), func() time.Time { return now }, 2)
+	c := newCrawl(e.login, e.store, slog.New(slog.DiscardHandler), func() time.Time { return now }, 2, nil)
 	runSched(e.t, c.sched, idle(c.sched))
 }
 

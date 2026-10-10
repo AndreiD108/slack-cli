@@ -4,6 +4,7 @@ package smoke
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -26,6 +27,12 @@ func TestCrawlHydratesMemberConversations(t *testing.T) {
 	assert.Positive(t, status.Messages)
 	assert.NotEmpty(t, status.OldestTS)
 	assert.Nil(t, status.LastError, "a clean crawl of the smoke workspace")
+
+	prose := string(l.Run("sync", "status", "--login", status.Login, "--format", "prose").Stdout)
+	assert.Contains(t, prose, fmt.Sprintf("%s (%s, %s): idle.\n", status.Login, status.Workspace, status.TeamID))
+	assert.Contains(t, prose, fmt.Sprintf("Window (latest 30 days): %d done, 0 remaining.\n", status.Tiers.Window.Done))
+	assert.Contains(t, prose, fmt.Sprintf("%d messages stored, oldest ", status.Messages))
+	assert.Contains(t, l.DaemonLog(), `msg="sync progress"`, "the daemon logged the crawl's progress")
 
 	db := openArchive(t, l)
 

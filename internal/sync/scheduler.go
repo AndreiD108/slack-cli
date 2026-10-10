@@ -5,10 +5,13 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	stdsync "sync"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/slackapi"
 )
 
 // Class is a work unit's priority class; a lower value runs first.
@@ -60,6 +63,9 @@ type Options struct {
 	Now     func() time.Time
 	// Backoff is the wait after a unit's nth consecutive failure.
 	Backoff func(failures int) time.Duration
+	// OnPhase runs on the scheduler's goroutine when the published phase
+	// changes; "" is idle.
+	OnPhase func(phase string)
 }
 
 // Scheduler runs one login's units until its context ends.
@@ -138,6 +144,7 @@ type entry struct {
 	running  bool
 	dropped  bool // gone from the latest plan; removed when its step returns
 	failures int
+	lastErr  string // the failure logged for the current streak
 	retryAt  time.Time
 }
 
@@ -243,13 +250,21 @@ func (s *Scheduler) finish(ctx context.Context, entries map[string]*entry, r res
 		}
 		e.failures++
 		e.retryAt = s.opts.Now().Add(s.opts.Backoff(e.failures))
-		s.recordError(r.key, r.err)
-		s.opts.Log.Warn("sync unit failed; retrying later", "unit", r.key, "failures", e.failures, "error", r.err)
+		msg := s.recordError(r.key, r.err)
+		if msg != e.lastErr {
+			e.lastErr = msg
+			attrs := []any{"unit", r.key, "error", msg}
+			var se *slackapi.SlackError
+			if errors.As(r.err, &se) {
+				attrs = append(attrs, "code", se.Code)
+			}
+			s.opts.Log.Warn("sync unit failed; retrying with backoff until it succeeds", attrs...)
+		}
 	case r.done:
 		delete(entries, r.key)
 		return true
 	default:
-		e.failures, e.retryAt = 0, time.Time{}
+		e.failures, e.retryAt, e.lastErr = 0, time.Time{}, ""
 	}
 	if e.dropped {
 		delete(entries, r.key)
@@ -330,12 +345,17 @@ func (s *Scheduler) publish(entries map[string]*entry) {
 			classes = append(classes, e.class)
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.snap.Running = true
-	s.snap.Pending, s.snap.Phase = len(classes), ""
+	phase := ""
 	if len(classes) > 0 {
-		s.snap.Phase = slices.Min(classes).String()
+		phase = slices.Min(classes).String()
+	}
+	s.mu.Lock()
+	changed := s.snap.Phase != phase || !s.snap.Running
+	s.snap.Running = true
+	s.snap.Pending, s.snap.Phase = len(classes), phase
+	s.mu.Unlock()
+	if changed && s.opts.OnPhase != nil {
+		s.opts.OnPhase(phase)
 	}
 }
 
@@ -345,8 +365,11 @@ func (s *Scheduler) stopped() {
 	s.snap.Running, s.snap.Phase, s.snap.Pending = false, "", 0
 }
 
-func (s *Scheduler) recordError(unit string, err error) {
+// recordError keeps err as the last error and returns its redacted message.
+func (s *Scheduler) recordError(unit string, err error) string {
+	msg := slackapi.Redact(err.Error())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.snap.LastError = &UnitError{Unit: unit, Message: err.Error(), At: s.opts.Now()}
+	s.snap.LastError = &UnitError{Unit: unit, Message: msg, At: s.opts.Now()}
+	return msg
 }

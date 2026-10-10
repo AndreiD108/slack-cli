@@ -90,7 +90,7 @@ func openStore(t *testing.T, dir string) *store.Store {
 }
 
 func (e *env) crawl(workers int) *crawl {
-	return newCrawl(e.login, e.store, slog.New(slog.DiscardHandler), time.Now, workers)
+	return newCrawl(e.login, e.store, slog.New(slog.DiscardHandler), time.Now, workers, nil)
 }
 
 // run crawls until no unit is left.
