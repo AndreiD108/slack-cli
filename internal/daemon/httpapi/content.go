@@ -68,6 +68,13 @@ func (c *Content) Routes(mux *http.ServeMux) {
 		}
 		return c.Reads.Message(ctx, s, q)
 	}))
+	mux.Handle("GET "+wire.PathMessagesAround, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
+		q, err := wire.ParseAroundQuery(v)
+		if err != nil {
+			return nil, err
+		}
+		return c.Reads.Around(ctx, s, q)
+	}))
 	mux.Handle("GET "+wire.PathThreadReplies, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
 		q, err := wire.ParseRepliesQuery(v)
 		if err != nil {

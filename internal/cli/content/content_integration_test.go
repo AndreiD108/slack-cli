@@ -100,6 +100,9 @@ func TestReadsThroughDaemon(t *testing.T) {
 	}
 	ws.Reply("C1", at(4), fakeslack.SimMessage{TS: at(10), User: "U0SELF", Text: "first reply"})
 	ws.Reply("C1", at(4), fakeslack.SimMessage{TS: at(11), User: "U0PEER", Text: "second reply"})
+	ws.Post("D1", fakeslack.SimMessage{TS: at(20), User: "U0PEER", Text: "older parent"})
+	ws.Post("D1", fakeslack.SimMessage{TS: at(21), User: "U0SELF", Text: "in the window"})
+	ws.Reply("D1", at(20), fakeslack.SimMessage{TS: at(22), User: "U0SELF", Text: "late reply"})
 	srv := fakeslack.New(fakeXOXC, fakeXOXD)
 	t.Cleanup(srv.Close)
 	srv.ServeWorkspace(ws)
@@ -193,11 +196,38 @@ func TestReadsThroughDaemon(t *testing.T) {
 	assert.Equal(t, wire.ScopeReadMarkers, thread.Freshness[1].Scope)
 	assert.False(t, thread.Freshness[0].RepliesPending)
 
+	var week wire.MessageList
+	require.Eventually(t, func() bool {
+		e.run("messages", "history", "D1", "--since", at(21), "--until", at(22), "--replies").decode(t, &week)
+		return len(week.Items) == 2
+	}, 10*time.Second, 20*time.Millisecond, "D1 hydrated with its thread")
+	assert.Equal(t, []string{at(22), at(21)}, ids(week.Items, func(m wire.Message) string { return m.TS }),
+		"the reply under the older parent is in the window by its own ts")
+	assert.Equal(t, at(20), week.Items[0].ThreadTS)
+	e.run("messages", "history", "D1", "--since", at(21), "--until", at(22)).decode(t, &week)
+	assert.Equal(t, []string{at(21)}, ids(week.Items, func(m wire.Message) string { return m.TS }), "plain history: top level only")
+
+	var around wire.AroundReply
+	e.run("messages", "around", "C1", at(2), "--before", "1").decode(t, &around)
+	assert.Equal(t, wire.ContainerTopLevel, around.Container)
+	assert.Equal(t, []string{at(1), at(2), at(3), at(4)}, ids(around.Items, func(m wire.Message) string { return m.TS }),
+		"replies 10 and 11 stay in their thread")
+	assert.True(t, around.Items[1].Anchor)
+	assert.Equal(t, 1, around.Before)
+	assert.Equal(t, 2, around.After, "fewer than asked: the stored edge")
+	e.run("messages", "around", "D1", at(22)).decode(t, &around)
+	assert.Equal(t, wire.ContainerThread, around.Container)
+	assert.Equal(t, []string{at(20), at(22)}, ids(around.Items, func(m wire.Message) string { return m.TS }), "parent first")
+	require.Len(t, around.Freshness, 1)
+	assert.Equal(t, wire.ScopeThread, around.Freshness[0].Scope)
+
 	for _, tc := range []struct {
 		args  []string
 		class string
 		step  string
 	}{
+		{[]string{"messages", "around", "C1", at(30)}, "not_found", "messages history C1"},
+		{[]string{"messages", "history", "C1", "--replies", "--cursor", historyCursor}, "usage", "messages history --replies"},
 		{[]string{"threads", "replies", "C1", at(4), "--cursor", historyCursor}, "usage", "threads replies"},
 		{[]string{"messages", "get", "C1", at(30)}, "not_found", "messages history C1"},
 		{[]string{"conversations", "get", "C9"}, "not_found", "conversations resolve C9"},

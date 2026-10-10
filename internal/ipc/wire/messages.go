@@ -1,25 +1,33 @@
 package wire
 
-import "net/url"
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/AndreiD108/slack-cli/internal/failure"
+)
 
 // Message read routes; every one acts for the X-Slack-CLI-Login login.
 const (
 	PathMessagesHistory = "/v1/messages/history" // HistoryQuery
 	PathMessageGet      = "/v1/messages/get"     // ?conversation=&ts=
 	PathThreadReplies   = "/v1/threads/replies"  // RepliesQuery
+	PathMessagesAround  = "/v1/messages/around"  // AroundQuery
 )
 
 // Cursor commands.
 const (
-	CommandConversationsList = "conversations list"
-	CommandMembersList       = "members list"
-	CommandMessagesHistory   = "messages history"
-	CommandThreadsReplies    = "threads replies"
+	CommandConversationsList      = "conversations list"
+	CommandMembersList            = "members list"
+	CommandMessagesHistory        = "messages history"
+	CommandMessagesHistoryReplies = "messages history --replies"
+	CommandThreadsReplies         = "threads replies"
 )
 
-// HistoryQuery selects top-level messages of one conversation, newest first.
-// Since and Until are inclusive Slack timestamps. Full asks for the full
-// record (--full).
+// HistoryQuery selects top-level messages of one conversation, newest first;
+// Replies adds thread replies by their own ts. Since and Until are inclusive
+// Slack timestamps. Full asks for the full record (--full).
 type HistoryQuery struct {
 	Conversation string
 	Since        string
@@ -27,6 +35,7 @@ type HistoryQuery struct {
 	Limit        int
 	Cursor       string
 	Full         bool
+	Replies      bool
 }
 
 // Values encodes q as query parameters.
@@ -37,6 +46,9 @@ func (q HistoryQuery) Values() url.Values {
 	setLimit(v, q.Limit)
 	setNonEmpty(v, "cursor", q.Cursor)
 	setFull(v, q.Full)
+	if q.Replies {
+		v.Set("replies", "true")
+	}
 	return v
 }
 
@@ -50,8 +62,92 @@ func ParseHistoryQuery(v url.Values) (HistoryQuery, error) {
 	if q.Full, err = parseFull(v); err != nil {
 		return q, err
 	}
+	replies, err := parseBool(v, "replies")
+	if err != nil {
+		return q, err
+	}
+	q.Replies = replies != nil && *replies
 	q.Limit, err = parseLimit(v, DefaultHistoryLimit)
 	return q, err
+}
+
+// Around window bounds: messages on each side of the anchor.
+const (
+	DefaultAroundCount = 5
+	MaxAroundCount     = 100
+)
+
+// AroundQuery selects the message at TS and up to Before older and After
+// newer neighbours in its container.
+type AroundQuery struct {
+	Conversation string
+	TS           string
+	Before       int
+	After        int
+	Full         bool
+}
+
+// Values encodes q as query parameters.
+func (q AroundQuery) Values() url.Values {
+	v := url.Values{
+		"conversation": {q.Conversation}, "ts": {q.TS},
+		"before": {strconv.Itoa(q.Before)}, "after": {strconv.Itoa(q.After)},
+	}
+	setFull(v, q.Full)
+	return v
+}
+
+// ParseAroundQuery decodes Values; a bad value is a usage failure.
+func ParseAroundQuery(v url.Values) (AroundQuery, error) {
+	q := AroundQuery{}
+	var err error
+	if q.Conversation, err = required(v, "conversation", CommandMessagesAround); err != nil {
+		return q, err
+	}
+	if q.TS, err = required(v, "ts", CommandMessagesAround); err != nil {
+		return q, err
+	}
+	if q.Full, err = parseFull(v); err != nil {
+		return q, err
+	}
+	if q.Before, err = parseAroundCount(v, "before"); err != nil {
+		return q, err
+	}
+	q.After, err = parseAroundCount(v, "after")
+	return q, err
+}
+
+// CommandMessagesAround names the command in usage next steps.
+const CommandMessagesAround = "messages around"
+
+func parseAroundCount(v url.Values, key string) (int, error) {
+	s := v.Get(key)
+	if s == "" {
+		return DefaultAroundCount, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > MaxAroundCount {
+		return 0, failure.New(failure.Usage, fmt.Sprintf("%s %q is out of bounds", key, s),
+			fmt.Sprintf("pass --%s from 0 to %d", key, MaxAroundCount))
+	}
+	return n, nil
+}
+
+// Around containers.
+const (
+	ContainerThread   = "thread"    // the anchor is a reply; neighbours are its thread, parent included
+	ContainerTopLevel = "top_level" // neighbours are the conversation's top-level messages, as messages history lists them
+)
+
+// AroundReply is the `messages around` reply: Items oldest first, the
+// anchor among them; Before and After count the neighbours found.
+type AroundReply struct {
+	Container string      `json:"container"`
+	ThreadTS  string      `json:"thread_ts,omitempty"` // set when Container is thread
+	Before    int         `json:"before"`
+	After     int         `json:"after"`
+	Items     []Message   `json:"items"`
+	Freshness []Freshness `json:"freshness"`
 }
 
 // MessageQuery selects one message or reply.
@@ -128,6 +224,7 @@ func parseFull(v url.Values) (bool, error) {
 type Message struct {
 	Conversation string       `json:"conversation"`
 	TS           string       `json:"ts"`
+	Anchor       bool         `json:"anchor,omitempty"`    // messages around: the message asked for
 	ThreadTS     string       `json:"thread_ts,omitempty"` // set on thread parents and replies
 	ReplyCount   int          `json:"reply_count,omitempty"`
 	LatestReply  string       `json:"latest_reply,omitempty"`

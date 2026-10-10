@@ -28,7 +28,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor
   freshness.go       Freshness block per scope (fields pinned), scope and state names
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies
-  messages.go        history/get/replies paths and queries, Message (mentions, links, files, reactions), cursor commands
+  messages.go        history (+replies)/get/replies/around paths and queries, AroundReply, Message (anchor, mentions, links, files, reactions), cursor commands
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
   personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values

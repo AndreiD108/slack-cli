@@ -38,6 +38,8 @@ daemon. This skill is the map and the rules.
 | Find an alert or a build notification | `search <words> --monitoring` | the same; `tiers` says which tiers were searched |
 | Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
 | Read a thread | `threads replies <conversation-id> <thread_ts>` | the parent comes first, then replies oldest first |
+| Read a period of a conversation, replies included (such as a week of a DM) | `messages history <id> --since <start> --until <end> --replies` | a reply's `thread_ts` feeds `threads replies`; a `thread` freshness block with `replies_pending` marks a thread not fully stored |
+| Read around a message (after a search hit) | `messages around <conversation-id> <ts>` | `container` says whether the neighbours are its thread or the top level; `anchor: true` marks the message asked for |
 | Reply in a thread | `messages reply <conversation> <thread_ts> --text ... --consent-code <code>` | `thread_ts` is the parent's ts; the ts of a message with no replies starts a thread on it |
 | Post to a channel or person | `messages send <conversation> --text ...`; for a person with no DM yet, `conversations open --member <member>` first | `conversation` from `open` |
 | Look up a person | `members resolve <name or email>` | `id` feeds `search --user`, `--dm`, and `conversations open --member` |

@@ -90,7 +90,7 @@ func TestHelpSubcommandIsInert(t *testing.T) {
 }
 
 // fullReads are the commands whose records have a full form.
-var fullReads = []string{"slack-cli messages history", "slack-cli messages get", "slack-cli threads replies"}
+var fullReads = []string{"slack-cli messages history", "slack-cli messages get", "slack-cli messages around", "slack-cli threads replies"}
 
 func TestEveryRunnableCommandDeclaresOutputMode(t *testing.T) {
 	root := NewRoot(Options{Deps: denyAllDependencies(t)})

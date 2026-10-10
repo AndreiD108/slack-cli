@@ -82,6 +82,20 @@ func TestReadCommands(t *testing.T) {
 	require.Len(t, history.Freshness, 1)
 	assert.Contains(t, []string{wire.FreshCurrent, wire.FreshStale, wire.FreshGap}, history.Freshness[0].State)
 
+	isReply := func(m wire.Message) bool { return m.TS == reply }
+	decodeDoc(t, l, &history, "messages", "history", general, "--since", reply, "--replies")
+	assert.True(t, slices.ContainsFunc(history.Items, isReply), "--replies: the reply is in a window that starts after its parent")
+	decodeDoc(t, l, &history, "messages", "history", general, "--since", reply)
+	assert.False(t, slices.ContainsFunc(history.Items, isReply), "plain history leaves the reply out")
+
+	var around wire.AroundReply
+	decodeDoc(t, l, &around, "messages", "around", general, reply)
+	assert.Equal(t, wire.ContainerThread, around.Container)
+	assert.Equal(t, parent, around.ThreadTS)
+	require.Len(t, around.Items, 2)
+	assert.Equal(t, parent, around.Items[0].TS, "the parent is the first item")
+	assert.True(t, around.Items[1].Anchor)
+
 	var got wire.MessageReply
 	decodeDoc(t, l, &got, "messages", "get", general, reply)
 	assert.Equal(t, "smoke reads "+l.RunID.Name("reply"), got.Message.Text)

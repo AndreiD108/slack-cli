@@ -39,6 +39,11 @@ func TestReadFailuresBeforeTheDaemon(t *testing.T) {
 		{args: []string{"messages", "history", "C1", "--since", "2026-04-05", "--until", "1712345678.5"}, class: "daemon", code: 8},
 		{args: []string{"messages", "get", "C1", "1712345678.000100"}, class: "daemon", code: 8},
 		{args: []string{"threads", "replies", "C1", "1712345678.000100"}, class: "daemon", code: 8},
+		{args: []string{"messages", "around", "C1", "1.2", "--before", "-1"}, class: "usage", code: 2, step: "messages around --help"},
+		{args: []string{"messages", "around", "C1", "1.2", "--after", "101"}, class: "usage", code: 2, step: "messages around --help"},
+		{args: []string{"messages", "around", "C1"}, class: "usage", code: 2},
+		{args: []string{"messages", "around", "C1", "1.2", "--before", "0", "--after", "100", "--full"}, class: "daemon", code: 8},
+		{args: []string{"messages", "history", "C1", "--replies"}, class: "daemon", code: 8},
 	} {
 		name := strings.Join(tc.args, " ")
 		r := e.run(tc.args...)
@@ -57,6 +62,7 @@ func TestReadHelpNamesFieldInputs(t *testing.T) {
 	for args, wants := range map[string][]string{
 		"messages history --help":         {"thread_ts", "threads replies", "messages get", "next_cursor", "freshness"},
 		"threads replies --help":          {"replies_pending", "parent"},
+		"messages around --help":          {"anchor", "container", "threads replies"},
 		"conversations list --help":       {"input to messages history", "--kind channel|private|dm|group_dm", "monitoring_override"},
 		"conversations monitoring --help": {"search --monitoring", "no consent code", "95% of at least 100"},
 		"members resolve --help":          {"never by position", "members get"},

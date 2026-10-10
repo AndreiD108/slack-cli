@@ -230,6 +230,20 @@ func TestSearchThroughDaemon(t *testing.T) {
 	assert.Equal(t, at(10), units[0].Parent.TS)
 	assert.Nil(t, units[1].Parent)
 
+	i := slices.IndexFunc(units[0].Messages, func(m wire.Message) bool { return strings.HasPrefix(m.Text, "kestrel") })
+	require.GreaterOrEqual(t, i, 0)
+	hit := units[0].Messages[i].TS
+	ar := e.run("messages", "around", "C1", hit, "--before", "2", "--after", "1")
+	require.Equal(t, 0, ar.code, ar.stderr)
+	var around wire.AroundReply
+	require.NoError(t, json.Unmarshal([]byte(ar.stdout), &around))
+	assert.Equal(t, wire.ContainerThread, around.Container, "the hit is a reply: its thread is the container")
+	assert.Equal(t, at(10), around.ThreadTS)
+	require.Len(t, around.Items, 4)
+	assert.Equal(t, []string{at(16), at(17), at(18), at(19)}, []string{around.Items[0].TS, around.Items[1].TS, around.Items[2].TS, around.Items[3].TS})
+	assert.Equal(t, hit, around.Items[2].TS)
+	assert.True(t, around.Items[2].Anchor)
+
 	require.Eventually(t, func() bool {
 		return slices.Contains(resultIDs(e.search("deploy", "--include-unjoined")), "C2")
 	}, 30*time.Second, 20*time.Millisecond, "the unjoined channel is rescanned and indexed")

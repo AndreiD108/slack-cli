@@ -4,22 +4,27 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 )
 
 // HistoryFilter pages a conversation's top-level messages, newest first:
 // thread parents, plain messages, and replies also sent to the channel.
-// Since and Until are inclusive; Before excludes the boundary. Tombstones
-// are left out.
+// Replies adds every thread reply, selected by its own ts. Since and Until
+// are inclusive; Before excludes the boundary. Tombstones are left out.
 type HistoryFilter struct {
-	Since  string
-	Until  string
-	Before string
-	Limit  int
+	Since   string
+	Until   string
+	Before  string
+	Limit   int
+	Replies bool
 }
 
 // History returns one page of a conversation's top-level messages.
 func (s *Store) History(ctx context.Context, team, conversation string, f HistoryFilter) ([]Message, error) {
-	q := messageListQuery + ` AND (thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')`
+	q := messageListQuery
+	if !f.Replies {
+		q += topLevel
+	}
 	args := []any{team, conversation}
 	if f.Since != "" {
 		q, args = q+" AND ts >= ?", append(args, f.Since)
@@ -40,6 +45,29 @@ func (s *Store) Replies(ctx context.Context, team, conversation, threadTS, after
 		team, conversation, threadTS, after, limit)
 }
 
+// Around returns the nearest stored messages older and newer than ts, each
+// oldest first and at most before and after long: within the thread
+// (parent included) when threadTS is set, else within the top level.
+// Tombstones are left out.
+func (s *Store) Around(ctx context.Context, team, conversation, ts, threadTS string, before, after int) (older, newer []Message, err error) {
+	q, args := messageListQuery+topLevel, []any{team, conversation}
+	if threadTS != "" {
+		q, args = messageListQuery+` AND (ts = ? OR thread_ts = ?)`, append(args, threadTS, threadTS)
+	}
+	if before > 0 {
+		if older, err = s.messages(ctx, q+` AND ts < ? ORDER BY ts DESC LIMIT ?`, append(args, ts, before)...); err != nil {
+			return nil, nil, err
+		}
+		slices.Reverse(older)
+	}
+	if after > 0 {
+		if newer, err = s.messages(ctx, q+` AND ts > ? ORDER BY ts LIMIT ?`, append(args, ts, after)...); err != nil {
+			return nil, nil, err
+		}
+	}
+	return older, newer, nil
+}
+
 // NewestTS returns the ts of the newest stored message of a conversation's
 // top level, or of a thread (parent included) when threadTS is set; "" when
 // none is stored.
@@ -47,7 +75,7 @@ func (s *Store) NewestTS(ctx context.Context, team, conversation, threadTS strin
 	q := `SELECT COALESCE(MAX(ts), '') FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0`
 	args := []any{team, conversation}
 	if threadTS == "" {
-		q += ` AND (thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')`
+		q += topLevel
 	} else {
 		q, args = q+` AND (ts = ? OR thread_ts = ?)`, append(args, threadTS, threadTS)
 	}

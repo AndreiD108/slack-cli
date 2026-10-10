@@ -38,7 +38,8 @@ checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx) / Checkp
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
-history_repo.go             History (top-level, newest first), Replies (after ts), NewestTS, Reactions, MessageFiles per message
+history_repo.go             History (top-level or with replies, newest first), Replies (after ts), Around, NewestTS, Reactions, MessageFiles
+history_repo_test.go        replies by their own ts in a window; Around per container, edges, tombstones
 membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 messages_repo.go            Message upsert/WriteMessage (idempotent on the content columns, edit order, revision), tombstones, children, ThreadTargets

@@ -10,18 +10,23 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// History answers `messages history`: top-level messages, newest first.
+// History answers `messages history`: top-level messages, newest first;
+// with Replies, thread replies too.
 func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wire.MessageList, error) {
 	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.MessageList{}, err
 	}
-	cur, err := cursor(q.Cursor, wire.CommandMessagesHistory, c.ID)
+	command := wire.CommandMessagesHistory
+	if q.Replies {
+		command = wire.CommandMessagesHistoryReplies
+	}
+	cur, err := cursor(q.Cursor, command, c.ID)
 	if err != nil {
 		return wire.MessageList{}, err
 	}
 	rows, err := r.Store.History(ctx, s.TeamID, c.ID, store.HistoryFilter{
-		Since: q.Since, Until: q.Until, Before: cur.After, Limit: q.Limit + 1,
+		Since: q.Since, Until: q.Until, Before: cur.After, Limit: q.Limit + 1, Replies: q.Replies,
 	})
 	if err != nil {
 		return wire.MessageList{}, err
@@ -33,7 +38,7 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	}
 	if more {
 		out.NextCursor = wire.Cursor{
-			Command: wire.CommandMessagesHistory, Scope: c.ID, After: rows[len(rows)-1].TS,
+			Command: command, Scope: c.ID, After: rows[len(rows)-1].TS,
 			Dir: wire.CursorOlder,
 		}.Encode()
 	}
@@ -42,7 +47,71 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 		return wire.MessageList{}, err
 	}
 	out.Freshness = []wire.Freshness{f}
+	if q.Replies {
+		pending, err := r.pendingThreads(ctx, s, c.ID, rows)
+		if err != nil {
+			return wire.MessageList{}, err
+		}
+		for _, thread := range pending {
+			out.Freshness = append(out.Freshness, wire.Freshness{
+				Scope: wire.ScopeThread, Conversation: c.ID, ThreadTS: thread, State: f.State, RepliesPending: true,
+			})
+		}
+	}
 	return out, nil
+}
+
+// pendingThreads returns, in page order, each distinct thread of the replies
+// in rows whose stored parent says Slack has replies not fetched yet.
+func (r *Reader) pendingThreads(ctx context.Context, s Scope, conversation string, rows []store.Message) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range rows {
+		if m.ThreadTS == "" || m.ThreadTS == m.TS || seen[m.ThreadTS] {
+			continue
+		}
+		seen[m.ThreadTS] = true
+		parent, err := r.Store.Message(ctx, s.TeamID, conversation, m.ThreadTS)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		pending, err := r.repliesPending(ctx, s, parent)
+		if err != nil {
+			return nil, err
+		}
+		if pending {
+			out = append(out, m.ThreadTS)
+		}
+	}
+	return out, nil
+}
+
+// repliesPending reports whether Slack has replies under parent that the
+// archive has not fetched: its latest_reply is past the replies checkpoint.
+func (r *Reader) repliesPending(ctx context.Context, s Scope, parent store.Message) (bool, error) {
+	if parent.LatestReply == "" {
+		return false, nil
+	}
+	fetched, _, err := r.Store.Checkpoint(ctx, s.TeamID, parent.Conversation, store.RepliesCheckpoint(parent.TS))
+	if err != nil {
+		return false, err
+	}
+	return store.CompareTS(parent.LatestReply, fetched) > 0, nil
+}
+
+// threadFreshness builds the thread block of parent: c's history block
+// scoped to the thread, with replies_pending.
+func (r *Reader) threadFreshness(ctx context.Context, s Scope, c store.Conversation, parent store.Message) (wire.Freshness, error) {
+	f, err := r.ConversationFreshness(ctx, s, c)
+	if err != nil {
+		return wire.Freshness{}, err
+	}
+	f.Scope, f.ThreadTS = wire.ScopeThread, parent.TS
+	f.RepliesPending, err = r.repliesPending(ctx, s, parent)
+	return f, err
 }
 
 // Message answers `messages get`: one message or reply; a deleted one is
@@ -107,16 +176,10 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 			Dir: wire.CursorNewer,
 		}.Encode()
 	}
-	f, err := r.ConversationFreshness(ctx, s, c)
+	f, err := r.threadFreshness(ctx, s, c, parent)
 	if err != nil {
 		return wire.MessageList{}, err
 	}
-	f.Scope, f.ThreadTS = wire.ScopeThread, parent.TS
-	fetched, _, err := r.Store.Checkpoint(ctx, s.TeamID, c.ID, store.RepliesCheckpoint(parent.TS))
-	if err != nil {
-		return wire.MessageList{}, err
-	}
-	f.RepliesPending = parent.LatestReply != "" && store.CompareTS(parent.LatestReply, fetched) > 0
 	if out.LastRead, err = r.lastRead(ctx, s, c.ID, parent.TS); err != nil {
 		return wire.MessageList{}, err
 	}

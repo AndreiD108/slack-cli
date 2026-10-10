@@ -1,6 +1,8 @@
 package content
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
@@ -29,9 +31,10 @@ to messages get); app: an app's unfurl (service names the app).` + command.FullH
 func messagesGroup(deps Deps) *cobra.Command {
 	g := command.Group("messages", "Read stored messages; send, reply, edit, delete",
 		`Read messages from the archive by conversation id (from `+"`conversations resolve`"+`).
-Thread replies are read with `+"`threads replies`"+`. send, reply, edit, and delete
+Thread replies are read with `+"`threads replies`"+`; around shows a message with its
+neighbours. send, reply, edit, and delete
 change Slack and need the consent code.`)
-	g.AddCommand(historyCmd(deps), messageGetCmd(deps),
+	g.AddCommand(historyCmd(deps), messageGetCmd(deps), aroundCmd(deps),
 		messageSendCmd(deps), messageReplyCmd(deps), messageEditCmd(deps), messageDeleteCmd(deps))
 	return g
 }
@@ -45,16 +48,23 @@ thread parents (reply_count > 0; read replies with threads replies), and
 replies also sent to the channel. Deleted messages are left out.
   --since, --until   inclusive bounds: a Slack ts, RFC 3339, or a date
                      (YYYY-MM-DD, UTC; --until covers the whole day)
+  --replies          also list thread replies whose own ts is in the
+                     bounds, interleaved by ts; a reply carries thread_ts.
+                     Use it to read a period of a conversation, such as a
+                     week of a DM. It lists stored replies only.
 Reply: items, next_cursor (older messages remain; pass it as --cursor with
-the same arguments), freshness of the conversation's history. An empty or
-short page in a scope that is not current, or with older_remaining true
-and --since before oldest_ts, may mean "not stored yet", not "none".` + messageFields + command.ReadsHelp,
+the same arguments), freshness: the conversation's history, then with
+--replies one thread block (thread_ts, replies_pending true) per thread on
+the page whose newer replies are not stored yet. An empty or short page in
+a scope that is not current, or with older_remaining true and --since
+before oldest_ts, may mean "not stored yet", not "none".` + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	var q wire.HistoryQuery
 	var since, until string
 	cmd.Flags().StringVar(&since, "since", "", "oldest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
+	cmd.Flags().BoolVar(&q.Replies, "replies", false, "also list thread replies posted within the bounds")
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
@@ -84,6 +94,46 @@ conversation's history. An unknown ts fails not_found.` + messageFields + comman
 	command.Finite(cmd, "message", func(cmd *cobra.Command, args []string) (any, error) {
 		q := wire.MessageQuery{Conversation: args[0], TS: args[1], Full: *full}
 		return command.Fetch[wire.MessageReply](cmd, deps.Daemon, wire.PathMessageGet, q.Values())
+	})
+	return cmd
+}
+
+func aroundCmd(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "around <conversation-id> <ts>",
+		Short: "Show a message with its nearest neighbours, oldest first",
+		Long: `Show the message at ts with its nearest stored neighbours, oldest first. Use
+it after a search hit to read what came just before and after; for a whole
+thread use threads replies. When ts is a thread reply, the neighbours come
+from its thread (the parent is the oldest one); otherwise from the
+conversation's top-level messages, as messages history lists them. Deleted
+messages are left out.
+  --before, --after   neighbours on each side, 0 to 100
+Reply: container (thread or top_level), thread_ts (when thread), before and
+after (neighbours found; fewer than asked means the stored edge), items (the
+message asked for has anchor true), freshness of the conversation's history,
+or of the thread when container is thread (replies_pending: Slack has
+replies not stored yet). A ts not stored, or deleted, fails not_found.` + messageFields + command.ReadsHelp,
+		Args: cobra.ExactArgs(2),
+	}
+	var q wire.AroundQuery
+	cmd.Flags().IntVar(&q.Before, "before", wire.DefaultAroundCount, "older neighbours to show")
+	cmd.Flags().IntVar(&q.After, "after", wire.DefaultAroundCount, "newer neighbours to show")
+	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		for _, f := range []struct {
+			name string
+			n    int
+		}{{"before", q.Before}, {"after", q.After}} {
+			if f.n < 0 || f.n > wire.MaxAroundCount {
+				return command.UsageError(cmd, fmt.Sprintf("--%s %d is not from 0 to %d", f.name, f.n, wire.MaxAroundCount))
+			}
+		}
+		return nil
+	}
+	full := command.AcceptFull(cmd)
+	command.Finite(cmd, "messages_around", func(cmd *cobra.Command, args []string) (any, error) {
+		q.Conversation, q.TS, q.Full = args[0], args[1], *full
+		return command.Fetch[wire.AroundReply](cmd, deps.Daemon, wire.PathMessagesAround, q.Values())
 	})
 	return cmd
 }
