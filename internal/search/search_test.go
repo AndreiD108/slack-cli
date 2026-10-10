@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"fmt"
 	"testing"
 
@@ -148,62 +149,101 @@ func TestSearchValidation(t *testing.T) {
 	assert.Equal(t, []string{"C1"}, convIDs(f.search(wire.SearchQuery{Query: "teapot", IncludeUnjoined: true})))
 }
 
-func TestSearchLimitAndTruncation(t *testing.T) {
+func TestSearchLimitKeepsBestUnits(t *testing.T) {
 	f := newFixture(t)
-	for d := range 5 {
+	for d := range 4 {
 		f.add(post("C1", at(d, 10), "U1", long("token")))
 	}
-	f.add(post("C2", at(0, 10), "U1", long("token")), post("C2", at(1, 10), "U1", long("token")))
+	f.add(post("P1", at(0, 10), "U1", long("token", "token", "token")), post("P1", at(1, 10), "U1", long("token")))
 	f.drain()
-	units := func(r wire.SearchResult) int {
-		n := 0
-		for _, c := range r.Results {
-			for _, w := range c.Weeks {
-				for _, d := range w.Days {
-					n += len(d.Units)
-				}
-			}
-		}
-		return n
-	}
 
 	r := f.search(wire.SearchQuery{Query: "token"})
-	assert.Equal(t, 5, units(r))
+	assert.Len(t, resultTS(r), 6)
 	assert.False(t, r.Truncated)
 	assert.Zero(t, r.Dropped)
 	assert.Equal(t, []string{}, r.RetrievalCapped)
 
-	r = f.search(wire.SearchQuery{Query: "token", Limit: 3})
-	assert.Equal(t, 3, units(r))
+	r = f.search(wire.SearchQuery{Query: "token", Limit: 1})
+	assert.Equal(t, []string{at(0, 10)}, resultTS(r))
+	assert.Equal(t, []string{"P1"}, convIDs(r), "the best unit, from either conversation")
+	assert.Equal(t, 5, r.Dropped, "the units past --limit")
 	assert.True(t, r.Truncated)
-	assert.Zero(t, r.Dropped)
-	assert.Equal(t, []string{"lexical"}, r.RetrievalCapped)
 
-	r = f.search(wire.SearchQuery{Query: "token", Limit: 3, IncludeUnjoined: true})
-	assert.Equal(t, 3, units(r))
-	assert.Equal(t, 2, r.Dropped, "joined 3 + unjoined 2 fused, capped at 3")
-	assert.True(t, r.Truncated)
+	r = f.search(wire.SearchQuery{Query: "token", Limit: 3})
+	assert.Len(t, resultTS(r), 3)
+	assert.Equal(t, "P1", convIDs(r)[0], "conversations ordered by their best kept unit")
+	assert.Equal(t, 3, r.Dropped)
+}
+
+func TestSearchLimitStillCuts(t *testing.T) {
+	f := newFixture(t)
+	for d := range 6 {
+		f.add(post("C1", at(d, 10), "U1", long("token")))
+	}
+	f.add(post("C1", at(6, 10), "U1", long("token", "zebra", "zebra")))
+	f.drain()
+
+	r := f.search(wire.SearchQuery{Query: "token zebra"})
+	assert.Equal(t, []string{at(6, 10)}, resultTS(r), "the common word alone scores under the floor")
+	assert.Equal(t, 6, r.Dropped)
+	limited := f.search(wire.SearchQuery{Query: "token zebra", Limit: 5})
+	assert.Equal(t, resultTS(r), resultTS(limited), "--limit does not lift the cut")
+	assert.Equal(t, 6, limited.Dropped)
+}
+
+func TestSearchLimitMovesParentPrelude(t *testing.T) {
+	f := newFixture(t)
+	msgs := []store.Message{post("C1", at(0, 0), "U1", long("opener"))}
+	for i := 1; i <= 25; i++ {
+		text := long("reply")
+		switch i {
+		case 1:
+			text = long("needle")
+		case 22:
+			text = long("needle", "needle", "needle")
+		}
+		msgs = append(msgs, reply("C1", at(0, 0), at(0, i), "U2", text))
+	}
+	f.add(msgs...)
+	f.drain()
+
+	units := f.search(wire.SearchQuery{Query: "needle"}).Results[0].Weeks[0].Days[0].Units
+	require.Len(t, units, 2)
+	assert.Equal(t, 1, units[0].Position.From, "the first unit holds the parent")
+	assert.Nil(t, units[0].Parent)
+	assert.Nil(t, units[1].Parent)
+
+	_, _, u := only(t, f.search(wire.SearchQuery{Query: "needle", Limit: 1}))
+	assert.Contains(t, tsOf(u.Messages), at(0, 22), "the stronger passage is kept")
+	require.NotNil(t, u.Parent, "the unit holding the parent was cut: the kept one carries it")
+	assert.Equal(t, at(0, 0), u.Parent.TS)
 }
 
 func TestSearchNoMatchCoverage(t *testing.T) {
 	f := newFixture(t)
+	// scopes names each block: its conversation, or its count when summarized.
 	scopes := func(r wire.SearchResult) []string {
 		out := []string{}
 		for _, b := range r.Freshness {
 			assert.Equal(t, wire.ScopeConversation, b.Scope)
-			out = append(out, b.Conversation)
+			out = append(out, cmp.Or(b.Conversation, fmt.Sprint(b.Count)))
 		}
 		return out
 	}
 	r := f.search(wire.SearchQuery{Query: "absent"})
 	assert.Equal(t, wire.SearchNoMatch, r.Status)
 	assert.Equal(t, []wire.SearchConversation{}, r.Results)
-	assert.ElementsMatch(t, []string{"C1", "P1", "D1", "G1"}, scopes(r))
+	assert.Equal(t, []string{"4"}, scopes(r), "the whole scope in one block")
 
-	assert.ElementsMatch(t, []string{"C1", "C2", "P1", "D1", "G1"}, scopes(f.search(wire.SearchQuery{Query: "absent", IncludeUnjoined: true})))
-	assert.ElementsMatch(t, []string{"D1"}, scopes(f.search(wire.SearchQuery{Query: "absent", Kinds: []string{"dm"}})))
-	assert.ElementsMatch(t, []string{"P1"}, scopes(f.search(wire.SearchQuery{Query: "absent", Channels: []string{"secret"}})))
+	assert.Equal(t, []string{"5"}, scopes(f.search(wire.SearchQuery{Query: "absent", IncludeUnjoined: true})))
+	assert.Equal(t, []string{"D1"}, scopes(f.search(wire.SearchQuery{Query: "absent", Kinds: []string{"dm"}})), "one: as is")
+	assert.Equal(t, []string{"P1"}, scopes(f.search(wire.SearchQuery{Query: "absent", Channels: []string{"secret"}})))
 	assert.Equal(t, []string{}, scopes(f.search(wire.SearchQuery{Query: "absent", Channels: []string{"general"}, DMs: []string{"bob"}})))
+
+	f.add(post("C1", at(0, 10), "U1", long("lantern")))
+	f.drain()
+	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"general", "secret", "random"}, IncludeUnjoined: true})
+	assert.Equal(t, []string{"C1", "2"}, scopes(r), "result blocks whole, the named rest summarized")
 }
 
 func TestSearchFooters(t *testing.T) {

@@ -21,13 +21,27 @@ import (
 // top-level messages of the run's days. members are the chunks' messages;
 // the rest of the span is padding.
 type unit struct {
+	conv     string
 	kind     string
 	threadTS string
 	seq      []string
 	i, j     int // padded span, inclusive
 	of       int // container length: the thread, or the run's days through its last
 	members  map[string]bool
+	score    float64 // the best score among its chunks
+	pos      int     // the best fused position among its chunks
 }
+
+// scored is a hit chunk's members with its score and fused position.
+type scored struct {
+	thread  string // thread ts; "" for a timeline chunk
+	members []string
+	score   float64
+	pos     int
+}
+
+// byRank orders units best first: higher score, then earlier fused position.
+func byRank(a, b unit) int { return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.pos, b.pos)) }
 
 func (u unit) anchor() string {
 	if u.kind == wire.UnitThread {
@@ -54,19 +68,40 @@ func cut(text string) string {
 	return string(r[:cutKeep]) + fmt.Sprintf(" [… %d chars omitted …] ", len(r)-2*cutKeep) + string(r[len(r)-cutKeep:])
 }
 
-// group lays the kept hits out as conversations (ordered by their best
-// hit), then weeks, days, and units, oldest first.
+// group builds the hits' units, keeps the best limit of them (0: all), and
+// lays them out as conversations (ordered by their best kept unit), then
+// weeks, days, and units, oldest first. left counts the units left out.
 func (s *Searcher) group(ctx context.Context, sc reads.Scope, hits []Hit, chunks map[int64]chunk,
-	convs map[string]store.Conversation,
-) ([]wire.SearchConversation, error) {
-	var order []string
-	byConv := map[string][]chunk{}
-	for _, h := range hits {
+	convs map[string]store.Conversation, limit int,
+) (out []wire.SearchConversation, left int, err error) {
+	byConv := map[string][]scored{}
+	for pos, h := range hits {
 		c := chunks[h.ChunkID]
-		if _, ok := byConv[c.Conversation]; !ok {
-			order = append(order, c.Conversation)
+		hit := scored{members: c.Members, score: h.Score, pos: pos}
+		if c.Container == "thread" {
+			hit.thread = c.ThreadTS
 		}
-		byConv[c.Conversation] = append(byConv[c.Conversation], c)
+		byConv[c.Conversation] = append(byConv[c.Conversation], hit)
+	}
+	var all []unit
+	for id, hit := range byConv {
+		units, err := s.units(ctx, sc.TeamID, id, hit)
+		if err != nil {
+			return nil, 0, err
+		}
+		all = append(all, units...)
+	}
+	slices.SortFunc(all, byRank)
+	if limit > 0 && len(all) > limit {
+		left, all = len(all)-limit, all[:limit]
+	}
+	var order []string
+	kept := map[string][]unit{}
+	for _, u := range all {
+		if _, ok := kept[u.conv]; !ok {
+			order = append(order, u.conv)
+		}
+		kept[u.conv] = append(kept[u.conv], u)
 	}
 	rows := make([]store.Conversation, len(order))
 	for i, id := range order {
@@ -74,17 +109,12 @@ func (s *Searcher) group(ctx context.Context, sc reads.Scope, hits []Hit, chunks
 	}
 	recs, err := s.Reads.ConversationRecords(ctx, sc, rows)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []wire.SearchConversation
 	for i, id := range order {
-		units, err := s.units(ctx, sc.TeamID, id, byConv[id])
+		weeks, err := s.layout(ctx, sc, id, kept[id])
 		if err != nil {
-			return nil, err
-		}
-		weeks, err := s.layout(ctx, sc, id, units)
-		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(weeks) > 0 {
 			out = append(out, wire.SearchConversation{
@@ -92,21 +122,21 @@ func (s *Searcher) group(ctx context.Context, sc reads.Scope, hits []Hit, chunks
 			})
 		}
 	}
-	return out, nil
+	return out, left, nil
 }
 
 // units lays a conversation's hit chunks on their containers: threads, and
 // runs grouped by the day their first member is on.
-func (s *Searcher) units(ctx context.Context, team, conv string, hit []chunk) ([]unit, error) {
-	threads := map[string][][]string{}
-	runDays := map[string][][]string{}
+func (s *Searcher) units(ctx context.Context, team, conv string, hit []scored) ([]unit, error) {
+	threads := map[string][]scored{}
+	runDays := map[string][]scored{}
 	for _, c := range hit {
-		if c.Container == "thread" {
-			threads[c.ThreadTS] = append(threads[c.ThreadTS], c.Members)
+		if c.thread != "" {
+			threads[c.thread] = append(threads[c.thread], c)
 			continue
 		}
-		day := dayOf(c.Members[0])
-		runDays[day] = append(runDays[day], c.Members)
+		day := dayOf(c.members[0])
+		runDays[day] = append(runDays[day], c)
 	}
 	var out []unit
 	for _, thread := range slices.Sorted(maps.Keys(threads)) {
@@ -115,12 +145,12 @@ func (s *Searcher) units(ctx context.Context, team, conv string, hit []chunk) ([
 			return nil, err
 		}
 		last := func(int) int { return len(seq) - 1 }
-		out = append(out, spans(unit{kind: wire.UnitThread, threadTS: thread, seq: seq}, threads[thread], last)...)
+		out = append(out, spans(unit{conv: conv, kind: wire.UnitThread, threadTS: thread, seq: seq}, threads[thread], last)...)
 	}
 	for _, day := range slices.Sorted(maps.Keys(runDays)) {
 		end := ""
-		for _, members := range runDays[day] {
-			end = max(end, dayEnd(dayOf(members[len(members)-1])))
+		for _, c := range runDays[day] {
+			end = max(end, dayEnd(dayOf(c.members[len(c.members)-1])))
 		}
 		seq, err := s.Reads.Store.TopLevelTS(ctx, team, conv, dayStart(day), end)
 		if err != nil {
@@ -129,17 +159,19 @@ func (s *Searcher) units(ctx context.Context, team, conv string, hit []chunk) ([
 		// A run can end on a later day; its after padding stays within the
 		// day it ends on.
 		dayLast := func(j int) int { return sort.SearchStrings(seq, dayEnd(dayOf(seq[j]))+"\x00") - 1 }
-		out = append(out, spans(unit{kind: wire.UnitRun, seq: seq}, runDays[day], dayLast)...)
+		out = append(out, spans(unit{conv: conv, kind: wire.UnitRun, seq: seq}, runDays[day], dayLast)...)
 	}
 	return out, nil
 }
 
 // spans pads each chunk's members on base's sequence, then merges spans
-// that overlap or touch. last(j) is the furthest index padding after j may
-// reach; last of a span's end is its container's last index.
-func spans(base unit, chunks [][]string, last func(j int) int) []unit {
+// that overlap or touch; a merged span ranks as its best chunk. last(j) is
+// the furthest index padding after j may reach; last of a span's end is its
+// container's last index.
+func spans(base unit, chunks []scored, last func(j int) int) []unit {
 	var out []unit
-	for _, members := range chunks {
+	for _, c := range chunks {
+		members := c.members
 		i, j := locate(base.seq, members[0], members[len(members)-1])
 		set := map[string]bool{}
 		for _, ts := range members {
@@ -152,6 +184,7 @@ func spans(base unit, chunks [][]string, last func(j int) int) []unit {
 		}
 		u := base
 		u.i, u.j, u.members = max(0, i-pad(len(set))), min(last(j), j+pad(len(set))), set
+		u.score, u.pos = c.score, c.pos
 		out = append(out, u)
 	}
 	slices.SortFunc(out, func(a, b unit) int { return cmp.Or(cmp.Compare(a.i, b.i), cmp.Compare(a.j, b.j)) })
@@ -161,6 +194,9 @@ func spans(base unit, chunks [][]string, last func(j int) int) []unit {
 			prev := &merged[n-1]
 			prev.j = max(prev.j, u.j)
 			maps.Copy(prev.members, u.members)
+			if byRank(u, *prev) < 0 {
+				prev.score, prev.pos = u.score, u.pos
+			}
 			continue
 		}
 		merged = append(merged, u)

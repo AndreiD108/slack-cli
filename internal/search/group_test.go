@@ -169,9 +169,16 @@ func TestSpans(t *testing.T) {
 		return members(out...)
 	}
 	last := func(int) int { return len(seq) - 1 }
+	hits := func(chunks [][]string) []scored {
+		out := make([]scored, len(chunks))
+		for k, m := range chunks {
+			out[k] = scored{members: m, score: 1 / float64(k+1), pos: k}
+		}
+		return out
+	}
 	span := func(chunks [][]string, last func(int) int) [][3]int {
 		var out [][3]int
-		for _, u := range spans(unit{kind: wire.UnitThread, seq: seq}, chunks, last) {
+		for _, u := range spans(unit{kind: wire.UnitThread, seq: seq}, hits(chunks), last) {
 			out = append(out, [3]int{u.i, u.j, u.of})
 		}
 		return out
@@ -182,10 +189,12 @@ func TestSpans(t *testing.T) {
 	assert.Equal(t, [][3]int{{1, 5, 30}, {23, 27, 30}}, span([][]string{members(25), members(3)}, last),
 		"far apart: two spans, sorted")
 	assert.Equal(t, [][3]int{{3, 7, 30}, {9, 13, 30}}, span([][]string{members(5), members(11)}, last), "a gap of one")
-	got := spans(unit{kind: wire.UnitThread, seq: seq}, [][]string{members(5), members(10)}, last)
+	got := spans(unit{kind: wire.UnitThread, seq: seq}, hits([][]string{members(10), members(5)}), last)
 	require.Len(t, got, 1, "touching spans merge")
 	assert.Equal(t, [2]int{3, 12}, [2]int{got[0].i, got[0].j})
 	assert.Equal(t, map[string]bool{seq[5]: true, seq[10]: true}, got[0].members, "the member union")
+	assert.Equal(t, [2]float64{1, 0}, [2]float64{got[0].score, float64(got[0].pos)},
+		"a merged span ranks as its best chunk, here the later one")
 	assert.Empty(t, span([][]string{{at(5, 0)}}, last), "members no longer stored")
 
 	// Two days: 0..9 and 10..29; padding after stays within the end day.

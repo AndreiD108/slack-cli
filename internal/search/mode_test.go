@@ -115,7 +115,10 @@ func TestSemanticModeScoresBySimilarity(t *testing.T) {
 	assert.Equal(t, 2, r.Dropped, "a negative similarity is no match, not a drop")
 
 	r = f.search(wire.SearchQuery{Query: "meaning", Mode: wire.SearchSemantic, Limit: 10})
-	assert.Len(t, resultTS(r), 5, "untrimmed with --limit, the unrelated vector still out")
+	assert.Equal(t, []string{at(0, 10), at(1, 10), at(2, 10)}, resultTS(r), "--limit does not lift the knee")
+	r = f.search(wire.SearchQuery{Query: "meaning", Mode: wire.SearchSemantic, Limit: 1})
+	assert.Equal(t, []string{at(0, 10)}, resultTS(r), "the nearest unit")
+	assert.Equal(t, 4, r.Dropped, "2 under the knee, 2 units past --limit")
 
 	for i := range hits {
 		hits[i].Distance = 1

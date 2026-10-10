@@ -80,8 +80,9 @@ func TestFusionThroughVectorAddon(t *testing.T) {
 	assert.Empty(t, r.Footers)
 
 	r = f.search(wire.SearchQuery{Query: "deploy", Limit: 2})
-	assert.Equal(t, []string{"C1", "P1"}, convIDs(r))
-	assert.Equal(t, []string{"lexical", "dense"}, r.RetrievalCapped)
+	assert.Equal(t, []string{"C1", "P1"}, convIDs(r), "--limit 2: the two best units, both legs agreeing")
+	assert.Equal(t, 2, r.Dropped, "the dense-only units past --limit")
+	assert.Empty(t, r.RetrievalCapped, "--limit does not set the candidate count")
 }
 
 // chunkIDs lists the chunk ids the dense leg returns for text over every tier.

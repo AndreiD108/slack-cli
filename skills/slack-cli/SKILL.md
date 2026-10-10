@@ -80,6 +80,8 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
   until it is done). Changes made during the downtime to anything older than that are not recovered.
 - Public channels the login has not joined have `partial_by_design: true`: no live updates, read
   again about once a day (`rescanned_at`).
+- A `conversation` block with `count` and no `conversation` stands for that many conversations at
+  once; each of its fields holds for every one of them (the worst state, the latest `oldest_ts`).
 - `slack-cli sync status` shows overall progress per login (`--format prose` when the user wants
   to read it; `--pretty` is a view for a human under `watch`). When a scope is not `current`, tell the user "not found in what is stored so far",
   not "it does not exist". Never wait or poll for sync
@@ -142,12 +144,16 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   `[… N chars omitted …]` is a neighbour cut short; `messages get` has it whole.
 - Search locates; to read what was said, read the thread with `threads replies <conversation>
   <thread_ts>`.
-- Without `--limit`, at most 100 matches are ranked and cut where relevance drops sharply.
-  `--limit N` returns the best N with no cut.
-- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed, and passages
-  where no single message meets every filter.
-  `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a larger
-  `--limit` or a tighter filter.
+- Results are cut where relevance drops sharply; `--limit N` keeps the best N units of what
+  remains.
+- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed, units
+  past `--limit`, and passages where no single message meets every filter; narrow the query (a
+  channel, a user, dates) to see them.
+  `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a
+  tighter filter.
+- `freshness` has a block per result conversation. The conversations a filter named without a
+  result (with no results, every searched conversation) share one block with `count`; a single one
+  keeps its own block.
 - `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say
   where), or `no_match`. Footers: `hydrating` (`count` conversations are not current or not fully
   indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based

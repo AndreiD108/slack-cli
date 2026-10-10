@@ -34,8 +34,8 @@ nearest first, and fails usage without the vector addon or with
 --monitoring. Author names are part of the searched text, so a person's
 name also matches every message they wrote: narrow a name search with
 --dm, --channel, or --all and a second word. --all keeps only passages
-holding every word; semantic matches are filtered after their candidates
-(100, or --limit) are fetched, so fewer may return. --mode keyword --all
+holding every word; semantic matches are filtered after their 100
+candidates are fetched, so fewer may return. --mode keyword --all
 is the exact search.
 
 Scope: by default every joined channel, private channel (left ones too),
@@ -68,8 +68,9 @@ Members are an id, handle, display name, real name, or email, matched
 exactly; an unknown name fails not_found, an ambiguous one fails usage with
 details.candidates.
 
-Result count: without --limit, up to 100 candidates are ranked and trimmed
-where relevance drops sharply. --limit N returns the best N, untrimmed.
+Result count: results are cut where relevance drops sharply; --limit N
+keeps the best N units of what remains. dropped tells you the cut removed
+matches; narrow the query (a channel, a user, dates) to see them.
 
 Reply:
   status            ok; degraded: results, but a match may be missing right
@@ -114,17 +115,20 @@ Reply:
                     missing). The last two have empty conversations: they
                     concern every one
   truncated         true when dropped > 0 or retrieval_capped is not empty
-  dropped           matches left out by the cap or the relevance cut, or
-                    because no single message in them meets every filter
-                    (--user, --since, --until) and, for a keyword match,
-                    holds a query word
+  dropped           matches left out by the 100-match cap or the
+                    relevance cut, units past --limit, and matches where no
+                    single message meets every filter (--user, --since,
+                    --until) and, for a keyword match, holds a query word
   retrieval_capped  "lexical", "dense": legs that reached their candidate
-                    count: more matches may exist; rerun with a larger
-                    --limit or a tighter filter
-  freshness         a conversation block per result conversation and per
-                    conversation a filter named; with no results, for every
-                    conversation searched, so "no match" and "not stored yet"
-                    stay distinguishable
+                    count: more matches may exist; rerun with a tighter
+                    filter
+  freshness         a conversation block per result conversation. The
+                    conversations a filter named without a result (with no
+                    results, every conversation searched, so "no match" and
+                    "not stored yet" stay distinguishable) share one block
+                    with count and no conversation: each field holds for
+                    all count of them (worst state, latest oldest_ts); a
+                    single one keeps its own block
   query_duration_ms
 
 To reply to a hit: ` + "`messages reply <conversation> <thread_ts>`" + `, with the
@@ -151,7 +155,7 @@ func NewCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringVar(&until, "until", "", "newest message: Slack ts, unix seconds, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().BoolVar(&q.IncludeUnjoined, "include-unjoined", false, "also search public channels the login is not in")
 	cmd.Flags().BoolVar(&q.Monitoring, "monitoring", false, "search only monitoring conversations (alert feeds), keyword only")
-	cmd.Flags().IntVar(&q.Limit, "limit", 0, "return the best N matches, untrimmed (default: up to 100, trimmed)")
+	cmd.Flags().IntVar(&q.Limit, "limit", 0, "keep the best N result units after the relevance cut (default: all)")
 	cmd.Flags().StringVar(&q.Mode, "mode", wire.SearchHybrid, "hybrid, keyword (words only), or semantic (meaning only)")
 	cmd.Flags().BoolVar(&q.All, "all", false, "require every query word in a match")
 	command.FiniteProse(cmd, "search", func(cmd *cobra.Command, args []string) (wire.SearchResult, error) {

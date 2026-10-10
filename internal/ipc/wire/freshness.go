@@ -26,8 +26,11 @@ const (
 type Freshness struct {
 	Scope        string `json:"scope"`
 	Conversation string `json:"conversation,omitempty"`
-	ThreadTS     string `json:"thread_ts,omitempty"`
-	State        string `json:"state"`
+	// Count: a block without conversation and with count summarizes count
+	// searched conversations with no result; each field holds for all of them.
+	Count    int    `json:"count,omitempty"`
+	ThreadTS string `json:"thread_ts,omitempty"`
+	State    string `json:"state"`
 	// Reason explains partial: left_private (a private channel the login
 	// left), not_member (Slack refuses an unjoined channel's history),
 	// plan_limit (the workspace plan may hide older history).

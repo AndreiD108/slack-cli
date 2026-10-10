@@ -116,6 +116,12 @@ func (e *daemonEnv) search(args ...string) wire.SearchResult {
 	return out
 }
 
+// withoutBounds clears a block's ts and time fields, which vary per run.
+func withoutBounds(f wire.Freshness) wire.Freshness {
+	f.OldestTS, f.NewestTS, f.ReconciledAt, f.HistoryFloorTS, f.OlderRemaining = "", "", "", "", nil
+	return f
+}
+
 func resultIDs(r wire.SearchResult) []string {
 	out := []string{}
 	for _, c := range r.Results {
@@ -133,6 +139,13 @@ func TestSearchThroughDaemon(t *testing.T) {
 	ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true, Created: now.Add(-48 * time.Hour).Unix()})
 	ws.AddConversation(fakeslack.SimConversation{ID: "C2", Name: "elsewhere", Kind: "channel", Created: now.Add(-48 * time.Hour).Unix()})
 	ws.AddConversation(fakeslack.SimConversation{ID: "D1", Kind: "im", Peer: "U0PEER"})
+	ws.AddUser("U0THIRD")
+	for _, g := range []string{"G1", "G2", "G3"} {
+		ws.AddConversation(fakeslack.SimConversation{
+			ID: g, Name: "mpdm-self--peer--third-" + g, Kind: "mpim", Members: []string{"U0SELF", "U0PEER", "U0THIRD"},
+			Created: now.Add(-48 * time.Hour).Unix(),
+		})
+	}
 	base := now.Add(-time.Hour).Unix()
 	at := func(i int) string { return fmt.Sprintf("%d.%06d", base+int64(i), 100) }
 	ws.Post("C1", fakeslack.SimMessage{TS: at(0), User: "U0PEER", Text: "the deploy failed on stage"})
@@ -141,6 +154,8 @@ func TestSearchThroughDaemon(t *testing.T) {
 	ws.Reply("C1", at(2), fakeslack.SimMessage{TS: at(3), User: "U0SELF", Text: "rollback of the deploy is done"})
 	ws.Post("C2", fakeslack.SimMessage{TS: at(4), User: "U0PEER", Text: "deploy notes for elsewhere"})
 	ws.Post("D1", fakeslack.SimMessage{TS: at(5), User: "U0PEER", Text: "can you deploy later"})
+	ws.Post("G1", fakeslack.SimMessage{TS: at(6), User: "U0PEER", Text: "an osprey over the lake"})
+	ws.Post("G2", fakeslack.SimMessage{TS: at(7), User: "U0THIRD", Text: "lunch at noon"})
 	// A long thread with two hits far apart; each reply is long enough to
 	// stand alone, so the passages are 14 replies apart.
 	filler := strings.Repeat(" filler", 110)
@@ -221,11 +236,21 @@ func TestSearchThroughDaemon(t *testing.T) {
 
 	none := e.search("zebra")
 	assert.Equal(t, wire.SearchNoMatch, none.Status)
-	var scope []string
-	for _, f := range none.Freshness {
-		scope = append(scope, f.Conversation)
-	}
-	assert.ElementsMatch(t, []string{"C1", "D1"}, scope, "no match still reports the searched scope's coverage")
+	require.Len(t, none.Freshness, 1, "no match still reports the searched scope's coverage, in one block")
+	assert.Equal(t, 5, none.Freshness[0].Count, "C1, D1, G1, G2, G3")
+	assert.Empty(t, none.Freshness[0].Conversation)
+
+	var dm wire.SearchResult
+	require.Eventually(t, func() bool {
+		dm = e.search("osprey", "--dm", "U0PEER")
+		return dm.Status == wire.SearchOK
+	}, 30*time.Second, 20*time.Millisecond, "the group DMs synced and indexed")
+	assert.Equal(t, []string{"G1"}, resultIDs(dm))
+	require.Len(t, dm.Freshness, 2)
+	assert.Equal(t, "G1", dm.Freshness[0].Conversation, "a result conversation keeps its block")
+	assert.Equal(t, wire.Freshness{Scope: wire.ScopeConversation, Count: 3, State: wire.FreshCurrent},
+		withoutBounds(dm.Freshness[1]), "D1, G2, G3 in one block")
+	assert.NotEmpty(t, dm.Freshness[1].OldestTS, "every member has stored history")
 
 	only := e.search("deploy", "--channel", "#general", "--user", "U0PEER")
 	assert.Equal(t, []string{"C1"}, resultIDs(only))

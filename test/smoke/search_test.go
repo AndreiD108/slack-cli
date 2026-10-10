@@ -22,7 +22,8 @@ import (
 // word to a run-id channel, then searches for the word once it is indexed:
 // plain, by --channel, by --user, and by --since/--until. Each search finds
 // the three messages grouped under the channel as a thread and a run; a
-// filter that excludes them is no_match with the filtered scope's freshness.
+// filter that excludes them is no_match with the filtered scope's freshness
+// in one summary block; --limit 1 keeps one unit.
 func TestSearch(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
@@ -109,13 +110,37 @@ func TestSearch(t *testing.T) {
 
 	sec, err := strconv.ParseFloat(parent, 64)
 	require.NoError(t, err)
+	// A fresh value per decode: decoding into a used one keeps fields the
+	// summary block omits, such as conversation.
+	res = wire.SearchResult{}
 	decodeDoc(t, l, &res, "search", word, "--until", strconv.FormatInt(int64(sec)-1, 10))
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--until before the posts")
 	assert.Empty(t, res.Results)
-	assert.Contains(t, freshnessConversations(res), id, "no_match reports the searched scope")
+	require.Len(t, res.Freshness, 1, "no_match reports the searched scope in one block")
+	assert.Greater(t, res.Freshness[0].Count, 1)
+	assert.Empty(t, res.Freshness[0].Conversation)
 	decodeDoc(t, l, &res, "search", word, "--channel", general)
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--channel general")
 	assert.Equal(t, []string{general}, freshnessConversations(res))
+
+	// The workspace has one human member, so no --dm names two direct
+	// conversations; --kind dm searches every DM, none holding the word.
+	var dms int
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM conversations WHERE team_id = ? AND kind = 'dm'`, harness.TeamID).Scan(&dms))
+	require.GreaterOrEqual(t, dms, 2, "the smoke workspace has the self, Slackbot, and Slack DMs")
+	res = wire.SearchResult{}
+	decodeDoc(t, l, &res, "search", word, "--kind", "dm")
+	assert.Equal(t, wire.SearchNoMatch, res.Status, "--kind dm")
+	require.Len(t, res.Freshness, 1, "--kind dm: one block for the DMs")
+	assert.Equal(t, dms, res.Freshness[0].Count)
+	assert.Empty(t, res.Freshness[0].Conversation)
+
+	res = wire.SearchResult{}
+	decodeDoc(t, l, &res, "search", word, "--limit", "1")
+	assert.Len(t, units(res), 1, "--limit 1: the best unit")
+	assert.Positive(t, res.Dropped, "the other unit counts as dropped")
+	assert.True(t, res.Truncated)
 
 	decodeDoc(t, l, &res, "search", word, "--mode", "keyword")
 	assertFound(res, "--mode keyword")

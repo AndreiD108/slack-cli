@@ -12,16 +12,16 @@ import (
 // PathSearch is the search route; it acts for the X-Slack-CLI-Login login.
 const PathSearch = "/v1/search" // SearchQuery
 
-// DefaultSearchLimit is the per-leg candidate count and the cap on chunks
-// entering trimming when --limit is not given.
+// DefaultSearchLimit is the per-leg candidate count and the cap on fused
+// chunks entering the relevance cut; internal, not what Limit sets.
 const DefaultSearchLimit = 100
 
 // SearchQuery is one search. Entries within a list are alternatives; lists
 // combine with AND. Channels and DMs are resolved by the daemon: Channels
 // name conversations (id, name, #name, @member), DMs name members whose DM
 // and group DM conversations qualify. Since and Until are Slack ts bounds.
-// Limit 0 means the default with knee trimming; a set Limit returns the best
-// Limit chunks untrimmed. Monitoring searches the monitoring tier alone, by
+// Results are always cut where relevance drops sharply; Limit, when set,
+// keeps the best Limit units of what remains. Monitoring searches the monitoring tier alone, by
 // keyword only; it excludes IncludeUnjoined. Mode picks the retrieval legs
 // ("" is hybrid); All requires every query term in a chunk.
 type SearchQuery struct {
@@ -99,7 +99,7 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 	if s := v.Get("limit"); s != "" {
 		if q.Limit, err = strconv.Atoi(s); err != nil || q.Limit < 1 {
 			return q, failure.New(failure.Usage, fmt.Sprintf("limit %q is not a positive number", s),
-				"pass --limit 1 or more, or leave it out for knee-trimmed results")
+				"pass --limit 1 or more, or leave it out for every result past the relevance cut")
 		}
 	}
 	if q.Mode = v.Get("mode"); q.Mode != "" && !slices.Contains(SearchModes, q.Mode) {
@@ -154,14 +154,16 @@ type SearchResult struct {
 	Footers []SearchFooter       `json:"footers"`
 	// Truncated is true when Dropped > 0 or RetrievalCapped is not empty.
 	Truncated bool `json:"truncated"`
-	// Dropped counts matching chunks left out by the cap or the knee.
+	// Dropped counts matching chunks the cap, the knee, or the message filter
+	// removed, plus units past Limit.
 	Dropped int `json:"dropped"`
 	// RetrievalCapped lists the legs (lexical, dense) that returned their
 	// full candidate count: more matches may exist.
 	RetrievalCapped []string `json:"retrieval_capped"`
-	// Freshness has a conversation block for each result conversation and
-	// each conversation a filter named; with no results, for every
-	// conversation in the filtered scope.
+	// Freshness has a conversation block for each result conversation; the
+	// conversations a filter named without a result (with no results, every
+	// conversation in the filtered scope) share one block with Count, or keep
+	// their own when there is one.
 	Freshness       []Freshness `json:"freshness"`
 	QueryDurationMS int64       `json:"query_duration_ms"`
 }

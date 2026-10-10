@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -116,7 +117,7 @@ func TestDenseCapped(t *testing.T) {
 	f := newFixture(t)
 	f.add(post("C1", at(0, 10), "U2", long("deploy")), post("C1", at(1, 10), "U2", long("rollout")))
 	f.drain()
-	f.s.Dense = &fakeDense{res: vector.Result{Hits: []vector.Hit{f.chunkOf("C1", at(1, 10))}}}
+	f.s.Dense = &fakeDense{res: vector.Result{Hits: slices.Repeat([]vector.Hit{f.chunkOf("C1", at(1, 10))}, wire.DefaultSearchLimit)}}
 	r := f.search(wire.SearchQuery{Query: "unmatched", Limit: 1})
 	assert.Equal(t, []string{"dense"}, r.RetrievalCapped, "the dense leg returned its full count")
 	assert.True(t, r.Truncated)

@@ -21,18 +21,15 @@ type Searcher struct {
 }
 
 // Search runs q for the login in sc: retrieve per leg, validate, sieve,
-// fuse, cap, trim with the knee (unless q.Limit is set), group, and report
-// how far the searched conversations can be trusted.
+// fuse, cap, trim with the knee, group, keep the best q.Limit units (0: all),
+// and report how far the searched conversations can be trusted.
 func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (wire.SearchResult, error) {
 	start := time.Now()
 	p, err := s.plan(ctx, sc, q)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
-	limit := q.Limit
-	if limit == 0 {
-		limit = wire.DefaultSearchLimit
-	}
+	limit := wire.DefaultSearchLimit
 	out := wire.SearchResult{Tiers: p.tierList(), Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
 	chunks := map[int64]chunk{}
 	convs := map[string]store.Conversation{}
@@ -68,23 +65,21 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	if len(fused) > limit {
 		out.Dropped, fused = out.Dropped+len(fused)-limit, fused[:limit]
 	}
-	if q.Limit == 0 {
-		scores := make([]float64, len(fused))
-		for i, h := range fused {
-			scores[i] = h.Score
-		}
-		keep := Trim(scores, knee)
-		out.Dropped += len(fused) - len(keep)
-		kept := make([]Hit, len(keep))
-		for i, k := range keep {
-			kept[i] = fused[k]
-		}
-		fused = kept
+	scores := make([]float64, len(fused))
+	for i, h := range fused {
+		scores[i] = h.Score
 	}
-	results, err := s.group(ctx, sc, fused, chunks, convs)
+	keep := Trim(scores, knee)
+	out.Dropped += len(fused) - len(keep)
+	kept := make([]Hit, len(keep))
+	for i, k := range keep {
+		kept[i] = fused[k]
+	}
+	results, left, err := s.group(ctx, sc, kept, chunks, convs, q.Limit)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
+	out.Dropped += left
 	out.Results = append(out.Results, results...)
 	out.Truncated = out.Dropped > 0 || len(out.RetrievalCapped) > 0
 	if err := s.outcome(ctx, sc, p, addon, &out); err != nil {
@@ -146,8 +141,9 @@ func rescore(kept []Hit, cands []index.Candidate) []Hit {
 // every conversation in the filtered scope that may hide a match right now,
 // since any of them may; addon footers from the dense leg follow it. A past
 // outage leaves no mark: a conversation reconciled since is current.
-// Freshness blocks cover the result conversations and those a filter named;
-// with no results, the whole scope.
+// Each result conversation gets its freshness block; the conversations a
+// filter named without a result (with no results, the whole scope) share
+// one summary block.
 func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []wire.SearchFooter,
 	out *wire.SearchResult,
 ) error {
@@ -171,10 +167,20 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 			hydrating = append(hydrating, c.ID)
 		}
 	}
-	for _, id := range shown(scope, p, out.Results) {
+	hit, rest := shown(scope, p, out.Results)
+	for _, id := range hit {
 		if f, ok := fresh[id]; ok {
 			out.Freshness = append(out.Freshness, f)
 		}
+	}
+	var others []wire.Freshness
+	for _, id := range rest {
+		if f, ok := fresh[id]; ok {
+			others = append(others, f)
+		}
+	}
+	if len(others) > 0 {
+		out.Freshness = append(out.Freshness, summarize(others))
 	}
 	if len(hydrating) > 0 {
 		out.Footers = append(out.Footers, wire.SearchFooter{
@@ -207,23 +213,23 @@ func (s *Searcher) scope(ctx context.Context, team string, p plan) ([]store.Conv
 	return slices.DeleteFunc(rows, func(c store.Conversation) bool { return !p.allows(c) }), nil
 }
 
-// shown orders the conversations that get a freshness block: results first,
-// then the named filter conversations; with no results, the whole scope.
-func shown(scope []store.Conversation, p plan, results []wire.SearchConversation) []string {
-	var ids []string
+// shown lists the conversations freshness reports on: hit, the result
+// conversations in order, and rest, the named filter conversations without
+// a result; with no results, rest is the whole scope.
+func shown(scope []store.Conversation, p plan, results []wire.SearchConversation) (hit, rest []string) {
 	if len(results) == 0 {
 		for _, c := range scope {
-			ids = append(ids, c.ID)
+			rest = append(rest, c.ID)
 		}
-		return ids
+		return nil, rest
 	}
 	for _, r := range results {
-		ids = append(ids, r.Conversation)
+		hit = append(hit, r.Conversation)
 	}
 	for _, c := range p.named {
-		if !slices.Contains(ids, c.ID) {
-			ids = append(ids, c.ID)
+		if !slices.Contains(hit, c.ID) && !slices.Contains(rest, c.ID) {
+			rest = append(rest, c.ID)
 		}
 	}
-	return ids
+	return hit, rest
 }

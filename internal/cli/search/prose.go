@@ -3,7 +3,9 @@ package search
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
@@ -48,7 +50,7 @@ func render(w io.Writer, r wire.SearchResult) error {
 	if r.Truncated {
 		fmt.Fprintf(&b, "truncated: dropped %d", r.Dropped)
 		if len(r.RetrievalCapped) > 0 {
-			fmt.Fprintf(&b, "; retrieval capped: %s (more matches may exist: pass a larger --limit or a tighter filter)",
+			fmt.Fprintf(&b, "; retrieval capped: %s (more matches may exist: narrow with a filter)",
 				strings.Join(r.RetrievalCapped, ", "))
 		}
 		b.WriteString("\n")
@@ -144,6 +146,18 @@ func writeAttachment(b *strings.Builder, a wire.Attachment) {
 }
 
 func writeFreshness(b *strings.Builder, f wire.Freshness) {
+	if f.Count > 0 {
+		fmt.Fprintf(b, "freshness: %d other conversations: %s", f.Count, f.State)
+		if f.Reason != "" {
+			fmt.Fprintf(b, " (%s)", f.Reason)
+		}
+		if f.OldestTS != "" {
+			sec, _ := strconv.ParseInt(strings.SplitN(f.OldestTS, ".", 2)[0], 10, 64)
+			fmt.Fprintf(b, ", stored since %s", time.Unix(sec, 0).UTC().Format(time.DateOnly))
+		}
+		b.WriteString("\n")
+		return
+	}
 	fmt.Fprintf(b, "freshness: %s %s", f.Conversation, f.State)
 	if f.Reason != "" {
 		fmt.Fprintf(b, " (%s)", f.Reason)
