@@ -160,7 +160,8 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   where), or `no_match`. Footers: `hydrating` (`count` conversations are not current or not fully
   indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based
   matching is off right now; keyword results only), `embedder_changed` (meaning-based matches may
-  be missing while the index rebuilds).
+  be missing while the index rebuilds automatically from the archive after a model or dimension
+  change; keyword search remains available).
 - On `no_match` or a thin result, say "not found in what is stored" unless every searched scope
   is `current`, no `hydrating` footer is present, and the time range is after each scope's
   `oldest_ts`. Search also covers only the default scope unless you widened it.

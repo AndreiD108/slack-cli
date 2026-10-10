@@ -22,7 +22,7 @@ settings.go       daemon settings: per-file upload cap (SLACK_CLI_UPLOAD_LIMIT_M
 settings_test.go  upload cap default, MB values, rejected values
 smoke.go          smoke env names, SmokeRoot: SLACK_CLI_SMOKE=1 + config override + .smoke-root marker
 smoke_test.go     smoke root accepted only with all three conditions
-vector.go         vector addon settings: DSN + embedder socket, Problem instead of start failure
+vector.go         vector addon settings: DSN + local embedder socket, Problem instead of start failure
 vector_test.go    off, socket default, explicit values, each problem case
 ```
 <!-- END FILE TREE -->

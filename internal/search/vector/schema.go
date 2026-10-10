@@ -46,14 +46,15 @@ var schema = []string{
 		ts_max            text NOT NULL,
 		hash              text NOT NULL,
 		generation        integer NOT NULL,
-		embedding         halfvec(1024) NOT NULL,
+		embedding         halfvec NOT NULL,
 		PRIMARY KEY (archive, chunk_id)
 	)`,
 	`CREATE INDEX IF NOT EXISTS chunk_vectors_hash ON chunk_vectors (archive, hash, generation)`,
 	`CREATE INDEX IF NOT EXISTS chunk_vectors_team ON chunk_vectors (archive, team_id, chunk_id)`,
-	`CREATE INDEX IF NOT EXISTS chunk_vectors_embedding ON chunk_vectors
-		USING hnsw (embedding halfvec_cosine_ops) WITH (m = 24, ef_construction = 100)`,
 }
+
+// Schema upgrades can rebuild a populated HNSW index.
+const bootstrapTimeout = 15 * time.Minute
 
 // minPGVector is the first pgvector with halfvec and iterative index scans.
 var minPGVector = [2]int{0, 8}
@@ -68,7 +69,7 @@ func openPG(ctx context.Context, dsn, archive string) (index, error) {
 	}
 	cfg.MaxConns = 4
 	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
-	ctx, cancel := context.WithTimeout(ctx, pgTimeout)
+	ctx, cancel := context.WithTimeout(ctx, bootstrapTimeout)
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -107,8 +108,39 @@ func bootstrap(ctx context.Context, pool *pgxpool.Pool) error {
 				return fmt.Errorf("create vector schema: %w", err)
 			}
 		}
+		var typmod int
+		if err := tx.QueryRow(ctx, `SELECT atttypmod FROM pg_attribute
+			WHERE attrelid = 'chunk_vectors'::regclass AND attname = 'embedding'`).Scan(&typmod); err != nil {
+			return err
+		}
+		if typmod != -1 {
+			if _, err := tx.Exec(ctx, `DROP INDEX IF EXISTS chunk_vectors_embedding`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `ALTER TABLE chunk_vectors ALTER COLUMN embedding TYPE halfvec`); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
+}
+
+func (p *pgIndex) EnsureDimensions(ctx context.Context, dimensions int) error {
+	ctx, cancel := context.WithTimeout(ctx, bootstrapTimeout)
+	defer cancel()
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('slack-cli vector schema'))`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, fmt.Sprintf(`CREATE INDEX IF NOT EXISTS chunk_vectors_embedding_%d ON chunk_vectors
+			USING hnsw ((embedding::halfvec(%d)) halfvec_cosine_ops) WITH (m = 24, ef_construction = 100)
+			WHERE vector_dims(embedding) = %d`, dimensions, dimensions, dimensions))
+		return err
+	})
+	if err != nil {
+		return dbFail("prepare dimension index", err)
+	}
+	return nil
 }
 
 func pgvectorMissing(detail string) *Unavailable {

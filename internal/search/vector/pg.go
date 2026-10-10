@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// pgTimeout bounds every database call, so a stalled server shows up as a
+// pgTimeout bounds ordinary database calls, so a stalled server shows up as a
 // failure instead of a stuck worker.
 const pgTimeout = 30 * time.Second
 
@@ -63,6 +63,14 @@ func (p *pgIndex) Advance(ctx context.Context, gen int, s []sentinel, changed bo
 	ctx, cancel := context.WithTimeout(ctx, pgTimeout)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO generations (archive, generation, embedder_changed) VALUES ($1, $2, $3)
+			ON CONFLICT (archive) DO UPDATE SET generation = excluded.generation,
+				embedder_changed = excluded.embedder_changed`, p.archive, gen, changed); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM chunk_vectors WHERE archive = $1`, p.archive); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM sentinels WHERE archive = $1`, p.archive); err != nil {
 			return err
 		}
@@ -72,10 +80,7 @@ func (p *pgIndex) Advance(ctx context.Context, gen int, s []sentinel, changed bo
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO generations (archive, generation, embedder_changed) VALUES ($1, $2, $3)
-			ON CONFLICT (archive) DO UPDATE SET generation = excluded.generation,
-				embedder_changed = excluded.embedder_changed`, p.archive, gen, changed)
-		return err
+		return nil
 	})
 	if err != nil {
 		return dbFail(fmt.Sprintf("store embedding generation %d", gen), err)

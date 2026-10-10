@@ -86,12 +86,14 @@ func dbFail(op string, err error) error { return dbError{fmt.Errorf("%s: %w", op
 // index is one archive's vector store. Every method is scoped to the
 // archive it was opened for.
 type index interface {
+	// EnsureDimensions prepares nearest-neighbor queries for this vector size.
+	EnsureDimensions(ctx context.Context, dimensions int) error
 	// Generation returns the current generation (0 when none is stored)
 	// and whether an embedder change is still being rebuilt.
 	Generation(ctx context.Context) (gen int, changed bool, err error)
 	Sentinels(ctx context.Context, gen int) ([]sentinel, error)
 	// Advance stores gen's sentinels and makes gen current, setting the
-	// changed flag; other generations' sentinels are deleted.
+	// changed flag; the archive's vectors and old sentinels are deleted atomically.
 	Advance(ctx context.Context, gen int, s []sentinel, changed bool) error
 	ClearChanged(ctx context.Context) error
 	Stored(ctx context.Context, ids []int64) (map[int64]stored, error)

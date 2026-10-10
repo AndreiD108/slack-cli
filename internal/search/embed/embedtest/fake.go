@@ -1,5 +1,5 @@
 // Package embedtest serves a fake embedder on a temp Unix socket.
-// Vectors are bags of words hashed into embed.Dim buckets, so texts that
+// Vectors are bags of words hashed into configurable buckets, so texts that
 // share words are similar; Seed permutes the buckets, which looks like a
 // different model.
 package embedtest
@@ -17,8 +17,6 @@ import (
 	"sync"
 	"testing"
 	"unicode"
-
-	"github.com/AndreiD108/slack-cli/internal/search/embed"
 )
 
 // Fake is a running fake embedder.
@@ -29,6 +27,9 @@ type Fake struct {
 	seed     uint32
 	noise    float64
 	dim      int
+	queryDim int
+	mixed    bool
+	value    *float64
 	down     bool
 	stall    bool
 	failNext int
@@ -46,7 +47,7 @@ func Start(t testing.TB) *Fake {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	f := &Fake{Socket: filepath.Join(dir, "embed.sock"), dim: embed.Dim}
+	f := &Fake{Socket: filepath.Join(dir, "embed.sock"), dim: 1024}
 	f.listen(t)
 	t.Cleanup(f.stop)
 	return f
@@ -93,6 +94,15 @@ func (f *Fake) SetNoise(n float64) { f.with(func() { f.noise = n }) }
 
 // SetDim makes replies carry vectors of another size.
 func (f *Fake) SetDim(d int) { f.with(func() { f.dim = d }) }
+
+// SetQueryDim overrides the size in query mode; zero uses the shared size.
+func (f *Fake) SetQueryDim(d int) { f.with(func() { f.queryDim = d }) }
+
+// SetMixed makes the last vector one value shorter.
+func (f *Fake) SetMixed(mixed bool) { f.with(func() { f.mixed = mixed }) }
+
+// SetValue fills every vector with v to test invalid replies.
+func (f *Fake) SetValue(v float64) { f.with(func() { f.value = &v }) }
 
 // SetDown makes every request answer 503.
 func (f *Fake) SetDown(down bool) { f.with(func() { f.down = down }) }
@@ -150,7 +160,10 @@ func (f *Fake) embed(w http.ResponseWriter, r *http.Request) {
 	if f.failNext > 0 {
 		f.failNext--
 	}
-	seed, noise, dim := f.seed, f.noise, f.dim
+	seed, noise, dim, value, mixed := f.seed, f.noise, f.dim, f.value, f.mixed
+	if req.Instruction != "" && f.queryDim > 0 {
+		dim = f.queryDim
+	}
 	if !down {
 		f.calls++
 		f.texts += len(req.Texts)
@@ -163,6 +176,14 @@ func (f *Fake) embed(w http.ResponseWriter, r *http.Request) {
 	out := make([][]float64, len(req.Texts))
 	for i, t := range req.Texts {
 		out[i] = Vector(t, req.Instruction, seed, noise, dim)
+		if value != nil {
+			for j := range out[i] {
+				out[i][j] = *value
+			}
+		}
+	}
+	if mixed && len(out) > 0 {
+		out[len(out)-1] = out[len(out)-1][:dim-1]
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": out})
@@ -172,6 +193,9 @@ func (f *Fake) embed(w http.ResponseWriter, r *http.Request) {
 // the instruction adding one more bucket, normalized.
 func Vector(text, instruction string, seed uint32, noise float64, dim int) []float64 {
 	v := make([]float64, dim)
+	if dim == 0 {
+		return v
+	}
 	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})

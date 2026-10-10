@@ -54,6 +54,7 @@ committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_C
 `SLACK_CLI_SMOKE_WORKSPACE`. A missing variable fails every lane; nothing skips. The vector lane also needs
 `SLACK_CLI_SMOKE_VECTOR_DSN` (a Postgres database with pgvector ≥ 0.8) and an embedder socket
 (`SLACK_CLI_SMOKE_EMBED_SOCKET`, default `$XDG_RUNTIME_DIR/waysearch/embed.sock`); without them it fails.
+Vector dimensions are detected from service replies (supported range 64–4000).
 
 ## Adding a lane
 

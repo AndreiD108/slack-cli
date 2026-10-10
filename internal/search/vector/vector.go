@@ -31,7 +31,6 @@ type Addon struct {
 	mu        sync.Mutex
 	idx       index
 	conn      *Unavailable // why the database cannot be used; nil once connected
-	dimension bool         // the embedder's vector size differs from the schema: stopped
 	gen       int          // current embedding generation; 0 before the gate first passed
 	epoch     uint64       // embedder epoch the gate validated gen under
 	validated bool
@@ -46,7 +45,9 @@ func New(cfg config.Vector, st *store.Store, log *slog.Logger) *Addon {
 		return nil
 	}
 	a := &Addon{cfg: cfg, src: &source{store: st}, embed: embed.New(cfg.EmbedSocket), log: log}
-	a.open = func(ctx context.Context, archive string) (index, error) { return openPG(ctx, cfg.DSN, archive) }
+	a.open = func(ctx context.Context, archive string) (index, error) {
+		return openPG(ctx, cfg.DSN, archive)
+	}
 	if cfg.Problem == "" {
 		a.conn = &Unavailable{Reason: wire.SemanticValidating, Message: "the vector addon is starting: " +
 			"connecting to its database and checking the embedder; retry in a few seconds"}
@@ -70,12 +71,6 @@ func (a *Addon) unavailable() (*Unavailable, int, uint64) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.dimension {
-		return &Unavailable{Reason: wire.SemanticEmbedderDimension, Message: fmt.Sprintf(
-			"the embedder's vectors are not %d values long, so they do not fit the vector schema; "+
-				"point %s at a %d-value embedder, or migrate the vector database by hand, then restart the daemon",
-			embed.Dim, config.EnvEmbedSocket, embed.Dim)}, 0, 0
-	}
 	if a.conn != nil {
 		return a.conn, 0, 0
 	}
@@ -152,11 +147,8 @@ func (a *Addon) queryFailure(err error) *Unavailable {
 	case errors.As(err, &u):
 		return u
 	case errors.Is(err, embed.ErrDimension):
-		a.mu.Lock()
-		a.dimension = true
-		a.mu.Unlock()
-		u, _, _ := a.unavailable()
-		return u
+		return &Unavailable{Reason: wire.SemanticEmbedderDimension, Message: fmt.Sprintf(
+			"the embedder must return consistent vectors with %d–%d values; check the local service; the daemon retries automatically", embed.MinDimensions, embed.MaxDimensions)}
 	case errors.Is(err, embed.ErrUnavailable), errors.Is(err, embed.ErrInvalid):
 		return &Unavailable{Reason: wire.SemanticEmbedderUnavailable, Message: "the embedder failed on the query: " + err.Error()}
 	case errors.Is(err, errCanary):

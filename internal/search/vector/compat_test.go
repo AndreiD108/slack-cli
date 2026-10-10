@@ -79,6 +79,7 @@ func TestGateEmbedderSwap(t *testing.T) {
 	f.settle()
 	assert.Equal(t, 2, f.mem.gen)
 	assert.True(t, f.mem.changed)
+	assert.Empty(t, f.mem.rows, "old vectors are deleted before backfill")
 	h := f.addon.Health(t.Context())
 	assert.Equal(t, wire.SemanticEmbedderChanged, h.Reason)
 	assert.Equal(t, 2, h.Generation)
@@ -115,26 +116,111 @@ func TestGateEmbedFailureStaysPending(t *testing.T) {
 	assert.Empty(t, reason(t, f.addon))
 }
 
-func TestGateDimensionStops(t *testing.T) {
+func TestGateInvalidDimensionsRecover(t *testing.T) {
 	f := newFixture(t)
-	f.fake.SetDim(512)
+	f.fake.SetDim(63)
 	_, err := f.addon.step(t.Context())
 	require.ErrorIs(t, err, embed.ErrDimension)
-	assert.Equal(t, wire.SemanticEmbedderDimension, denseReason(t, f.addon))
-	idle, err := f.addon.step(t.Context())
-	require.NoError(t, err)
-	assert.True(t, idle, "a stopped addon does no work")
-	f.fake.SetDim(embed.Dim)
-	idle, _ = f.addon.step(t.Context())
-	assert.True(t, idle, "stays stopped until the daemon restarts")
-	assert.Equal(t, 0, f.mem.gen)
+	assert.Zero(t, f.mem.gen)
+	f.fake.SetDim(384)
+	f.settle()
+	assert.Equal(t, 1, f.mem.gen)
+	assert.Empty(t, denseReason(t, f.addon))
 }
 
 func TestGateQueryDimension(t *testing.T) {
 	f := newFixture(t)
 	f.settle()
-	f.fake.SetDim(512)
+	f.fake.SetDim(63)
 	assert.Equal(t, wire.SemanticEmbedderDimension, denseReason(t, f.addon))
+	f.fake.SetDim(1024)
+	assert.Empty(t, denseReason(t, f.addon), "bad replies do not permanently stop the addon")
+}
+
+func TestEmbedFailureKeepsExistingVectors(t *testing.T) {
+	for _, mismatch := range []bool{false, true} {
+		f := newFixture(t)
+		id := f.chunk("T1", "C1", "joined", "deploy", "h1")
+		f.settle()
+		before, _ := f.mem.row(id)
+		f.addon = f.newAddon()
+		if mismatch {
+			f.fake.SetDim(63)
+		} else {
+			f.fake.SetDown(true)
+		}
+		_, err := f.addon.step(t.Context())
+		require.Error(t, err)
+		after, ok := f.mem.row(id)
+		require.True(t, ok)
+		assert.Equal(t, before, after)
+		assert.Equal(t, 1, f.mem.gen)
+		assert.Zero(t, f.backlog())
+	}
+}
+
+func TestMalformedSentinelsKeepExistingVectors(t *testing.T) {
+	for _, value := range []float64{0, 1e100, 1e-100, 1e10, 1e-10, 0x1p-25} {
+		f := newFixture(t)
+		id := f.chunk("T1", "C1", "joined", "deploy", "h1")
+		f.settle()
+		before, _ := f.mem.row(id)
+		f.addon = f.newAddon()
+		f.fake.SetValue(value)
+		_, err := f.addon.step(t.Context())
+		require.ErrorIs(t, err, embed.ErrInvalid)
+		after, ok := f.mem.row(id)
+		require.True(t, ok)
+		assert.Equal(t, before, after)
+		assert.Equal(t, 1, f.mem.gen)
+		assert.Zero(t, f.backlog())
+	}
+}
+
+func TestInconsistentDiscoveryKeepsExistingVectors(t *testing.T) {
+	for _, acrossModes := range []bool{false, true} {
+		f := newFixture(t)
+		id := f.chunk("T1", "C1", "joined", "deploy", "h1")
+		f.settle()
+		before, _ := f.mem.row(id)
+		f.addon = f.newAddon()
+		if acrossModes {
+			f.fake.SetQueryDim(768)
+		} else {
+			f.fake.SetMixed(true)
+		}
+		_, err := f.addon.step(t.Context())
+		require.ErrorIs(t, err, embed.ErrDimension)
+		after, ok := f.mem.row(id)
+		require.True(t, ok)
+		assert.Equal(t, before, after)
+		assert.Equal(t, 1, f.mem.gen)
+		assert.Zero(t, f.backlog())
+		f.fake.SetQueryDim(0)
+		f.fake.SetMixed(false)
+		f.settle()
+		assert.Equal(t, 1, f.mem.gen, "recovery preserves the generation without a restart")
+	}
+}
+
+func TestWorkerDiscoversLiveDimensionChange(t *testing.T) {
+	f := newFixture(t)
+	old := f.chunk("T1", "C1", "joined", "deploy", "h1")
+	f.settle()
+	f.fake.SetDim(384)
+	added := f.chunk("T1", "C1", "joined", "lunch", "h2")
+	_, err := f.addon.step(t.Context())
+	require.ErrorIs(t, err, errCanary)
+	require.Equal(t, 1, f.mem.gen)
+	assert.NotContains(t, f.mem.rows, added)
+	f.settle()
+	assert.Equal(t, 2, f.mem.gen)
+	for _, id := range []int64{old, added} {
+		row, ok := f.mem.row(id)
+		require.True(t, ok)
+		assert.Len(t, row.vec, 384)
+		assert.Equal(t, 2, row.Gen)
+	}
 }
 
 func TestBatchFromOldGenerationDiscarded(t *testing.T) {

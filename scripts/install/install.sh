@@ -27,7 +27,10 @@ Installs:
 Optional semantic search (vector addon): set SLACK_CLI_VECTOR_DSN (a Postgres
 database with pgvector >= 0.8 that you create, e.g. CREATE DATABASE slackcli)
 and, if not the default socket path, SLACK_CLI_EMBED_SOCKET in daemon.env, then
-restart the service. Without them search is keyword-only.
+restart the service. Without them search is keyword-only. The vector size is
+detected from the local embedder (supported range 64–4000).
+Model or dimension changes discard old vectors and rebuild from the local archive;
+no manual database migration is needed. Keyword search stays available during rebuilds.
 
 The script never logs in to Slack. After installing, run
 `slack-cli auth login <workspace>` if you have no login yet.
@@ -150,6 +153,8 @@ write_env_file() {
 # $XDG_RUNTIME_DIR/waysearch/embed.sock
 #SLACK_CLI_VECTOR_DSN='postgres://user:password@127.0.0.1:5432/slackcli'
 #SLACK_CLI_EMBED_SOCKET='/run/user/1000/waysearch/embed.sock'
+# Vector size is detected automatically (64–4000 values).
+# Model or size changes rebuild vectors from the archive automatically.
 
 # Per-file upload cap in MB (default 100).
 #SLACK_CLI_UPLOAD_LIMIT_MB=100

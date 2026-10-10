@@ -46,6 +46,9 @@ func (a *Addon) embedSentinels(ctx context.Context) (out []sentinel, epoch uint6
 	if err != nil {
 		return nil, 0, false, err
 	}
+	if len(queries[0]) != len(chunks[0]) {
+		return nil, 0, false, fmt.Errorf("%w: query and chunk vectors have different sizes", embed.ErrDimension)
+	}
 	epoch, _ = a.embed.State()
 	for i := range sentinelTexts {
 		out = append(out, sentinel{ID: i, Mode: modeQuery, Vector: queries[i]}, sentinel{ID: i, Mode: modeChunk, Vector: chunks[i]})
@@ -61,7 +64,7 @@ func (a *Addon) embedSentinels(ctx context.Context) (out []sentinel, epoch uint6
 //   - any below: the generation advances with the new sentinels, validated
 //     at once, and a reset of every team re-embeds the index under it.
 //
-// An embed failure leaves the gate pending; a dimension change stops it.
+// An invalid or unavailable reply leaves the gate pending without changing the index.
 func (a *Addon) validate(ctx context.Context, idx index) error {
 	epoch, ready := a.embed.State()
 	a.mu.Lock()
@@ -71,18 +74,14 @@ func (a *Addon) validate(ctx context.Context, idx index) error {
 		return nil
 	}
 	vecs, epoch, ok, err := a.embedSentinels(ctx)
-	if errors.Is(err, embed.ErrDimension) {
-		a.mu.Lock()
-		a.dimension = true
-		a.mu.Unlock()
-		a.log.Error("the embedder's vector size does not fit the vector schema; semantic search is off", "want", embed.Dim)
-		return err
-	}
 	if err != nil {
 		return fmt.Errorf("embed sentinels: %w", err)
 	}
 	if !ok {
 		return errors.New("embedder restarted while its sentinels were embedded; checking again")
+	}
+	if err := idx.EnsureDimensions(ctx, len(vecs[0].Vector)); err != nil {
+		return err
 	}
 	gen, changed, err := idx.Generation(ctx)
 	if err != nil {

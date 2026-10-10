@@ -5,8 +5,6 @@ import (
 	"errors"
 	"slices"
 	"time"
-
-	"github.com/AndreiD108/slack-cli/internal/search/embed"
 )
 
 // Worker pacing.
@@ -70,12 +68,6 @@ func (a *Addon) Run(ctx context.Context) {
 // step does one unit of work: connect, validate, or drain one batch.
 func (a *Addon) step(ctx context.Context) (idle bool, err error) {
 	defer func() { a.noteDB(err) }()
-	a.mu.Lock()
-	stopped := a.dimension
-	a.mu.Unlock()
-	if stopped {
-		return true, nil
-	}
 	idx, err := a.connect(ctx)
 	if err != nil {
 		return false, err
@@ -287,11 +279,6 @@ func (a *Addon) sync(ctx context.Context, idx index, ids []int64) error {
 		end := min(start+embedBatch, len(texts))
 		vecs, err := a.embedChecked(ctx, texts[start:end], modeChunk, gen)
 		if err != nil {
-			if errors.Is(err, embed.ErrDimension) {
-				a.mu.Lock()
-				a.dimension = true
-				a.mu.Unlock()
-			}
 			return err
 		}
 		for i, v := range vecs {

@@ -22,6 +22,8 @@ const denseTimeout = 5 * time.Second
 // distance.
 func (p *pgIndex) Dense(ctx context.Context, gen int, q Query, vec []float32) ([]Hit, error) {
 	where := []string{"archive = $1", "team_id = $2", "generation = $3", "tier = ANY($4)"}
+	where = append(where, "vector_dims(embedding) = "+strconv.Itoa(len(vec)))
+	column := "embedding::halfvec(" + strconv.Itoa(len(vec)) + ")"
 	args := []any{p.archive, q.TeamID, gen, q.Tiers}
 	param := func(v any) string {
 		args = append(args, v)
@@ -44,9 +46,9 @@ func (p *pgIndex) Dense(ctx context.Context, gen int, q Query, vec []float32) ([
 	}
 	query := param(literal(vec)) + "::halfvec"
 	sql := `WITH nearest AS MATERIALIZED (
-			SELECT chunk_id, hash, tier, embedding <=> ` + query + ` AS distance FROM chunk_vectors
+			SELECT chunk_id, hash, tier, ` + column + ` <=> ` + query + ` AS distance FROM chunk_vectors
 			WHERE ` + strings.Join(where, " AND ") + `
-			ORDER BY embedding <=> ` + query + ` LIMIT ` + param(q.Limit) + `
+			ORDER BY ` + column + ` <=> ` + query + ` LIMIT ` + param(q.Limit) + `
 		) SELECT chunk_id, hash, tier, distance FROM nearest ORDER BY distance, chunk_id`
 	ctx, cancel := context.WithTimeout(ctx, denseTimeout)
 	defer cancel()

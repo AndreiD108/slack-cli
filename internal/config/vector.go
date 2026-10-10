@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 )
 
-// Vector addon settings; with neither set the addon is off.
+// Vector addon settings; without a DSN or socket the addon is off.
 const (
 	EnvVectorDSN   = "SLACK_CLI_VECTOR_DSN"
 	EnvEmbedSocket = "SLACK_CLI_EMBED_SOCKET"

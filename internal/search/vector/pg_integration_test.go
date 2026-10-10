@@ -21,7 +21,9 @@ func newPGFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
 	dsn := pgtest.DSN(t)
-	f.addon.open = func(ctx context.Context, archive string) (index, error) { return openPG(ctx, dsn, archive) }
+	f.addon.open = func(ctx context.Context, archive string) (index, error) {
+		return openPG(ctx, dsn, archive)
+	}
 	return f
 }
 
@@ -100,7 +102,9 @@ func TestPGConnectionFailures(t *testing.T) {
 
 	f := newFixture(t)
 	missing := pgtest.MissingDSN(t)
-	f.addon.open = func(ctx context.Context, archive string) (index, error) { return openPG(ctx, missing, archive) }
+	f.addon.open = func(ctx context.Context, archive string) (index, error) {
+		return openPG(ctx, missing, archive)
+	}
 	_, err = f.addon.step(t.Context())
 	require.Error(t, err)
 	h := f.addon.Health(t.Context())

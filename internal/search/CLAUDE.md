@@ -17,7 +17,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 chunker/               messages → chunks, pure: thread/timeline rules, splitter, o200k tokens, BLAKE3 — see chunker/CLAUDE.md
 embed/                 embedding service client over a Unix socket
   embed.go             Client: Ready, Query (instruction, 10 s), Chunks (60 s), State epoch per readiness change, errors
-  embed_test.go        epoch moves, query instruction vs none, 5xx unavailable, wrong dimension retried once
+  embed_test.go        epoch, query instruction, discovered dimensions (64–4000), invalid/mixed/zero vectors, 5xx unavailable
   embedtest/           test fake of the embedder
     fake.go            temp-socket server: bag-of-words vectors, seed (other model), noise, dim, down, call counts
 index/                 sole pending_changes consumer: chunk tables, FTS per tier, embed backlog

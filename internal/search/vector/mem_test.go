@@ -37,6 +37,8 @@ func newMemIndex() *memIndex { return &memIndex{rows: map[int64]memRow{}} }
 
 func (m *memIndex) Close() {}
 
+func (m *memIndex) EnsureDimensions(context.Context, int) error { return nil }
+
 func (m *memIndex) Generation(context.Context) (int, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -65,6 +67,7 @@ func (m *memIndex) Advance(_ context.Context, gen int, s []sentinel, changed boo
 		return m.fail
 	}
 	m.gen, m.sentinels, m.changed = gen, slices.Clone(s), changed
+	clear(m.rows)
 	return nil
 }
 

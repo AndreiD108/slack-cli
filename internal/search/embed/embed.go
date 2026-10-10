@@ -18,8 +18,11 @@ import (
 	"time"
 )
 
-// Dim is the vector size the index schema holds.
-const Dim = 1024
+// Supported vector sizes. The upper bound is the halfvec HNSW index limit.
+const (
+	MinDimensions = 64
+	MaxDimensions = 4000
+)
 
 // Request deadlines.
 const (
@@ -35,11 +38,11 @@ var (
 	// ErrUnavailable means the embedder could not answer: socket down,
 	// timeout, or a 5xx reply.
 	ErrUnavailable = errors.New("embedder unavailable")
-	// ErrInvalid means a reply had the wrong count, NaN or Inf values, or a
-	// 4xx status.
+	// ErrInvalid means a reply had the wrong count, nonfinite values, a
+	// zero-norm vector, or a 4xx status.
 	ErrInvalid = errors.New("embedder reply invalid")
-	// ErrDimension means the embedder answers with vectors of another size
-	// than Dim. It wraps ErrInvalid.
+	// ErrDimension means vector sizes are unsupported or inconsistent.
+	// It wraps ErrInvalid.
 	ErrDimension = fmt.Errorf("%w: wrong dimension", ErrInvalid)
 )
 
@@ -208,17 +211,27 @@ func convert(in [][]float64, n int) ([][]float32, error) {
 	if len(in) != n {
 		return nil, fmt.Errorf("%w: %d vectors for %d texts", ErrInvalid, len(in), n)
 	}
+	dimensions := len(in[0])
+	if dimensions < MinDimensions || dimensions > MaxDimensions {
+		return nil, fmt.Errorf("%w: %d values, supported range %d–%d", ErrDimension, dimensions, MinDimensions, MaxDimensions)
+	}
 	out := make([][]float32, n)
 	for i, v := range in {
-		if len(v) != Dim {
-			return nil, fmt.Errorf("%w: vector %d has %d values, want %d", ErrDimension, i, len(v), Dim)
+		if len(v) != dimensions {
+			return nil, fmt.Errorf("%w: vector %d has %d values, want %d", ErrDimension, i, len(v), dimensions)
 		}
-		row := make([]float32, Dim)
+		row := make([]float32, dimensions)
+		nonzero := false
 		for j, f := range v {
-			if math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil, fmt.Errorf("%w: vector %d value %d is not a number", ErrInvalid, i, j)
+			if math.IsNaN(f) || math.Abs(f) > 65504 {
+				return nil, fmt.Errorf("%w: vector %d value %d is not a finite halfvec value", ErrInvalid, i, j)
 			}
 			row[j] = float32(f)
+			// Binary16 rounds magnitudes at or below half its smallest subnormal to zero.
+			nonzero = nonzero || math.Abs(float64(row[j])) > 0x1p-25
+		}
+		if !nonzero {
+			return nil, fmt.Errorf("%w: vector %d has zero norm", ErrInvalid, i)
 		}
 		out[i] = row
 	}

@@ -98,7 +98,7 @@ func TestStrandedChangeFlagCleared(t *testing.T) {
 
 // A query that captured generation 1, then resumes after the worker caught
 // a silent swap and validated generation 2, must not pair its new-model
-// vector with the generation 1 rows still waiting for the reset.
+// vector with a query captured under generation 1.
 func TestQueryCapturedBeforeSwapRefused(t *testing.T) {
 	f := newFixture(t)
 	f.chunk("T1", "C1", "joined", "deploy the release", "h1")
@@ -114,7 +114,7 @@ func TestQueryCapturedBeforeSwapRefused(t *testing.T) {
 	require.ErrorIs(t, err, errCanary)
 	f.settle()
 	require.Equal(t, 2, f.mem.gen)
-	require.Equal(t, 1, f.mem.rows[1].Gen, "generation 1 rows remain while the reset waits")
+	require.NotContains(t, f.mem.rows, int64(1), "old vectors are discarded before the reset starts")
 
 	_, err = f.addon.denseAt(t.Context(), Query{TeamID: "T1", Text: "deploy", Tiers: []string{"joined"}, Limit: 10}, gen, epoch)
 	var got *Unavailable
