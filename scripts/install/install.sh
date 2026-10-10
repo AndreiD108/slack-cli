@@ -46,7 +46,7 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 . "$REPO_ROOT/scripts/install/common.sh"
 UNITS_DIR="$REPO_ROOT/scripts/install/units"
 PROC_ROOT="${SLACK_CLI_INSTALL_PROC:-/proc}"
-HEALTH_SECONDS="${SLACK_CLI_INSTALL_HEALTH_SECONDS:-60}"
+HEALTH_SECONDS="${SLACK_CLI_INSTALL_HEALTH_SECONDS:-900}"
 SYSTEMD_UNIT=slack-cli.service
 LAUNCHD_LABEL=com.slack-cli.daemon
 
@@ -251,20 +251,39 @@ start_command() {
 	fi
 }
 
-# wait_health polls `slack-cli health` until it answers; sets RUNNING_VERSION.
+# service_alive: the service manager still runs the daemon (a silent one is migrating).
+service_alive() {
+	if [ "$PLATFORM" = darwin ]; then
+		launchctl print "$(launchd_domain)/$LAUNCHD_LABEL" >/dev/null 2>&1
+	else
+		systemctl --user is-active --quiet "$SYSTEMD_UNIT"
+	fi
+}
+
+# wait_health polls `slack-cli health` until it answers; sets RUNNING_VERSION. A daemon that
+# is alive but silent is migrating the archive, which can take minutes on a big one: keep
+# waiting up to HEALTH_SECONDS and say so; a dead one fails at once.
 wait_health() {
-	local deadline=$((SECONDS + HEALTH_SECONDS)) doc
+	local start=$SECONDS deadline=$((SECONDS + HEALTH_SECONDS)) told=0 doc
 	while :; do
 		if doc=$(SLACK_CLI_SOCKET="$SOCKET" "$LIB_BIN" health 2>"$WORK/health.err"); then
 			RUNNING_VERSION=$(json_field "$doc" version)
 			HEALTH_DOC=$doc
 			return 0
 		fi
+		if ! service_alive; then
+			cat "$WORK/health.err" >&2
+			fail "the daemon is not running; read its log: $(log_command)"
+		fi
 		[ "$SECONDS" -lt "$deadline" ] || break
+		if [ $((SECONDS - start)) -ge $((told + 30)) ]; then
+			told=$((SECONDS - start))
+			log "the daemon is still starting after ${told}s (an archive migration can take minutes); follow it with: $(log_command)"
+		fi
 		sleep 1
 	done
 	cat "$WORK/health.err" >&2
-	fail "the daemon did not answer within ${HEALTH_SECONDS}s; read its log: $(log_command)"
+	fail "the daemon is running but did not answer within ${HEALTH_SECONDS}s; read its log: $(log_command)"
 }
 
 # ensure_current restarts once if the answering daemon is another build.

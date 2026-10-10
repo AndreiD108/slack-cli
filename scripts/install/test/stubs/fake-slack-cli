@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fake slack-cli of version @VERSION@; the service stubs record the running version in $STUB_STATE/running
-# ("incompatible": a daemon of another protocol).
+# ("incompatible": a daemon of another protocol; "silent": one that is up but not answering).
 case "$1" in
 version) echo @VERSION@ ;;
 paths)
@@ -19,6 +19,10 @@ health)
 	case "$(cat "$STUB_STATE/running" 2>/dev/null)" in
 	"")
 		echo '{"error":{"class":"daemon","message":"the slack-cli daemon is not running","next_step":"start it"}}' >&2
+		exit 8
+		;;
+	silent)
+		echo '{"error":{"class":"daemon","message":"daemon did not answer GET /health within 30s","next_step":"wait"}}' >&2
 		exit 8
 		;;
 	incompatible)

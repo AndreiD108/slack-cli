@@ -97,19 +97,19 @@ internal/                application packages
 scripts/                 repository scripts
   install/               the one install path: build, link onto PATH, user service, upgrade, uninstall
     common.sh            sourced helpers: logging, platform/WSL detection, unit and plist rendering, paths document
-    install.sh           preflight, build, link, paths.json record, daemon.env, unit/agent write, restart, health wait, uninstall
+    install.sh           preflight, build, link, paths.json record, daemon.env, unit/agent write, restart, health wait (follows the service, 15 min cap), uninstall
     units/               templates: slack-cli.service.tmpl (systemd user), com.slack-cli.daemon.plist.tmpl (launchd)
     test/                shell tests: `make test-install`
       install_test.sh    rendering, detection, WSL refusal, install/upgrade/uninstall/purge, pinned XDG paths, stop failures
       stubs/             fake go (writes fake-slack-cli), systemctl, launchctl, uname, git, loginctl; calls logged
         _record          sourced by stubs: append the call to $STUB_LOG
         _socket          sourced by service stubs: real socket file at the fake socket path while running
-        fake-slack-cli   paths (XDG and overrides), health from $STUB_STATE/running (or not running/incompatible), auth list
+        fake-slack-cli   paths (XDG and overrides), health from $STUB_STATE/running (or not running/incompatible/silent), auth list
         git              prints $STUB_VERSION
         go               build stub: writes fake-slack-cli with the ldflags version to -o
         launchctl        bootstrap loads + runs, kickstart runs, bootout unloads (STUB_STOP_IGNORED: survivor), print
         loginctl         Linger=no
-        systemctl        --user start/restart run the installed version; disable stops (STUB_STOP_FAILS/IGNORED)
+        systemctl        --user start/restart run the installed version (STUB_START_SILENT/DEAD); disable stops (STUB_STOP_FAILS/IGNORED)
         uname            prints $STUB_OS
 skills/                  agent-facing companion skills, installed by symlink into ~/.claude/skills
   slack-cli/             the only agent-facing document besides --help

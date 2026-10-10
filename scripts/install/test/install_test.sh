@@ -336,6 +336,22 @@ test_uninstall_refuses_when_daemon_survives() {
 	rm -rf "$T"
 }
 
+test_health_wait_follows_the_service() {
+	new_env dead_daemon_fails_at_once
+	local started
+	started=$SECONDS
+	EXTRA_ENV=STUB_START_DEAD=1 run_script
+	[ "$CODE" = 1 ] || fail_case "exit $CODE, want 1"
+	assert_contains "$ERR" 'the daemon is not running; read its log'
+	[ $((SECONDS - started)) -lt 2 ] || fail_case "waited the whole deadline for a dead daemon"
+
+	CASE=silent_daemon_waits_the_deadline
+	EXTRA_ENV=STUB_START_SILENT=1 run_script
+	[ "$CODE" = 1 ] || fail_case "exit $CODE, want 1"
+	assert_contains "$ERR" 'the daemon is running but did not answer within 2s'
+	rm -rf "$T"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
 	"$t"
 done
