@@ -75,7 +75,7 @@ func setup(t *testing.T) (*fakeslack.Server, *auth.Manager, ceremony.Options) {
 
 func TestLoginStoresValidatedSession(t *testing.T) {
 	srv, m, opts := setup(t)
-	p := &prompter{answers: []string{"xoxd-Cere%2Fmony%2BCookie%3D%3D", "abc", "365", "code 1", "code 1"}}
+	p := &prompter{answers: []string{"xoxd-Cere%2Fmony%2BCookie%3D%3D", "yes", "abc", "365", "code 1", "code 1"}}
 	opts.Prompt = p
 
 	res, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
@@ -102,7 +102,7 @@ func TestLoginStoresValidatedSession(t *testing.T) {
 	require.Len(t, at, 1)
 	assert.Equal(t, xoxc, at[0].Form.Get("token"))
 
-	p.answers = []string{xoxd, "code 2", "code 2"}
+	p.answers = []string{xoxd, "yes"}
 	res, err = ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 	require.NoError(t, err)
 	assert.True(t, res.Replaced)
@@ -128,8 +128,8 @@ func TestLoginFailuresStoreNothing(t *testing.T) {
 		"auth.test rejects token": {[]string{xoxd}, func(s *fakeslack.Server) {
 			s.Inject("auth.test", fakeslack.SlackError("invalid_auth"))
 		}, failure.Auth, "rejected"},
-		"codes differ": {[]string{xoxd, "", "one", "two"}, nil, failure.Usage, "differ"},
-		"empty code":   {[]string{xoxd, "", " ", " "}, nil, failure.Usage, "empty"},
+		"codes differ": {[]string{xoxd, "yes", "", "one", "two"}, nil, failure.Usage, "differ"},
+		"empty code":   {[]string{xoxd, "yes", "", " ", " "}, nil, failure.Usage, "empty"},
 		"slack down": {[]string{xoxd}, func(s *fakeslack.Server) {
 			s.Inject("ssb/redirect", fakeslack.Status(503))
 		}, failure.Remote, "cannot complete"},
@@ -141,6 +141,9 @@ func TestLoginFailuresStoreNothing(t *testing.T) {
 				tc.arrange(srv)
 			}
 			opts.Prompt = &prompter{answers: tc.answers}
+			if name == "rejected cookie" || name == "not a cookie" || name == "auth.test rejects token" {
+				opts.Preset = &ceremony.Preset{XOXD: tc.answers[0], Consent: "unused"}
+			}
 			_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 			f := failure.From(err)
 			assert.Equal(t, tc.class, f.Class, f.Message)
@@ -154,7 +157,7 @@ func TestLoginFailuresStoreNothing(t *testing.T) {
 
 func TestLoginRejectsSecondUserBeforeConsentPrompt(t *testing.T) {
 	srv, m, opts := setup(t)
-	opts.Prompt = &prompter{answers: []string{xoxd, "", "c", "c"}}
+	opts.Prompt = &prompter{answers: []string{xoxd, "yes", "", "c", "c"}}
 	_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 	require.NoError(t, err)
 
@@ -184,7 +187,7 @@ func TestPresetSkipsPrompts(t *testing.T) {
 
 func TestHistoryDaysFlagSkipsThePrompt(t *testing.T) {
 	_, m, opts := setup(t)
-	p := &prompter{answers: []string{xoxd, "c", "c"}}
+	p := &prompter{answers: []string{xoxd, "yes", "c", "c"}}
 	opts.Prompt, opts.HistoryDays = p, 90
 	_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 	require.NoError(t, err)
@@ -193,7 +196,7 @@ func TestHistoryDaysFlagSkipsThePrompt(t *testing.T) {
 	assert.NotContains(t, p.said.String(), "history days")
 
 	opts.HistoryDays = 400
-	p.answers = []string{xoxd, "c", "c"}
+	p.answers = []string{xoxd, "yes"}
 	_, err = ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
 	require.NoError(t, err)
 	reg, _ = m.Load(t.Context())

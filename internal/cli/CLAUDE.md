@@ -13,11 +13,16 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-auth/                         `auth` group: login (human), list, status, use, remove
+auth/                         human login/reset-consent; agent list, status, use and consented remove
   auth.go                     Deps, NewGroup, daemon reload result after registry writes
   export_test.go              test hook: consent failure delay
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
-  login.go                    `auth login` human command, --history-days, smoke preset under a smoke root
+  login.go                    human guided/manual login, --browser/--history-days, isolated smoke preset and identity result
+  readiness.go                one bounded sync snapshot after reload; health, identity and archive readiness kept distinct
+  readiness_test.go           readiness classification: idle alone is insufficient, feed/reconciliation/error gates
+  readiness_integration_test.go  successful login survives unavailable readiness; one status request and progress command
+  reset.go                    human-only reset-consent, selected login, reload and old-code authority warning
+  reset_test.go               hidden reset, unchanged generation, mismatch/empty/cancel rollback and terminal requirement
   login_integration_test.go   (integration) smoke login over fakeslack reaches a running daemon; re-login; remove
   manage.go                   list, status, use, remove (consent under the registry lock), remove --purge-workspace
   manage_test.go              documents, login selection, consent on remove, reads reject the code, smoke rules

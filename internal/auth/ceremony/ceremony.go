@@ -45,6 +45,8 @@ type Options struct {
 	// fake server. Default slackapi.New.
 	NewClient func(slackapi.Options) *slackapi.Client
 	Random    io.Reader
+	// Browser captures a cookie once; nil selects manual entry.
+	Browser func(context.Context, string) (string, error)
 }
 
 // Request names the workspace host and, optionally, the login name.
@@ -64,33 +66,8 @@ func Run(ctx context.Context, opts Options, req Request) (auth.PutResult, error)
 	}
 	host := req.Workspace
 
-	raw := ""
-	if opts.Preset != nil {
-		raw = opts.Preset.XOXD
-	} else {
-		opts.Prompt.Say(instructions(host))
-		var err error
-		if raw, err = opts.Prompt.Secret(ctx, "d cookie value (input hidden): "); err != nil {
-			return auth.PutResult{}, err
-		}
-	}
-	xoxd, err := NormalizeCookie(raw)
+	xoxd, tok, who, err := authenticate(ctx, opts, host)
 	if err != nil {
-		return auth.PutResult{}, err
-	}
-
-	creds := &sessionCreds{s: slackapi.Session{Workspace: host, XOXD: xoxd, Generation: 0}}
-	client := opts.NewClient(slackapi.Options{Credentials: creds})
-	tok, err := client.WebToken(ctx)
-	if err != nil {
-		return auth.PutResult{}, slackFailure(host, err)
-	}
-	creds.s.XOXC = tok.XOXC
-	who, err := client.AuthTest(ctx)
-	if err != nil {
-		return auth.PutResult{}, slackFailure(host, err)
-	}
-	if err := checkIdentity(host, tok, who); err != nil {
 		return auth.PutResult{}, err
 	}
 
@@ -116,16 +93,23 @@ func Run(ctx context.Context, opts Options, req Request) (auth.PutResult, error)
 	if err := auth.CheckPut(reg, in); err != nil {
 		return auth.PutResult{}, err
 	}
+	if opts.Preset == nil {
+		if err := confirmIdentity(ctx, opts.Prompt, in); err != nil {
+			return auth.PutResult{}, err
+		}
+	}
 	if in.HistoryDays, err = historyDays(ctx, opts, reg.FindTeam(who.TeamID) == nil); err != nil {
 		return auth.PutResult{}, err
 	}
 
-	code, err := consentCode(ctx, opts, in.Name)
-	if err != nil {
-		return auth.PutResult{}, err
-	}
-	if in.Consent, err = auth.NewConsentVerifier(opts.Random, code); err != nil {
-		return auth.PutResult{}, failure.New(failure.Usage, "the consent code is empty", "rerun and type a non-empty consent code")
+	if reg.FindTeam(who.TeamID) == nil {
+		code, e := consentCode(ctx, opts, in.Name)
+		if e != nil {
+			return auth.PutResult{}, e
+		}
+		if in.Consent, err = auth.NewConsentVerifier(opts.Random, code); err != nil {
+			return auth.PutResult{}, failure.New(failure.Usage, "the consent code is empty", "rerun and type a non-empty consent code")
+		}
 	}
 	return opts.Manager.Put(ctx, in)
 }

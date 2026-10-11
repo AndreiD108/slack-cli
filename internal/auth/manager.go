@@ -72,7 +72,7 @@ func CheckPut(r *Registry, in NewLogin) error {
 // name and team, and makes it active. Every stored session gets the revision
 // this write installs as its generation, so a generation is never reused,
 // even by a login removed and created again. A replaced session clears any
-// expiry; the sync settings and the history anchor are kept.
+// expiry; the consent verifier, sync settings, and history anchor are kept.
 func (m *Manager) Put(ctx context.Context, in NewLogin) (PutResult, error) {
 	var res PutResult
 	reg, err := m.store.Update(ctx, func(r *Registry) error {
@@ -90,6 +90,7 @@ func (m *Manager) Put(ctx context.Context, in NewLogin) (PutResult, error) {
 			l.HistoryDays = DefaultHistoryDays
 		}
 		if old := r.Find(in.Name); old != nil {
+			l.Consent = old.Consent
 			l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryAnchorAt = old.SyncEnabled, old.UnjoinedRescanSeconds, old.HistoryAnchorAt
 			if in.HistoryDays == 0 {
 				l.HistoryDays = old.HistoryDays

@@ -3,6 +3,7 @@
 package smoke
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,4 +35,12 @@ func testLoginFromSmokeCookie(t *testing.T) {
 	health, err := l.Daemon().Health(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, ipc.Protocol, health.Protocol)
+	l.Doc("sync", "disable")
+	l.Cleanup("restore sync", func(ctx context.Context) error { _, err := l.Exec(ctx, "sync", "enable"); return err })
+	require.NoError(t, l.CheckRenewal(t.Context()))
+	renewed := l.Doc("auth", "status")
+	assert.Equal(t, false, renewed["sync_enabled"])
+	assert.Equal(t, status["history_floor_at"], renewed["history_floor_at"])
+	assert.Equal(t, status["history_days"], renewed["history_days"])
+	l.Doc("sync", "enable")
 }

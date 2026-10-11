@@ -29,6 +29,11 @@ daemon. This skill is the map and the rules.
   Do what `next_step` says; it names the command or the human action that fixes the failure.
 - **Logins.** Commands act for the active login. `slack-cli auth list` shows the logins;
   `--login <name>` picks another one for a single command.
+- **Human authentication only.** Relay `slack-cli auth login <workspace>` to the human. It opens
+  an isolated browser; `--manual` offers hidden cookie entry. Never obtain cookies, automate sign-in,
+  or run `auth reset-consent` for the human. Renewal keeps the consent code; only the human can reset it.
+  Successful login and daemon health do not mean the archive is ready. Use `slack-cli sync status --pretty`
+  for a human progress snapshot; normal reads still return immediately.
 
 ## Common flows
 
@@ -99,7 +104,7 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
 - A `conversation` block with `count` and no `conversation` stands for that many conversations at
   once; each of its fields holds for every one of them (the worst state, the latest `oldest_ts`).
 - `slack-cli sync status` shows overall progress per login (`--format prose` when the user wants
-  to read it; `--pretty` is a view for a human under `watch`). When a scope is not `current`, tell the user "not found in what is stored so far",
+  to read it; `--pretty` is a progress snapshot for a human). When a scope is not `current`, tell the user "not found in what is stored so far",
   not "it does not exist". Never wait or poll for sync
   to finish unless the user asks you to.
 
@@ -319,7 +324,7 @@ Every failure has `next_step`; do it. By class:
 | class (exit) | Do this |
 |---|---|
 | `usage` (2) | Fix the arguments; read the command's `--help`. An ambiguous name lists `details.candidates` |
-| `auth` (3) | The login expired or is missing. Only the human can log in: relay the `slack-cli auth login <workspace>` step from `next_step`. Do not run it yourself; it needs a terminal and a browser cookie |
+| `auth` (3) | The login expired or is missing. Only the human can log in: relay the `slack-cli auth login <workspace>` step from `next_step`. Do not run it yourself; the human signs in through a browser or hidden manual entry |
 | `consent` (4) | Ask the human for the consent code of that login |
 | `not_found` (5) | Resolve the name to an id, or check freshness: it may not be stored yet |
 | `conflict` (6) | The target already exists (downloads) or Slack disagrees with the write; read `details` |

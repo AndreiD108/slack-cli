@@ -1,29 +1,41 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/auth/browser"
 	"github.com/AndreiD108/slack-cli/internal/auth/ceremony"
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 )
 
-const loginLong = `Log in to a Slack workspace with the browser session of a signed-in user.
-A human runs this in a terminal; agents cannot.
+const loginLong = `Log in to a Slack workspace as a signed-in user. A human runs this in a terminal; agents cannot.
 
-The command asks for the value of the browser's "d" cookie (input hidden),
-derives the workspace token from it, checks the identity with Slack, asks on a
-first login how many days of history to fetch (--history-days skips the
-question; default 60, between 60 and 9999, counted from this login and
-changed later with ` + "`slack-cli sync enable --history-days`" + `), then asks twice
-for a consent code: agents must present that code for every command that
-changes Slack. Logging in again to a stored workspace replaces its session
-and keeps its settings.
+The command opens an installed Chromium-family browser in a fresh temporary
+profile. Sign in yourself, including SSO and MFA. It captures the Slack cookie,
+closes its browser, and removes the profile. It never uses an existing profile.
+The wait is limited to five minutes. Close the window to use hidden manual
+cookie entry, or choose --manual from the start. --browser selects an executable.
+Linux and macOS are supported; WSL needs a Linux GUI browser. Headless sessions
+and managed SSO may need --manual. No browser is downloaded. Never paste
+credentials into an agent conversation.
+
+The cookie supplies the workspace token automatically. Confirm the verified
+workspace and account before anything is stored. A first login asks for
+history depth (--history-days skips this; default 60, range 60–9999) and a
+consent code twice. Agents need that code for Slack changes. Renewal keeps the
+consent code and settings; --history-days explicitly changes history depth.
+Use auth reset-consent to change the code. The history anchor stays fixed.
+
+Login returns without waiting for synchronization. Daemon health, successful
+authentication, and archive readiness are separate. Check progress with
+slack-cli sync status --pretty.
 
 <workspace> is the subdomain, host, or URL: acme, acme.slack.com, or
 https://acme.slack.com. The login name defaults to the stored name for that
@@ -32,7 +44,8 @@ workspace, else the subdomain.
 Output is plain text for the human; failures are JSON on stderr.`
 
 func newLoginCmd(deps Deps) *cobra.Command {
-	var name string
+	var name, executable string
+	var manual bool
 	var historyDays int64
 	cmd := &cobra.Command{
 		Use:   "login <workspace>",
@@ -42,6 +55,9 @@ func newLoginCmd(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "login name; default: the stored name for the workspace, else its subdomain")
 	cmd.Flags().Int64Var(&historyDays, "history-days", 0, "days of history before this login to fetch; default: ask, 60")
+	cmd.Flags().BoolVar(&manual, "manual", false, "paste the d cookie in a hidden terminal prompt instead of launching a browser")
+	cmd.Flags().StringVar(&executable, "browser", "", "installed Chromium-family browser executable; no existing profile is used")
+	cmd.MarkFlagsMutuallyExclusive("manual", "browser")
 	command.Human(cmd, func(cmd *cobra.Command, args []string) error {
 		host, err := authreg.NormalizeWorkspace(args[0])
 		if err != nil {
@@ -66,6 +82,9 @@ func newLoginCmd(deps Deps) *cobra.Command {
 			return err
 		}
 		if opts.Preset == nil {
+			if !manual {
+				opts.Browser = func(ctx context.Context, host string) (string, error) { return browser.Capture(ctx, host, executable) }
+			}
 			if opts.Prompt, err = deps.Terminal(); err != nil {
 				return err
 			}
@@ -74,7 +93,9 @@ func newLoginCmd(deps Deps) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		writeLoginResult(cmd.OutOrStdout(), res, command.Reload(cmd.Context(), deps.Daemon))
+		reload := command.Reload(cmd.Context(), deps.Daemon)
+		writeLoginResult(cmd.OutOrStdout(), res, reload)
+		writeReadiness(cmd.Context(), cmd.OutOrStdout(), deps, res.Login, reload)
 		return nil
 	})
 	return cmd

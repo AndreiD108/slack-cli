@@ -36,6 +36,7 @@ func NewGroup(deps Deps) *cobra.Command {
 	group := command.Group("auth", "Manage Slack logins", groupLong)
 	group.AddCommand(
 		newLoginCmd(deps),
+		newResetConsentCmd(deps),
 		newListCmd(deps),
 		newStatusCmd(deps),
 		newUseCmd(deps),

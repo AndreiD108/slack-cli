@@ -13,7 +13,20 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-ceremony/                       `auth login` steps: d cookie → /ssb/redirect xoxc → auth.test identity → consent → commit
+browser/                        owned visible Chromium process, isolated profile, bounded Slack cookie capture
+  browser.go                    Capture: scoped cookies, cancellation, quiet diagnostics, owned process/profile cleanup
+  bridge.go                     private pipe to one capability-authenticated WebSocket; no discovery, Origin refused
+  bridge_integration_test.go    capability/Origin checks, pipe framing, single-owner race, shutdown and safe launch flags
+  process.go                    minimal browser flags, private protocol pipes, owned process start/wait/stop
+  process_unix.go               dedicated process group for Linux/macOS browser descendants
+  process_other.go              process-stop fallback on platforms where guided capture is refused
+  browser_integration_test.go   real visible browser: local login page, cancellation, timeout, close and profile removal
+  discover.go                   installed Linux/macOS browser selection, executable override, GUI requirement
+  discover_test.go              missing executable, headless Linux and pre-launch cancellation
+ceremony/                       guided/manual login, identity confirmation, new consent or preserved renewal
+  acquire.go                    one browser attempt, hidden manual retries, WebToken/AuthTest and explicit identity confirmation
+  acquire_integration_test.go   fake-backed manual retries, browser fallback, confirmation before commit and failed renewal rollback
+  reset.go                      human consent reset: hidden double entry, selected identity and generation fence
   ceremony.go                   Run, Prompter (Secret/Line), smoke Preset, history days prompt, NormalizeCookie, identity check
   ceremony_integration_test.go  (integration) login over fakeslack: stored session, failures store nothing
   ceremony_test.go              NormalizeCookie: encoded, prefixed, and rejected values
@@ -23,9 +36,11 @@ crypto_test.go                  seal/open, wrong machine, tamper, malformed enve
 history_test.go                 history days bounds and floor, adoption of older registries, anchor kept on re-login, SetSync days
 errors.go                       LoginStep, ExpiredError, NoActiveLogin, UnknownLogin failures
 machine.go                      machine identity: linux machine-id (dbus fallback), macOS IOPlatformUUID
-manager.go                      Put/CheckPut (one login, one user per team; anchor kept), Use, SetSync(SyncSettings), Remove(authorize), MarkExpired
+manager.go                      Put/CheckPut (one user per team; verifier/anchor kept), Use, SetSync(SyncSettings), Remove(authorize), MarkExpired
 manager_test.go                 generations never reused, team/user conflicts, active selection, refused remove, stale expiry
 registry.go                     Registry/Login/Expiry/Summary schema, rescan and history days bounds, HistoryFloor, adoption, Resolve, validation
+reset.go                        verifier-only update under the registry lock, selected-session generation fence
+reset_test.go                   renewal preserves current verifier/settings; reset preserves credentials and refuses changed sessions
 store.go                        registry file: dir flock, temp+rename+dir sync, 1 MiB cap, unreadable → auth failure
 store_test.go                   permissions, no-change skip, failed rename, concurrent updates, wrong machine
 verifier.go                     Argon2id consent verifier (t3, 64 MiB, p4), pinned parameters
@@ -37,4 +52,13 @@ workspace.go                    NormalizeWorkspace (name/host/URL → host), Def
 
 Every registry change goes through `Manager` methods, which run inside `Store.Update` (flock, re-read, atomic
 replace) and bump `Revision`. A write outside it can lose a concurrent `MarkExpired` from the daemon. Sync
-enablement is `SetSync`; the registry is its only record.
+enablement is `SetSync`; the registry is its only record. Renewal preserves the current verifier inside
+that same lock. `ResetConsent` changes only the verifier and fences the session generation.
+
+## Browser authentication boundary
+
+The browser uses a fresh profile and private debugging pipes, never an existing profile or a public
+CDP endpoint. A one-connection bridge supplies chromedp with a random in-memory capability; no endpoint
+or protocol diagnostics may reach output. Do not inherit chromedp automation defaults for credential entry.
+Browser integration needs an installed browser and GUI. Synthetic tests on Linux can use
+`xvfb-run -a env WAYLAND_DISPLAY= XDG_SESSION_TYPE=x11 make test-integration` to avoid desktop windows.

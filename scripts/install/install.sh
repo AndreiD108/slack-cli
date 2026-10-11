@@ -33,7 +33,11 @@ Model or dimension changes discard old vectors and rebuild from the local archiv
 no manual database migration is needed. Keyword search stays available during rebuilds.
 
 The script never logs in to Slack. After installing, run
-`slack-cli auth login <workspace>` if you have no login yet.
+`slack-cli auth login <workspace>` in a human terminal if you have no login yet.
+It opens an installed Chromium browser in a temporary profile; --manual keeps
+cookie entry hidden when GUI or SSO restrictions prevent guided login.
+Service health does not mean the archive is ready. Check progress with
+`slack-cli sync status --pretty` after login.
 
   --uninstall   stop and remove the service, the binary, and the link;
                 keeps the archive, the login registry, and logs
@@ -319,7 +323,9 @@ summary() {
 	log "  settings  $ENV_FILE"
 	log "  logs      $(log_command)"
 	log "  health    $HEALTH_DOC"
+	log "service health is separate from Slack login and archive readiness"
 	log "next steps:"
+	log "  - after login, check archive progress: slack-cli sync status --pretty"
 	if "$LIB_BIN" auth list 2>/dev/null | grep -q '"logins":\[\]'; then
 		log "  - log in: slack-cli auth login <workspace>   (e.g. myteam.slack.com)"
 	fi

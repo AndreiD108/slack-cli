@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
+	"github.com/AndreiD108/slack-cli/internal/auth/ceremony"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
@@ -95,7 +96,24 @@ func TestSmokeLoginReachesRunningDaemon(t *testing.T) {
 	require.Equal(t, 0, again.code, again.stderr)
 	assert.Contains(t, again.stdout, "generation 2")
 
-	removed := e.run("auth", "remove", "acme-fixture", "--consent-code", "smoke-code").doc(t)
+	before, err := e.manager.Load(t.Context())
+	require.NoError(t, err)
+	e.terminal = func() (ceremony.Prompter, error) {
+		return &resetPrompt{answers: []string{"reset-code", "reset-code"}}, nil
+	}
+	reset := e.run("auth", "reset-consent")
+	require.Equal(t, 0, reset.code, reset.stderr)
+	after, err := e.manager.Load(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, before.Find("acme-fixture").Generation, after.Find("acme-fixture").Generation)
+	old := e.run("messages", "send", "C0000000001", "--text", "fixture", "--consent-code", "smoke-code")
+	assert.Equal(t, 4, old.code, old.stderr)
+	assert.Empty(t, srv.RequestsFor("chat.postMessage"))
+	fresh := e.run("messages", "send", "C0000000001", "--text", "fixture", "--consent-code", "reset-code")
+	require.Equal(t, 7, fresh.code, fresh.stderr) // The fixture has no chat.postMessage handler.
+	assert.Len(t, srv.RequestsFor("chat.postMessage"), 1)
+	assert.NotContains(t, reset.stdout, "reset-code")
+	removed := e.run("auth", "remove", "acme-fixture", "--consent-code", "reset-code").doc(t)
 	daemonState := removed["daemon"].(map[string]any)
 	assert.Equal(t, true, daemonState["reloaded"])
 	reg, err := e.manager.Load(t.Context())

@@ -14,6 +14,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
+  auth.go           live renewal preserves verifier/settings, invalid-cookie rollback, isolated registry checks
+  auth_browser.go   (smoke_browser) human terminal login on isolated roots, no preset, profile cleanup and secret checks
   cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
   direct.go         direct mutations and delivery reads while the daemon is stopped (xoxc from the web page)
@@ -32,7 +34,8 @@ drafts_pages_probe_test.go draft pagination regression: next_ts and active-id li
 drafts_publish_probe_test.go native text/file send-now protocol, ordinary/scheduled draft consumption
 drafts_publication_test.go CLI publication, formatted thread attachments, restart replay and no later scheduled duplicate
 drafts_scheduling_test.go schedule/reschedule/edit/cancel, stopped-daemon delivery and near-send cancellation outcomes
-auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
+auth_test.go        login lane: status/list/health, renewal with sync disabled, history settings and failed-cookie rollback
+auth_browser_test.go  (smoke + smoke_browser) human guided login, same identity/history, renewed generation
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
@@ -67,6 +70,15 @@ committed). It exports `SLACK_CLI_SMOKE_XOXD` (URL-decoded `d` cookie), `SLACK_C
 `SLACK_CLI_SMOKE_VECTOR_DSN` (a Postgres database with pgvector ≥ 0.8) and an embedder socket
 (`SLACK_CLI_SMOKE_EMBED_SOCKET`, default `$XDG_RUNTIME_DIR/waysearch/embed.sock`); without them it fails.
 Vector dimensions are detected from service replies (supported range 64–4000).
+
+## Human browser lane
+
+`TestGuidedAuthentication` uses the additional `smoke_browser` tag. It is separate from the unattended
+suite: compile with `go test -c -tags 'smoke smoke_browser' -o <private-path> ./test/smoke`, then run that
+binary with `-test.run '^TestGuidedAuthentication$' -test.v` in a human terminal after sourcing the smoke env.
+The harness pins SmokeWorkspace, keeps its isolated registry/daemon, and disables preset-cookie login
+for this one command. A human signs in and confirms identity; no passwords are automated. No terminal,
+no supported browser, or manual fallback is an explicit failed/unsupported check, not a skipped pass.
 
 ## Adding a lane
 
