@@ -27,13 +27,13 @@ type channelState struct {
 	oldest                   string
 }
 
-// TestUnjoinedChannelReadAndRejoin answers whether Slack serves the history
+// testUnjoinedChannelReadAndRejoin answers whether Slack serves the history
 // of a public channel the member is not in. With sync off, the lane creates
 // a channel, posts a probe message, and leaves; sync then starts with the
 // channel already unjoined, so only an unjoined read can store the probe.
 // Rejoining then moves the channel back to the joined tier, history kept,
 // and the probe's chunk from the unjoined to the joined full-text table.
-func TestUnjoinedChannelReadAndRejoin(t *testing.T) {
+func testUnjoinedChannelReadAndRejoin(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	l.Doc("sync", "disable", "--login", login)

@@ -16,11 +16,11 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestMutations runs every write command in a run-id channel: send, reply,
+// testMutations runs every write command in a run-id channel: send, reply,
 // edit, react with an alias, unreact, delete; leave and rejoin; then opens
 // the self-DM and sends to it. Each write is read back at once from the
 // local archive, before any websocket event.
-func TestMutations(t *testing.T) {
+func testMutations(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)

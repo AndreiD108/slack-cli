@@ -21,10 +21,10 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestFiles uploads a text file and a PNG with messages send and a text file
+// testFiles uploads a text file and a PNG with messages send and a text file
 // with messages reply in a run-id channel, then downloads each back by id and
 // compares bytes. A second download to the same path is refused.
-func TestFiles(t *testing.T) {
+func testFiles(t *testing.T) {
 	l := harness.NewLane(t)
 	waitFeedLive(t, l, l.Doc("auth", "status")["name"].(string))
 

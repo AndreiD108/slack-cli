@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
-	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
@@ -23,11 +22,11 @@ import (
 // saw, to refresh internal/fakeslack/testdata/events by hand after sanitizing.
 const framesOut = "SLACK_CLI_SMOKE_FRAMES_OUT"
 
-// TestFeedEventShapesMatchFixtures makes each event kind the feed applies
+// testFeedEventShapesMatchFixtures makes each event kind the feed applies
 // happen in a run-id channel and checks that a live frame of every fixture's
 // type and subtype carries every key the fixture has, so the sanitized
 // fixtures the unit tests apply keep Slack's shape.
-func TestFeedEventShapesMatchFixtures(t *testing.T) {
+func testFeedEventShapesMatchFixtures(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)
@@ -107,33 +106,6 @@ func TestFeedEventShapesMatchFixtures(t *testing.T) {
 		})
 		assert.True(t, matched, "no live %s frame carries every fixture key; last candidate lacked %v", name, missing)
 	}
-}
-
-// waitFeedLive waits until login's feed is live with every member
-// conversation current, and returns that status.
-func waitFeedLive(t *testing.T, l *harness.Lane, login string) wire.SyncLogin {
-	t.Helper()
-	var st wire.SyncLogin
-	require.Eventually(t, func() bool {
-		st = syncLogin(l, login)
-		return st.State == wire.SyncIdle && st.Feed.State == wire.FeedLive && st.Feed.Reconciling == 0
-	}, 5*time.Minute, 2*time.Second, "feed of %s never went live with every member conversation current: %+v", login, &st)
-	return st
-}
-
-// syncLogin reads the login's sync status; a reply that does not decode
-// leaves the zero value, so a waiter's condition stays false instead of
-// failing the test from the condition's goroutine.
-func syncLogin(l *harness.Lane, login string) wire.SyncLogin {
-	res, err := l.Exec(l.T.Context(), "sync", "status", "--login", login)
-	if err != nil {
-		return wire.SyncLogin{}
-	}
-	var doc wire.SyncStatus
-	if err := json.Unmarshal(res.Stdout, &doc); err != nil || len(doc.Logins) != 1 {
-		return wire.SyncLogin{}
-	}
-	return doc.Logins[0]
 }
 
 // frameName is a frame's fixture name: its type, then ".subtype" when set.

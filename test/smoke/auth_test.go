@@ -12,7 +12,7 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-func TestLoginFromSmokeCookie(t *testing.T) {
+func testLoginFromSmokeCookie(t *testing.T) {
 	l := harness.NewLane(t)
 	login := string(l.Login.Stdout)
 	assert.Contains(t, login, "is stored and active")

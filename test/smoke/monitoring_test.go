@@ -16,11 +16,11 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestMonitoring posts an alert card to a run-id channel, overrides the
+// testMonitoring posts an alert card to a run-id channel, overrides the
 // channel to monitoring, and finds the card's title through
 // `search --monitoring` only; `conversations get` shows the override, and
 // auto returns the channel to the joined tier.
-func TestMonitoring(t *testing.T) {
+func testMonitoring(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)

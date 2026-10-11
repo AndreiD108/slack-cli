@@ -17,20 +17,20 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestFeedAppliesEventsAndReconcilesGap waits for the live feed, posts to
+// testFeedAppliesEventsAndReconcilesGap waits for the live feed, posts to
 // the general channel and sees the message stored from the feed, then drops
 // the feed client-side, edits the message while it reconnects, and sees the
 // disconnect gap recorded and closed by reconciliation with the edit stored.
-func TestFeedAppliesEventsAndReconcilesGap(t *testing.T) {
+func testFeedAppliesEventsAndReconcilesGap(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 
-	assert.Positive(t, waitFeedLive(t, l, login).Feed.Current)
-
+	waitFeedLive(t, l, login)
+	general := waitGeneralCurrent(t, l)
 	db := openArchive(t, l)
-	var general string
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT id FROM conversations
-		WHERE team_id = ? AND json_extract(raw, '$.is_general') = 1`, harness.TeamID).Scan(&general))
+	watchCtx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	stream := subscribeWatch(t, l, watchCtx, general)
 
 	posted, err := l.SlackCall(t.Context(), "chat.postMessage", map[string]string{"channel": general, "text": "smoke feed " + l.RunID.Name("probe")})
 	require.NoError(t, err)
@@ -56,6 +56,10 @@ func TestFeedAppliesEventsAndReconcilesGap(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return text() != "" }, time.Minute, time.Second, "posted message never reached the archive")
 	assert.Zero(t, openGaps(t, db, general), "the message came from the live feed, with no gap open")
+
+	_, err = l.SlackCall(t.Context(), "reactions.add", map[string]string{"channel": general, "timestamp": msg.TS, "name": "eyes"})
+	require.NoError(t, err)
+	assertWatchPostAndReaction(t, watchCtx, stream, general, msg.TS)
 
 	dropped := time.Now()
 	ok, err := l.DropFeed(t.Context())

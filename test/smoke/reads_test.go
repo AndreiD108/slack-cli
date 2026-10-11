@@ -16,17 +16,15 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestReadCommands posts a thread to the general channel and reads it back
+// testReadCommands posts a thread to the general channel and reads it back
 // with the read commands once the feed stored it: conversations, members,
 // history, the message, and the thread, each with freshness.
-func TestReadCommands(t *testing.T) {
+func testReadCommands(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)
 
-	var general string
-	require.NoError(t, openArchive(t, l).QueryRowContext(t.Context(), `SELECT id FROM conversations
-		WHERE team_id = ? AND json_extract(raw, '$.is_general') = 1`, harness.TeamID).Scan(&general))
+	general := waitGeneralCurrent(t, l)
 
 	var conversations wire.ConversationList
 	decodeDoc(t, l, &conversations, "conversations", "list", "--kind", "channel", "--joined", "--limit", "200")
@@ -104,8 +102,15 @@ func TestReadCommands(t *testing.T) {
 	author := got.Message.Author.ID
 	require.NotEmpty(t, author)
 	var member wire.MemberReply
-	decodeDoc(t, l, &member, "members", "get", author)
-	require.NotEmpty(t, member.Member.Handle)
+	require.Eventually(t, func() bool {
+		res := l.Run("members", "get", author)
+		if res.Exit == exitNotFound {
+			return false
+		}
+		require.Zero(t, res.Exit, l.Redact(string(res.Stderr)))
+		require.NoError(t, json.Unmarshal(res.Stdout, &member))
+		return member.Member.Handle != ""
+	}, 5*time.Minute, time.Second, "the message author never reached the member directory")
 	var members wire.MemberMatches
 	decodeDoc(t, l, &members, "members", "resolve", member.Member.Handle)
 	assert.True(t, slices.ContainsFunc(members.Matches, func(m wire.MemberMatch) bool { return m.ID == author }))

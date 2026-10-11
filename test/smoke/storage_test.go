@@ -14,10 +14,10 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestArchiveFileAndPurge checks the daemon's database is private and that
+// testArchiveFileAndPurge checks the daemon's database is private and that
 // --purge-workspace frees the team and rebinds the live login. The purge is
 // local: it sends nothing to Slack.
-func TestArchiveFileAndPurge(t *testing.T) {
+func testArchiveFileAndPurge(t *testing.T) {
 	l := harness.NewLane(t)
 	dataDir := l.Doc("paths")["data_dir"].(string)
 	for name, want := range map[string]os.FileMode{
@@ -41,9 +41,13 @@ func TestArchiveFileAndPurge(t *testing.T) {
 	assert.InDelta(t, 1, deleted["login_bindings"], 0, "the daemon bound the login at start")
 	assert.InDelta(t, 1, deleted["workspaces"], 0)
 
-	// The login still serves through the daemon, and the daemon bound the
-	// team again: a second purge finds the new binding.
 	assert.Equal(t, "conversations", l.Doc("conversations", "list", "--limit", "1")["kind"])
-	assert.InDelta(t, 1, purge()["login_bindings"], 0)
+	var rebound string
+	var workspaces int
+	require.NoError(t, openArchive(t, l).QueryRowContext(t.Context(), `SELECT login,
+		(SELECT COUNT(*) FROM workspaces WHERE team_id = ?1) FROM login_bindings WHERE team_id = ?1`,
+		harness.TeamID).Scan(&rebound, &workspaces))
+	assert.Equal(t, login, rebound, "purge rebinds the live login")
+	assert.Equal(t, 1, workspaces, "purge restores the workspace binding")
 	assert.Equal(t, login, l.Doc("auth", "status")["name"], "purge keeps the login")
 }

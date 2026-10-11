@@ -18,23 +18,21 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestSearch posts a thread and a top-level message carrying a run-unique
+// testSearch posts a thread and a top-level message carrying a run-unique
 // word to a run-id channel, then searches for the word once it is indexed:
 // plain, by --channel, by --user, and by --since/--until. Each search finds
 // the three messages grouped under the channel as a thread and a run; a
 // filter that excludes them is no_match with the filtered scope's freshness
 // in one summary block; --limit 1 keeps one unit.
-func TestSearch(t *testing.T) {
+func testSearch(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)
 	db := openArchive(t, l)
-	var self, general string
+	general := waitGeneralCurrent(t, l)
+	var self string
 	require.NoError(t, db.QueryRowContext(t.Context(),
 		`SELECT user_id FROM login_bindings WHERE team_id = ?`, harness.TeamID).Scan(&self))
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT id FROM conversations
-		WHERE team_id = ? AND json_extract(raw, '$.is_general') = 1`, harness.TeamID).Scan(&general))
-
 	name := l.RunID.Name("search")
 	created, err := l.SlackCall(t.Context(), "conversations.create", map[string]string{"name": name})
 	require.NoError(t, err)

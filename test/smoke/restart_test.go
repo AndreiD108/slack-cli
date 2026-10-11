@@ -3,9 +3,7 @@
 package smoke
 
 import (
-	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,54 +14,26 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestRestart posts a run-unique word to a run-id channel, searches it until
-// the result is ok, then restarts the run's daemon as a service restart
-// would. Once the feed is live again the same search is ok: every searched
-// conversation was reconciled after the restart, nothing is degraded, and
-// the reply carries no record of the downtime.
-func TestRestart(t *testing.T) {
-	l := harness.NewLane(t)
-	login := l.Doc("auth", "status")["name"].(string)
-	waitFeedLive(t, l, login)
-
-	name := l.RunID.Name("restart")
-	created, err := l.SlackCall(t.Context(), "conversations.create", map[string]string{"name": name})
-	require.NoError(t, err)
-	var channel struct {
-		Channel struct {
-			ID string `json:"id"`
-		} `json:"channel"`
-	}
-	require.NoError(t, json.Unmarshal(created, &channel))
-	id := channel.Channel.ID
-	require.NotEmpty(t, id)
-	l.Cleanup("archive channel "+id, func(ctx context.Context) error { return l.ArchiveChannel(ctx, id) })
-	word := "rstrt" + string(l.RunID)[strings.LastIndex(string(l.RunID), "-")+1:]
-	_, err = l.SlackCall(t.Context(), "chat.postMessage", map[string]string{"channel": id, "text": "smoke restart " + word})
-	require.NoError(t, err)
-
+func waitSearchOK(t *testing.T, l *harness.Lane, word string) wire.SearchResult {
+	t.Helper()
 	var res wire.SearchResult
 	require.Eventually(t, func() bool {
 		res = wire.SearchResult{}
 		decodeDoc(t, l, &res, "search", word)
 		return res.Status == wire.SearchOK
-	}, 2*time.Minute, 2*time.Second, "the posted message never became searchable with an ok status: %+v", res)
+	}, 2*time.Minute, 2*time.Second, "search never returned an ok status: %+v", &res)
+	return res
+}
 
-	restarted := time.Now().Truncate(time.Second)
-	require.NoError(t, l.RestartDaemon(t.Context()), l.DaemonLog())
-	waitFeedLive(t, l, login)
-
-	require.Eventually(t, func() bool {
-		res = wire.SearchResult{}
-		decodeDoc(t, l, &res, "search", word)
-		return res.Status == wire.SearchOK
-	}, 2*time.Minute, 2*time.Second, "search did not return to ok after the restart: %+v", res)
+func assertSearchRecovered(t *testing.T, l *harness.Lane, word, conversation string, restarted time.Time) {
+	t.Helper()
+	res := waitSearchOK(t, l, word)
 	assert.Empty(t, res.Footers)
 	raw, err := json.Marshal(l.Doc("search", word))
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `"gaps"`)
 	assert.NotContains(t, string(raw), `"gap_before"`)
-	require.Contains(t, freshnessConversations(res), id)
+	require.Contains(t, freshnessConversations(res), conversation)
 	for _, f := range res.Freshness {
 		assert.Equal(t, wire.FreshCurrent, f.State, f.Conversation)
 		assert.False(t, f.GapPending, f.Conversation)

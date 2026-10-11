@@ -17,12 +17,12 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestOrganization runs the organization commands in a run-id channel: a
+// testOrganization runs the organization commands in a run-id channel: a
 // message saved with a due time, completed, and removed; a text reminder set,
 // completed, and deleted; the channel and a thread marked read, then unread;
 // a section created, filled with the channel, moved, emptied, and deleted.
 // Each write is read back at once from the local archive.
-func TestOrganization(t *testing.T) {
+func testOrganization(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)
@@ -55,7 +55,11 @@ func TestOrganization(t *testing.T) {
 func savedLane(t *testing.T, l *harness.Lane, id, ts string) {
 	due := time.Now().Add(24 * time.Hour).Unix()
 	var item wire.SavedWritten
+	savedRemoved := false
 	l.Cleanup("unsave "+ts, func(ctx context.Context) error {
+		if savedRemoved {
+			return nil
+		}
 		return tolerateNotFound(l.ExecMutation(ctx, "saved", "remove", id, ts))
 	})
 	mutateDoc(t, l, &item, "saved", "add", id, ts, "--due", strconv.FormatInt(due, 10))
@@ -73,6 +77,7 @@ func savedLane(t *testing.T, l *harness.Lane, id, ts string) {
 
 	var removed wire.SavedRemoved
 	mutateDoc(t, l, &removed, "saved", "remove", id, ts)
+	savedRemoved = true
 	decodeDoc(t, l, &list, "saved", "list", "--conversation", id)
 	assert.Empty(t, list.Items)
 }
@@ -84,7 +89,11 @@ func remindersLane(t *testing.T, l *harness.Lane) {
 	mutateDoc(t, l, &item, "reminders", "add", "--text", text, "--at", at.Format(time.RFC3339))
 	rid := item.Item.ID
 	require.NotEmpty(t, rid)
+	reminderDeleted := false
 	l.Cleanup("delete reminder "+rid, func(ctx context.Context) error {
+		if reminderDeleted {
+			return nil
+		}
 		return tolerateNotFound(l.ExecMutation(ctx, "reminders", "delete", rid))
 	})
 	assert.Equal(t, "reminder", item.Item.Type)
@@ -98,6 +107,7 @@ func remindersLane(t *testing.T, l *harness.Lane) {
 	assert.Equal(t, wire.SavedCompleted, item.Item.State)
 	var removed wire.SavedRemoved
 	mutateDoc(t, l, &removed, "reminders", "delete", rid)
+	reminderDeleted = true
 	decodeDoc(t, l, &list, "reminders", "list")
 	assert.False(t, slices.ContainsFunc(list.Items, func(it wire.SavedItem) bool { return it.ID == rid }))
 }
@@ -129,16 +139,24 @@ func readLane(t *testing.T, l *harness.Lane, id, first, second, reply string) {
 
 func sectionsLane(t *testing.T, l *harness.Lane, id string) {
 	var list wire.SectionList
-	decodeDoc(t, l, &list, "sections", "list")
-	builtIn := slices.IndexFunc(list.Items, func(s wire.Section) bool { return s.Type != "standard" })
-	require.GreaterOrEqual(t, builtIn, 0, "Slack's built-in sections are listed")
+	builtIn := -1
+	require.Eventually(t, func() bool {
+		list = wire.SectionList{}
+		decodeDoc(t, l, &list, "sections", "list")
+		builtIn = slices.IndexFunc(list.Items, func(s wire.Section) bool { return s.Type != "standard" })
+		return builtIn >= 0
+	}, 5*time.Minute, time.Second, "Slack's built-in sections never reached the archive")
 	after := list.Items[builtIn].ID
 
 	var sec wire.SectionWritten
 	mutateDoc(t, l, &sec, "sections", "create", l.RunID.Name("section"))
 	sid := sec.Section.ID
 	require.NotEmpty(t, sid)
+	sectionDeleted := false
 	l.Cleanup("delete section "+sid, func(ctx context.Context) error {
+		if sectionDeleted {
+			return nil
+		}
 		return tolerateNotFound(l.ExecMutation(ctx, "sections", "delete", sid))
 	})
 	assert.Equal(t, "standard", sec.Section.Type)
@@ -159,6 +177,7 @@ func sectionsLane(t *testing.T, l *harness.Lane, id string) {
 	assert.Empty(t, sec.Section.Conversations)
 	var deleted wire.SectionDeleted
 	mutateDoc(t, l, &deleted, "sections", "delete", sid)
+	sectionDeleted = true
 	decodeDoc(t, l, &list, "sections", "list")
 	assert.False(t, slices.ContainsFunc(list.Items, func(s wire.Section) bool { return s.ID == sid }))
 }

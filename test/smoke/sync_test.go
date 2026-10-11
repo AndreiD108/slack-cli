@@ -16,10 +16,10 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestCrawlHydratesMemberConversations waits for the daemon's crawl of the
+// testCrawlHydratesMemberConversations waits for the daemon's crawl of the
 // live login to finish, then reads the archive read-only: the general
 // channel and every DM have their window stored.
-func TestCrawlHydratesMemberConversations(t *testing.T) {
+func testCrawlHydratesMemberConversations(t *testing.T) {
 	l := harness.NewLane(t)
 	status := waitSyncIdle(t, l)
 	assert.Equal(t, harness.TeamID, status.TeamID)
@@ -93,11 +93,11 @@ func waitSyncIdle(t *testing.T, l *harness.Lane) wire.SyncLogin {
 	return status
 }
 
-// TestHistoryDaysRoundTrip checks the history cap settings on the live
+// testHistoryDaysRoundTrip checks the history cap settings on the live
 // login: the harness logged in with --history-days 9999, sync status shows
 // it with its floor, and sync enable --history-days changes both, lowering
 // without deleting anything.
-func TestHistoryDaysRoundTrip(t *testing.T) {
+func testHistoryDaysRoundTrip(t *testing.T) {
 	l := harness.NewLane(t)
 	status := waitSyncIdle(t, l)
 	login := status.Login

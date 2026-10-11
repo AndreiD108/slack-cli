@@ -13,10 +13,10 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestIndexChunksEveryStoredMessage waits for the crawl, then reads the
+// testIndexChunksEveryStoredMessage waits for the crawl, then reads the
 // archive read-only until the index has drained: every stored message is in
 // a chunk, and each tier's full-text table holds exactly that tier's chunks.
-func TestIndexChunksEveryStoredMessage(t *testing.T) {
+func testIndexChunksEveryStoredMessage(t *testing.T) {
 	l := harness.NewLane(t)
 	waitSyncIdle(t, l)
 	db := openArchive(t, l)

@@ -16,17 +16,15 @@ import (
 	"github.com/AndreiD108/slack-cli/test/smoke/harness"
 )
 
-// TestAttachmentSummaries posts a message with a URL and one quoting it, then
+// testAttachmentSummaries posts a message with a URL and one quoting it, then
 // reads Slack's link unfurl and message unfurl back as attachment summaries;
 // a reaction on the first shows the compact and the full record apart.
-func TestAttachmentSummaries(t *testing.T) {
+func testAttachmentSummaries(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
 	waitFeedLive(t, l, login)
 
-	var general string
-	require.NoError(t, openArchive(t, l).QueryRowContext(t.Context(), `SELECT id FROM conversations
-		WHERE team_id = ? AND json_extract(raw, '$.is_general') = 1`, harness.TeamID).Scan(&general))
+	general := waitGeneralCurrent(t, l)
 
 	post := func(params map[string]string) string {
 		t.Helper()

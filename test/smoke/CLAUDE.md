@@ -27,23 +27,24 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
-feed_test.go        feed lane: post seen from the feed, client-side drop, edit while down, gap closed by reconcile
+feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
 index_test.go       index lane: after the crawl and drain, every stored message chunked, FTS per tier matches, version stored
-main_test.go        TestMain: Finish after the lanes (cleanup failure fails the run)
+main_test.go        ordered TestSmoke subtests, purge last; TestMain cleanup failure fails the run
 mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delete, leave + join, self-DM send
 personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
 monitoring_test.go  monitoring lane: run-id channel alert card; override on → found by --monitoring only, get shows it; auto moves back
 search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until, --mode, --all; no_match
 attachments_test.go attachment lane: link unfurl and quoted message read as summaries; --full reactions members; --full on search refused
+readiness_test.go   feed-connected versus globally reconciled waits; scoped general-channel readiness
 reads_test.go       read lane: posted thread read back; conversations, members, history, get, replies with freshness
-repair_test.go      repair lane: parent stored, daemon stopped, reply posted directly while down, started: reply recovered, gaps repaired, legs served
-restart_test.go     restart lane: search ok before, daemon restarted mid-lane, search ok again: current, no footer, no gaps, reconciled after
-storage_test.go     archive lane: private data dir and db files, live --purge-workspace keeps the login serving reads
+repair_test.go      one restart: offline reply recovered, gaps repaired, repair legs served, search freshness restored
+restart_test.go     recovery search checks: current, no footer/gaps, reconciled after restart
+storage_test.go     final lane: private files, one purge, rebound login/workspace and serving reads
 sync_test.go        crawl lane: sync status goes idle (waitSyncIdle); general channel and DMs covered (archive read-only)
 unjoined_test.go    unjoined lane: left run-id channel read unjoined (probe stored, unjoined FTS), rejoin → joined tier + FTS
 vector_test.go      vector lane, in-process (no daemon, no Slack): sentinels stable, keyword-free semantic query hit, --mode semantic order + knee
-watch_test.go       watch lane: general channel stream sees a harness post and reaction; SIGINT → canceled
+watch_test.go       feed-lane helpers: subscribe, assert shared post/reaction, SIGINT cancellation
 ```
 <!-- END FILE TREE -->
 
@@ -58,7 +59,10 @@ Vector dimensions are detected from service replies (supported range 64–4000).
 
 ## Adding a lane
 
-- Start with `harness.NewLane(t)`; never `t.Parallel()`. Pacing comes from the daemon.
+- Register live lanes as named subtests in `TestSmoke` (`main_test.go`), before `ArchivePurge`; never `t.Parallel()`.
+- Start each lane with `harness.NewLane(t)`. Each selected subtest must work from a fresh archive. Pacing comes from the daemon.
+- Select a lane with `-run '^TestSmoke/Reads$'`; vector verification remains the separate `TestVector`.
+- Wait for the fixture/resources a lane needs. Reserve workspace-idle/reconciled waits for crawl, index, and recovery assertions.
 - Changes to Slack go only through `Mutate`/`ExecMutation`, or `SlackCall` for fixtures no command makes yet (smoke
   route allow-list in `internal/daemon/httpapi/smoke.go`): they re-check the pinned team and hold the consent code.
 - Name fixtures with `RunID.Name`; call `Cleanup` right after creating one, before asserting on it. Cleanup
