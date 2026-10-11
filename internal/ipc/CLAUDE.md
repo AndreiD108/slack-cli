@@ -25,6 +25,8 @@ wire/                every type that crosses the socket; one file per endpoint g
   files.go           files download path, FileDownloaded reply, UploadAllowance (CLI and daemon wait for uploads)
   content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
   conversations.go   conversation read paths + monitoring override path, ConversationsQuery, Conversation (monitoring fields), replies
+  enumerate.go       messages list route, author/type/membership/date query encoding and validation
+  enumerate_test.go  enumeration query round trip, defaults, invalid filters and bounds
   cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor
   freshness.go       Freshness block per scope (fields pinned), scope and state names
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies

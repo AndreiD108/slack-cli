@@ -34,7 +34,7 @@ func messagesGroup(deps Deps) *cobra.Command {
 Thread replies are read with `+"`threads replies`"+`; around shows a message with its
 neighbours. send, reply, edit, and delete
 change Slack and need the consent code.`)
-	g.AddCommand(historyCmd(deps), messageGetCmd(deps), aroundCmd(deps),
+	g.AddCommand(messagesListCmd(deps), historyCmd(deps), messageGetCmd(deps), aroundCmd(deps),
 		messageSendCmd(deps), messageReplyCmd(deps), messageEditCmd(deps), messageDeleteCmd(deps))
 	return g
 }

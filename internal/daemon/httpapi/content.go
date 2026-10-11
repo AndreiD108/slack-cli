@@ -54,6 +54,13 @@ func (c *Content) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+wire.PathMemberResolve, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
 		return c.Reads.ResolveMember(ctx, s, v.Get("q"))
 	}))
+	mux.Handle("GET "+wire.PathMessagesList, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
+		q, err := wire.ParseMessagesQuery(v)
+		if err != nil {
+			return nil, err
+		}
+		return c.Reads.ListMessages(ctx, s, q)
+	}))
 	mux.Handle("GET "+wire.PathMessagesHistory, serve(c, func(ctx context.Context, s reads.Scope, v url.Values) (any, error) {
 		q, err := wire.ParseHistoryQuery(v)
 		if err != nil {
@@ -126,7 +133,9 @@ func (c *Content) setMonitoring(w http.ResponseWriter, r *http.Request, rt *sess
 
 func serve(c *Content, run func(context.Context, reads.Scope, url.Values) (any, error)) http.Handler {
 	return c.Route(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
-		reply, err := run(r.Context(), c.Scope(rt), r.URL.Query())
+		s := c.Scope(rt)
+		s.Login, s.UserID = rt.Name(), rt.UserID()
+		reply, err := run(r.Context(), s, r.URL.Query())
 		if err != nil {
 			wire.WriteError(w, err)
 			return

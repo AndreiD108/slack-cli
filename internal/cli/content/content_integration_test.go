@@ -240,6 +240,7 @@ func TestReadsThroughDaemon(t *testing.T) {
 		assert.Equal(t, tc.class, f["class"], tc.args)
 		assert.Contains(t, f["next_step"], tc.step, tc.args)
 	}
+	testEnumeration(t, e, at)
 	testURLReads(t, e, srv, at)
 }
 

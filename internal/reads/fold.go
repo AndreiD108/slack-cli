@@ -1,4 +1,4 @@
-package search
+package reads
 
 import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -10,10 +10,10 @@ var stateRank = map[string]int{
 	wire.FreshCurrent: 0, wire.FreshHydrating: 1, wire.FreshStale: 2, wire.FreshGap: 3, wire.FreshPartial: 4,
 }
 
-// summarize folds the conversation blocks of searched conversations with no
+// SummarizeFreshness folds the conversation blocks of queried conversations with no
 // result in one block, each field chosen so that it holds for every member.
 // A single block is returned as is.
-func summarize(blocks []wire.Freshness) wire.Freshness {
+func SummarizeFreshness(blocks []wire.Freshness) wire.Freshness {
 	if len(blocks) == 1 {
 		return blocks[0]
 	}

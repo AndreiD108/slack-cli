@@ -87,11 +87,11 @@ func TestConsentCodeOnReadNamesTheFix(t *testing.T) {
 	assert.Equal(t, "rerun without --consent-code", e["next_step"])
 }
 
-func TestFullOnOtherCommandNamesTheReads(t *testing.T) {
+func TestFullOnOtherCommandIsUsage(t *testing.T) {
 	r := run(t, denyAllDependencies(t), []string{"search", "x", "--full"})
-	e := decodeError(t, r.stderr)
-	assert.Contains(t, e["message"], "messages history, messages get, and threads replies")
-	assert.Equal(t, "rerun without --full", e["next_step"])
+	assert.Equal(t, 2, r.code)
+	assert.Empty(t, r.stdout)
+	assert.Equal(t, "usage", decodeError(t, r.stderr)["class"])
 }
 
 func TestMutationAcceptsConsentCode(t *testing.T) {

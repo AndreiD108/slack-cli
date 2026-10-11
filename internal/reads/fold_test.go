@@ -1,4 +1,4 @@
-package search
+package reads
 
 import (
 	"testing"
@@ -22,7 +22,7 @@ func TestSummarize(t *testing.T) {
 	c := block("G2", wire.FreshHydrating, "20.000000", "950.000000", "2026-10-10T10:00:00Z", &no)
 	c.HistoryFloorTS = "20.000000"
 
-	got := summarize([]wire.Freshness{a, b, c})
+	got := SummarizeFreshness([]wire.Freshness{a, b, c})
 	assert.Equal(t, wire.Freshness{
 		Scope: wire.ScopeConversation, Count: 3, State: wire.FreshGap,
 		OldestTS: "300.000000", NewestTS: "800.000000", ReconciledAt: "2026-10-08T10:00:00Z",
@@ -31,7 +31,7 @@ func TestSummarize(t *testing.T) {
 
 	c.OlderRemaining = nil
 	none := block("G3", wire.FreshHydrating, "", "", "", nil)
-	got = summarize([]wire.Freshness{a, none, c})
+	got = SummarizeFreshness([]wire.Freshness{a, none, c})
 	assert.Empty(t, got.OldestTS, "a member without coverage has no bound to borrow")
 	assert.Empty(t, got.NewestTS)
 	assert.Empty(t, got.ReconciledAt)
@@ -41,12 +41,12 @@ func TestSummarize(t *testing.T) {
 	p1.Reason, p1.PartialByDesign = "not_member", true
 	p2 := p1
 	p2.Conversation = "C2"
-	assert.Equal(t, "not_member", summarize([]wire.Freshness{a, p1, p2}).Reason, "one shared reason")
+	assert.Equal(t, "not_member", SummarizeFreshness([]wire.Freshness{a, p1, p2}).Reason, "one shared reason")
 	p2.Reason = "plan_limit"
-	got = summarize([]wire.Freshness{a, p1, p2})
+	got = SummarizeFreshness([]wire.Freshness{a, p1, p2})
 	assert.Equal(t, wire.FreshPartial, got.State)
 	assert.Empty(t, got.Reason, "mixed partial reasons")
 	assert.True(t, got.PartialByDesign)
 
-	assert.Equal(t, a, summarize([]wire.Freshness{a}), "one conversation: its block as is")
+	assert.Equal(t, a, SummarizeFreshness([]wire.Freshness{a}), "one conversation: its block as is")
 }

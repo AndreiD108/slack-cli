@@ -180,7 +180,7 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 		}
 	}
 	if len(others) > 0 {
-		out.Freshness = append(out.Freshness, summarize(others))
+		out.Freshness = append(out.Freshness, reads.SummarizeFreshness(others))
 	}
 	if len(hydrating) > 0 {
 		out.Footers = append(out.Footers, wire.SearchFooter{

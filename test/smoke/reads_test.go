@@ -120,6 +120,7 @@ func testReadCommands(t *testing.T) {
 	decodeDoc(t, l, &linkedHistory, "messages", "history", channelURL, "--since", reply)
 	assert.Equal(t, history, linkedHistory)
 
+	testReadEnumeration(t, l, general, parent, reply, got.Message.Author.ID)
 	author := got.Message.Author.ID
 	require.NotEmpty(t, author)
 	var member wire.MemberReply

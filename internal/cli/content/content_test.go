@@ -44,6 +44,13 @@ func TestReadFailuresBeforeTheDaemon(t *testing.T) {
 		{args: []string{"messages", "around", "C1"}, class: "usage", code: 2},
 		{args: []string{"messages", "around", "C1", "1.2", "--before", "0", "--after", "100", "--full"}, class: "daemon", code: 8},
 		{args: []string{"messages", "history", "C1", "--replies"}, class: "daemon", code: 8},
+		{args: []string{"messages", "list", "--joined", "--unjoined"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--type", "public"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--since", "tomorrow"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--since", "2026-10-02", "--until", "2026-10-01"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--limit", "1001"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--consent-code", "x"}, class: "usage", code: 2},
+		{args: []string{"messages", "list", "--user", "U1", "--type", "dm", "--since", "2026-10-01", "--until", "2026-10-02", "--full"}, class: "daemon", code: 8},
 	} {
 		name := strings.Join(tc.args, " ")
 		r := e.run(tc.args...)

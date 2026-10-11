@@ -44,8 +44,6 @@ dense.go               DenseLeg, dense leg: vector tiers only, validated per tie
 dense_integration_test.go  (integration) real addon over pgvector: fusion, --limit units, monitoring re-embeds, rebuild reuse, semantic mode
 dense_test.go          dense-only hit fused, dropped hits (gone, hash, tier), footer per reason, capped
 fuse.go                Hit (score relative to its list's best), bm25 → relative, interleave by rank, Fuse (weighted RRF)
-freshness.go           summarize: one block for searched conversations without a result (worst state, conservative bounds)
-freshness_test.go      worst state, latest oldest, absent bounds, older_remaining, partial reasons, one block as is
 group.go               hits → units (padded chunk spans, merged on touch, ranked by best chunk), best --limit kept; weeks, days, prelude, cut
 group_test.go          spans (pad, merge, union, merged rank, day end, midnight), cut, far-apart thread hits, parent in span, run padding, weeks
 helpers_test.go        bound store fixture: members, five conversation kinds, current coverage, drain, ts per day

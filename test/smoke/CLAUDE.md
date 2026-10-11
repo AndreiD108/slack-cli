@@ -37,6 +37,7 @@ monitoring_test.go  monitoring lane: run-id channel alert card; override on → 
 search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until, --mode, --all; no_match
 attachments_test.go attachment lane: link unfurl and quoted message read as summaries; --full reactions members; --full on search refused
 readiness_test.go   feed-connected versus globally reconciled waits; scoped general-channel readiness
+enumerate_test.go   reads lane helper: exact reply enumeration with author/date/type/current-membership filters
 reads_test.go       read lane: posted thread; ID/URL reads, conversations, members, history, get, replies with freshness
 repair_test.go      one restart: offline reply recovered, gaps repaired, repair legs served, search freshness restored
 restart_test.go     recovery search checks: current, no footer/gaps, reconciled after restart

@@ -328,7 +328,7 @@ type Reaction struct {
 	Members []string `json:"members,omitempty"`
 }
 
-// MessageList is the `messages history` and `threads replies` reply.
+// MessageList is the messages list/history and threads replies reply.
 type MessageList struct {
 	Items      []Message `json:"items"`
 	NextCursor string    `json:"next_cursor,omitempty"`

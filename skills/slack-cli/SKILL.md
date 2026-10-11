@@ -22,7 +22,7 @@ daemon. This skill is the map and the rules.
   result).
 - **Reads take ids; message reads also take Slack URLs.** Turn a name into an id with `conversations resolve <name>` or
   `members resolve <name>`. Resolvers match exactly and never guess; several matches mean you pick
-  by id, kind, or email, never by position. Writes, `search`, and `watch` also accept an exact name,
+  by id, kind, or email, never by position. `messages list --user` also takes exact author names. Writes, `search`, and `watch` accept an exact name,
   `#name`, or `@member` (that member's DM).
 - **Output.** A finite command prints one JSON document on stdout. `watch` prints NDJSON. A failure
   prints nothing on stdout and one `{"error":{class,message,next_step,details}}` line on stderr.
@@ -34,6 +34,7 @@ daemon. This skill is the map and the rules.
 
 | Goal | Commands | Fields to carry forward |
 |---|---|---|
+| Enumerate stored messages by author, date, type, or current membership | `messages list [filters]` | flat `items`, `next_cursor`, and scope-wide `freshness`; no relevance cuts |
 | Find something said | `search <words> [filters]` | `results[].conversation`, message `ts` and `thread_ts`, `files[].id` |
 | Find an alert or a build notification | `search <words> --monitoring` | the same; `tiers` says which tiers were searched |
 | Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
@@ -57,7 +58,13 @@ names an id you meet in text. Bot and integration posts carry their content in `
 (`kind` card, link, quote, or app; `title`, `url`, `text`, `fields`): read it as part of the message.
 A `quote` is another Slack message; its `conversation` and `ts` feed `messages get`.
 
-Message records are compact. `messages history`, `messages get`, and `threads replies` take `--full`
+`messages list` includes all stored conversations by default, including unjoined, monitoring,
+archived, and retained left-private ones. It filters authors by id or exact name, and membership
+by the login's current stored state. Follow `next_cursor` with the same login and filters to
+enumerate matching messages, replies included. Pages read current state, not a frozen snapshot;
+finishing them proves only that you traversed stored data, not complete Slack history.
+
+Message records are compact. `messages list|history|get|around` and `threads replies` take `--full`
 for the full stored record (reaction members, file title and permalink). There is no raw Slack
 message to get; `--full` is the most there is.
 

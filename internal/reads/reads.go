@@ -22,6 +22,8 @@ type Reader struct {
 
 // Scope is the login a read acts for and the sync facts its freshness needs.
 type Scope struct {
+	Login     string
+	UserID    string
 	TeamID    string
 	Workspace string // host, e.g. acme.slack.com; permalinks use it
 	FeedLive  bool

@@ -28,6 +28,9 @@ migrations/                 numbered schema steps, embedded; append only
   0010_message_content.sql  messages.bot_name + attachments (summaries JSON), backfill_progress (0011's resume point)
   0011_drop_message_raw.sql after the Go backfill: drop backfill_progress, DROP COLUMN raw and blocks
   0012_gap_repaired.sql   gaps.repaired_at (null on a closed disconnect gap: repair owed) + partial index
+  0013_message_enumeration.sql  partial indexes for live messages ordered by team/timestamp and team/author/timestamp
+enumerate_repo.go           ListMessages: cross-conversation filters, ts/conversation keyset, replies included
+enumerate_repo_test.go      all-scope defaults, intersections, timestamp ties, tombstones, reply timestamps
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
 attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 backfill.go                 0011's Go step: text with blocks folded in, bot_name, attachments from raw, batched by rowid, resumable

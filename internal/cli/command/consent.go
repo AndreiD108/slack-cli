@@ -42,7 +42,7 @@ func FlagError(cmd *cobra.Command, err error) error {
 	}
 	if !AcceptsFull(cmd) && strings.Contains(err.Error(), "--"+FullFlag) {
 		return failure.New(failure.Usage,
-			fmt.Sprintf("%s has no full record form; --%s applies to messages history, messages get, and threads replies", cmd.CommandPath(), FullFlag),
+			fmt.Sprintf("%s has no full record form; --%s applies to messages list, history, get, around, and threads replies", cmd.CommandPath(), FullFlag),
 			fmt.Sprintf("rerun without --%s", FullFlag))
 	}
 	return UsageError(cmd, err.Error())
