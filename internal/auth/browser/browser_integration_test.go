@@ -29,12 +29,19 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 		_, _ = w.Write([]byte(`<html><body><a id="sign-in" href="/sign-in">Sign in as fixture user</a></body></html>`))
 	}))
 	defer server.Close()
-	for _, scenario := range []string{"capture", "cancel", "timeout", "closed"} {
+	for _, scenario := range []string{"capture", "capture-navigation", "cancel", "timeout", "closed"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := t.TempDir()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var pid int
+			t.Cleanup(func() {
+				files, err := os.ReadDir(root)
+				require.NoError(t, err)
+				assert.Empty(t, files, "owned profile removed before returning")
+				require.NotZero(t, pid, "real visible browser started")
+				assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "owned browser exited")
+			})
 			opts := captureOptions{executable: executable, startURL: server.URL, cookieURLs: []string{server.URL}, profileRoot: root, timeout: 10 * time.Second}
 			opts.ready = func(tab context.Context, profile string, processID int) error {
 				info, e := os.Stat(profile)
@@ -44,6 +51,8 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 				switch scenario {
 				case "capture":
 					return chromedp.Run(tab, chromedp.Click("#sign-in", chromedp.ByQuery))
+				case "capture-navigation":
+					return chromedp.Run(tab, chromedp.Navigate(server.URL+"/sign-in"))
 				case "cancel":
 					cancel()
 				case "closed":
@@ -56,7 +65,7 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 			}
 			cookie, err := capture(ctx, opts)
 			switch scenario {
-			case "capture":
+			case "capture", "capture-navigation":
 				require.NoError(t, err)
 				assert.Equal(t, "xoxd-synthetic-browser-session", cookie)
 			case "cancel":
@@ -66,14 +75,9 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 			case "closed":
 				require.ErrorIs(t, err, errBrowser)
 			}
-			if scenario != "capture" {
+			if scenario != "capture" && scenario != "capture-navigation" {
 				assert.Empty(t, cookie)
 			}
-			files, err := os.ReadDir(root)
-			require.NoError(t, err)
-			assert.Empty(t, files, "owned profile removed before returning")
-			require.NotZero(t, pid, "real visible browser started")
-			assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "owned browser exited")
 		})
 	}
 }

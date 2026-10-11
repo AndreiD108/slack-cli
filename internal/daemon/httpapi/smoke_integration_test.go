@@ -110,8 +110,12 @@ func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
 	require.Len(t, reqs, 1)
 	assert.Equal(t, "C1", reqs[0].Form.Get("channel"))
 
-	for _, method := range []string{"drafts.list", "drafts.info", "drafts.create", "drafts.update", "drafts.delete"} {
-		srv.Reply(method, []byte(`{"ok":false,"error":"draft_has_conflict"}`))
+	for _, method := range []string{"drafts.list", "drafts.info", "drafts.create", "drafts.update", "drafts.delete", "files.delete"} {
+		code := "draft_has_conflict"
+		if method == "files.delete" {
+			code = "file_deleted"
+		}
+		srv.Reply(method, []byte(`{"ok":false,"error":"`+code+`"}`))
 		body := wire.SmokeCall{Method: method, Params: map[string]string{"client_last_updated_ts": "1700000000.123456"}}
 		assert.Equal(t, http.StatusForbidden, call("", body).Code)
 		assert.Empty(t, srv.RequestsFor(method))
@@ -119,6 +123,7 @@ func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
 		var envelope wire.ErrorEnvelope
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
 		assert.Equal(t, failure.Remote, envelope.Error.Class)
+		assert.Equal(t, code, envelope.Error.Details["slack_code"])
 		requests := srv.RequestsFor(method)
 		require.Len(t, requests, 1)
 		assert.Equal(t, "1700000000.123456", requests[0].Form.Get("client_last_updated_ts"))

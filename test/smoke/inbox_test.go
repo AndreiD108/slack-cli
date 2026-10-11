@@ -21,7 +21,7 @@ func testInboxes(t *testing.T) {
 		doc := l.Doc(append([]string{"inbox", "create", name}, args...)...)
 		l.Cleanup("delete inbox "+name, func(ctx context.Context) error {
 			r, err := l.Exec(ctx, "inbox", "delete", name)
-			if err != nil {
+			if err != nil && r.Exit != 5 {
 				return err
 			}
 			if r.Exit != 0 && r.Exit != 5 {

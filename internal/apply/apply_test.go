@@ -125,6 +125,37 @@ func TestNewMessageIsStoredOncePublishedAfterCommit(t *testing.T) {
 	assert.Equal(t, "1700000000.000100", f.checkpoint("C1", store.LiveCheckpoint))
 }
 
+func TestCreationReplayPreservesLaterReactions(t *testing.T) {
+	for _, initialReaction := range []bool{false, true} {
+		t.Run(map[bool]string{false: "omitted", true: "stale-snapshot"}[initialReaction], func(t *testing.T) {
+			f := newFixture(t)
+			f.channel("C1", "1000000000.000000")
+			const ts = "1700000000.000100"
+			created := msg("C1", ts, "synthetic replay")
+			if initialReaction {
+				created["reactions"] = []map[string]any{{"name": "wave", "users": []string{"U2"}}}
+			}
+			f.apply(KindMessage, created)
+			item := map[string]any{"type": "message", "channel": "C1", "ts": ts}
+			if initialReaction {
+				f.apply(KindReactionRemoved, map[string]any{"user": "U2", "reaction": "wave", "item": item})
+			}
+			f.apply(KindReactionAdded, map[string]any{"user": "U2", "reaction": "eyes", "item": item})
+			before, err := f.store.Journal(t.Context(), team, self)
+			require.NoError(t, err)
+			seen := len(f.seen)
+			f.apply(KindMessage, created)
+			reactions, err := f.store.Reactions(t.Context(), team, "C1", []string{ts})
+			require.NoError(t, err)
+			assert.Equal(t, []store.Reaction{{Name: "eyes", User: "U2"}}, reactions[ts])
+			entries, err := f.store.JournalEntries(t.Context(), before.Head, 10)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+			assert.Len(t, f.seen, seen)
+		})
+	}
+}
+
 func TestReplyMovesParentAndKeepsFetchedThreadFetched(t *testing.T) {
 	f := newFixture(t)
 	f.channel("C1", "1000000000.000000")

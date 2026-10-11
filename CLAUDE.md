@@ -9,7 +9,7 @@ of command output; humans only authenticate and manage the daemon.
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
 `internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/config/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`,
 `internal/inbox/CLAUDE.md`, `internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`, `internal/normalize/CLAUDE.md`, `internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`,
-`internal/session/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
+`internal/session/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `scripts/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
 
@@ -93,28 +93,17 @@ internal/                application packages
     reference_test.go    channel/message/thread links, malformed and conflicting inputs, precision, identity mismatch
   sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed, progress log — see internal/sync/CLAUDE.md
   store/                 SQLite archive, permanent change journal, search queue and purge — see internal/store/CLAUDE.md
-scripts/                 repository scripts
-  install/               the one install path: build, link onto PATH, user service, upgrade, uninstall
-    common.sh            sourced helpers: logging, platform/WSL detection, unit and plist rendering, paths document
-    install.sh           preflight, build, link, paths.json record, daemon.env, unit/agent write, restart, health wait (follows the service, 15 min cap), uninstall
-    units/               templates: slack-cli.service.tmpl (systemd user), com.slack-cli.daemon.plist.tmpl (launchd)
-    test/                shell tests: `make test-install`
-      install_test.sh    rendering, detection, WSL refusal, install/upgrade/uninstall/purge, pinned XDG paths, stop failures
-      stubs/             fake go (writes fake-slack-cli), systemctl, launchctl, uname, git, loginctl; calls logged
-        _record          sourced by stubs: append the call to $STUB_LOG
-        _socket          sourced by service stubs: real socket file at the fake socket path while running
-        fake-slack-cli   paths (XDG and overrides), health from $STUB_STATE/running (or not running/incompatible/silent), auth list
-        git              prints $STUB_VERSION
-        go               build stub: writes fake-slack-cli with the ldflags version to -o
-        launchctl        bootstrap loads + runs, kickstart runs, bootout unloads (STUB_STOP_IGNORED: survivor), print
-        loginctl         Linger=no
-        systemctl        --user start/restart run the installed version (STUB_START_SILENT/DEAD); disable stops (STUB_STOP_FAILS/IGNORED)
-        uname            prints $STUB_OS
+scripts/                 binary release preparation and shared source/binary installer — see scripts/CLAUDE.md
 skills/                  agent-facing companion skills, installed by symlink into ~/.claude/skills
   slack-cli/             the only agent-facing document besides --help
     SKILL.md             doorway, ground rules, flows and field chaining, freshness, consent, search, watch, errors, non-goals
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
+.github/                 repository automation
+  workflows/             manually triggered artifact preparation
+    release-candidates.yml  four-target build and workflow artifact upload; no release publication
+README.md                public install, human login, validation matrix, release preparation
+THIRD_PARTY_NOTICES.md    browser dependency notices; complete release notices collected from vendor and Go
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
 Makefile                 build (ldflags version), test lanes, lint, fmt, vet
 tools.go                 build-tag import pins for vendored deps
@@ -136,13 +125,35 @@ tools.go                 build-tag import pins for vendored deps
 
 ## Go rules
 
-- Module `github.com/AndreiD108/slack-cli`, Go 1.26, vendored deps (`-mod=vendor`). Run `go mod tidy && go mod vendor` when deps change.
-- Stack: cobra + pflag, stdlib HTTP/JSON, `golang.org/x/term`, pgx v5 (vector addon), testify, testcontainers-go (integration), gotestsum, golangci-lint v2. Keep the implementation self-contained and follow the conventions in this repository.
-- Layout: `cmd/<entrypoint>/{main.go,setup.go}` only; packages under `internal/`. Command groups live in `internal/cli/<group>/` subpackages and use `internal/cli/command` helpers; the root `cli` package registers them.
-- Root map keeps one line per package under `internal/`; a package gets its own child map once it passes about 15 rows.
-- Use the `LSP` tool (gopls) and `go doc` for navigation instead of reading dependency trees.
-- Before commits: `golangci-lint fmt ./... && golangci-lint run ./...` (`make lint` checks without writing).
-- Linters: errcheck, govet, ineffassign, staticcheck, unused, errorlint, bodyclose, noctx, testifylint, revive (exported rule only); formatters gofumpt, goimports.
+Use the documented library when its capability is needed. Do not substitute an
+alternative because the use case feels small. Do not add capabilities the
+application does not need.
+
+- Module `github.com/AndreiD108/slack-cli`, Go 1.26, vendored deps (`-mod=vendor`). Run `go mod tidy && go mod vendor` when dependencies change.
+- Use `go doc <package-or-symbol>` for package APIs and the `LSP` tool (gopls) for definitions, references, types, symbols, implementations, and call hierarchies.
+- Do not read entire dependency source trees unless `go doc`, package documentation, or gopls is insufficient.
+- Before commits: `golangci-lint fmt --diff ./... ; golangci-lint fmt ./... && golangci-lint run ./...` (`make lint` checks without writing).
+- Run unit tests with `gotestsum --format pkgname-and-test-fails ./...`; use the additional lanes in the Testing contract.
+- Structure:
+  - `cmd/<entrypoint>/main.go` contains the entrypoint; `setup.go` wires dependencies. Application packages must not import the entrypoint.
+  - Application packages live under `internal/`; root-level non-Go directories hold operational assets.
+  - Command groups live in `internal/cli/<group>/` subpackages and use `internal/cli/command` helpers; the root `cli` package registers them.
+  - Root map keeps one line per package under `internal/`; a package gets its own child map once it passes about 15 rows.
+- Stack for this application:
+  - CLI: `github.com/spf13/cobra` and `github.com/spf13/pflag`.
+  - HTTP and JSON: standard library; Slack transport belongs to `internal/slackapi`.
+  - Logging: standard-library `log/slog`.
+  - Terminal input: `golang.org/x/term`. Human selection prompts: `charm.land/huh/v2` with `charm.land/lipgloss/v2`; plain text except one accent on the selected option.
+  - PostgreSQL vector addon: `github.com/jackc/pgx/v5` and `github.com/jackc/pgx/v5/pgxpool`.
+  - Crypto: standard-library AES-GCM and `golang.org/x/crypto` Argon2id/HKDF.
+  - Testing: `net/http/httptest`, `github.com/stretchr/testify`, `github.com/testcontainers/testcontainers-go`, and gotestsum. Use `github.com/creack/pty` for interactive smoke capture; reuse `internal/fakeslack` for Slack fixtures.
+  - Linting: golangci-lint v2; disable the default set and enable linters explicitly.
+    - Enable errcheck, govet, ineffassign, staticcheck, unused, errorlint, bodyclose, noctx, testifylint, and revive.
+    - Enable only the exported rule in revive.
+    - Format with gofumpt and goimports.
+    - Exclude `(io.Closer).Close` from errcheck.
+- SQL/database policy: use handwritten queries in the owning store or repository package. Use pgx for the vector addon. Do not introduce sqlc, sqlx, or an ORM unless explicitly requested.
+- Keep the implementation self-contained and reuse this repository's shared seams.
 
 ## Agent output contract
 
@@ -169,8 +180,8 @@ tools.go                 build-tag import pins for vendored deps
   unknown name `attempts get <id>` and forbid a blind rerun. A read-back that contradicts the write is `conflict` with
   `details.observed`.
 - `--login <name>` is global (`command.Login`); without it the active login applies. Login-scoped daemon calls send it as `X-Slack-CLI-Login` (`client.Call.Login`).
-- Help is plain text, exit 0, and never authenticates, starts the daemon, creates state, or touches the network. `cli.Dependencies` fields must be functions called only inside command bodies; the help audit fails otherwise.
-- No color, spinners, tables, or decorative prose; human text only in the `auth` group.
+- Help is plain text, exit 0, and never authenticates, reads settings, probes providers, starts the daemon, writes helpers, creates state, or touches the network. `cli.Dependencies` fields must be functions called only inside command bodies; the help audit fails otherwise.
+- Agent output has no color, spinners, progress bars, cursor rewriting, tables, or decorative prose. Human authentication prompts may use keyboard selection and terminal colors; keep those out of agent output, help, and redirected output.
 - Leaf help is the authoritative signature source; `skills/slack-cli/SKILL.md` is the map. A change to a command,
   flag, reply field, error class, or freshness state the skill names updates the skill in the same change.
 

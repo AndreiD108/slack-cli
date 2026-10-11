@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Fake go: `go build ... -ldflags "-X main.version=V" -o OUT` writes a fake slack-cli.
 . "$(dirname "$0")/_record"
+if [ "$*" = "env GOROOT" ]; then printf "%s\n" "$STUB_GOROOT"; exit; fi
+[ -z "${STUB_NO_GO:-}" ] || exit 99
 out="" version=""
 while [ $# -gt 0 ]; do
 	case "$1" in

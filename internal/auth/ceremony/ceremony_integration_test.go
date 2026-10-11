@@ -47,6 +47,10 @@ func (p *prompter) Line(ctx context.Context, prompt string) (string, error) {
 	return p.Secret(ctx, prompt)
 }
 
+func (p *prompter) Select(context.Context, string, string, []string) (int, error) {
+	return 0, fmt.Errorf("unexpected selection")
+}
+
 func (p *prompter) Say(text string) { p.said.WriteString(text) }
 
 type testMachine struct{}

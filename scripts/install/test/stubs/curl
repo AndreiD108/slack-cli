@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Release fixture transport: no network, only the configured fixture directory.
+set -eu
+. "$(dirname "$0")/_record"
+[ -z "${STUB_DOWNLOAD_FAIL:-}" ] || exit 22
+url="" out=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-o) out=$2; shift ;;
+	https://*) url=$1 ;;
+	esac
+	shift
+done
+case "$url" in
+https://fixture.invalid/releases/latest/download/*) path="latest/${url##*/}" ;;
+https://fixture.invalid/releases/download/*) path=${url#https://fixture.invalid/releases/download/} ;;
+*) exit 22 ;;
+esac
+[ -n "$out" ] || exit 2
+cp "$STUB_RELEASES/$path" "$out"

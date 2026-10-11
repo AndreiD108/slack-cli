@@ -118,8 +118,7 @@ func smokePNG(t *testing.T) []byte {
 func cleanupFiles(l *harness.Lane, ids []string) {
 	for _, file := range ids {
 		l.Cleanup("delete file "+file, func(ctx context.Context) error {
-			_, err := l.SlackCall(ctx, "files.delete", map[string]string{"file": file})
-			return err
+			return l.DeleteFile(ctx, file)
 		})
 	}
 }

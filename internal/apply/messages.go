@@ -41,7 +41,17 @@ func newMessage(env Env, ev Event) (Result, error) {
 	if err != nil && !isNew {
 		return Result{}, err
 	}
-	changed, err := WriteMessage(env.Tx, conv.ID, &m)
+	r, err := messageRow(conv.ID, &m)
+	if err != nil {
+		return Result{}, err
+	}
+	var changed bool
+	if isNew {
+		changed, err = env.Tx.WriteMessage(r.Message, r.Reactions, r.Files)
+	} else {
+		// Creation replays do not describe reactions added or removed afterward.
+		changed, err = env.Tx.EditMessage(r.Message, r.Files)
+	}
 	if err != nil || !changed {
 		return Result{}, err
 	}

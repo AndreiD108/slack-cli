@@ -138,7 +138,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 			return nil, err
 		}
 		units = append(units, c.planReconcile(rows, gaps, threads)...)
-		repair, err := c.planRepair(ctx, gaps)
+		repair, err := c.planRepair(ctx, rows, gaps)
 		if err != nil {
 			return nil, err
 		}

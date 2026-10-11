@@ -46,7 +46,7 @@ reconcile.go                  reconcile unit: history from gap start, writePage/
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
 repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
-repair_test.go                recovers older edit/delete/reaction/reply, only when owed, planner gating, cursor resume, extend, each leg, refused legs
+repair_test.go                older changes, owed repair, unjoined-gap gating, cursor resume, outage extension, refused legs
 scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan, OnPhase, failure logged once per streak
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
 service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames

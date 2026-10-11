@@ -96,7 +96,7 @@ func smokeCall(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
 	raw, err := rt.Client().Call(r.Context(), req.Method, mode, params)
 	if err != nil {
 		if se, ok := errors.AsType[*slackapi.SlackError](err); ok {
-			err = failure.New(failure.Remote, "Slack refused "+req.Method+": "+se.Code, "check the smoke fixture parameters and required capability")
+			err = failure.New(failure.Remote, "Slack refused "+req.Method+": "+se.Code, "check the smoke fixture parameters and required capability").WithDetails(map[string]any{"slack_code": se.Code})
 		}
 		wire.WriteError(w, err)
 		return

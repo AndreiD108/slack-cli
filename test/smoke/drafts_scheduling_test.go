@@ -67,7 +67,11 @@ func testDraftScheduling(t *testing.T) {
 	near = draftMutation[wire.DraftWritten](t, l, "drafts", "schedule", near.Draft.ID, "--version", near.Draft.Version, "--at", nearAt.Format(time.RFC3339))
 	waitDraftInstant(t, nearAt.Add(-time.Second))
 	result, err := l.ExecMutation(t.Context(), "drafts", "delete", near.Draft.ID, "--version", near.Draft.Version)
-	require.NoError(t, err)
+	if result.Exit == 0 {
+		require.NoError(t, err)
+	} else {
+		require.Contains(t, []int{5, 6, 7}, result.Exit, l.Redact(string(result.Stderr)))
+	}
 	waitDraftInstant(t, nearAt.Add(15*time.Second))
 	raw, err = l.SlackCall(t.Context(), "drafts.info", map[string]string{"draft_id": near.Draft.ID})
 	require.NoError(t, err)

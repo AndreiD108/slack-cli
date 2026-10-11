@@ -1,2 +1,5 @@
 #!/usr/bin/env bash
-echo "${STUB_OS:-Linux}"
+case "${1:-}" in
+-m) echo "${STUB_ARCH:-x86_64}" ;;
+*) echo "${STUB_OS:-Linux}" ;;
+esac

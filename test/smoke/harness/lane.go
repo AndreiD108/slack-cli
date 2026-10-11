@@ -124,15 +124,23 @@ func (l *Lane) ArchiveChannel(ctx context.Context, id string) error {
 	return err
 }
 
+// DeleteFile removes a fixture file, accepting Slack's already-deleted state.
+func (l *Lane) DeleteFile(ctx context.Context, id string) error {
+	_, err := l.slackCall(ctx, "files.delete", map[string]string{"file": id})
+	if err != nil && !slackCode(err, "file_deleted") {
+		return fmt.Errorf("smoke call files.delete: %s", l.Redact(err.Error()))
+	}
+	return nil
+}
+
 // slackCode reports whether err is the daemon's relay of a Slack ok:false
 // reply with the given error code.
 func slackCode(err error, code string) bool {
 	f, ok := errors.AsType[*failure.Error](err)
-	if !ok {
+	if !ok || f.Class != failure.Remote {
 		return false
 	}
-	cause, _ := f.Details["cause"].(string)
-	return strings.HasSuffix(cause, "slack error "+code)
+	return f.Details["slack_code"] == code
 }
 
 // DropFeed ends the daemon's live feed connection for the lane's login, as a

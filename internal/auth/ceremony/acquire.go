@@ -13,20 +13,29 @@ import (
 
 func authenticate(ctx context.Context, opts Options, host string) (string, *slackapi.WebToken, *slackapi.AuthTest, error) {
 	raw := ""
-	guided := opts.Preset == nil && opts.Browser != nil
+	guided := false
+	if opts.Preset == nil && opts.Browser != nil {
+		var err error
+		guided, err = chooseBrowser(ctx, opts.Prompt)
+		if err != nil {
+			return "", nil, nil, err
+		}
+	}
 	if opts.Preset != nil {
 		raw = opts.Preset.XOXD
 	}
 	if guided {
-		opts.Prompt.Say("Opening a temporary browser for " + host + ". Sign in yourself, including SSO or MFA. The window closes after cookie capture. The wait is limited to five minutes; close it to use manual entry.\n")
+		opts.Prompt.Say("Opening a temporary browser for " + host + ". Sign in yourself, including Google, SSO or MFA. Once Slack opens, quit this temporary browser to finish login. Sign-in has a five-minute limit; Ctrl-C cancels.\n")
 		var err error
 		raw, err = opts.Browser(ctx, host)
 		if ctx.Err() != nil {
 			return "", nil, nil, ctx.Err()
 		}
 		if err != nil {
-			opts.Prompt.Say("Guided login unavailable: " + err.Error() + ". Use hidden manual cookie entry instead.\n")
-			raw = ""
+			return "", nil, nil, failure.New(failure.Auth, "guided browser login failed: "+err.Error(), "resolve the reported browser problem, then rerun slack-cli auth login "+host)
+		}
+		if raw == "" {
+			return "", nil, nil, failure.New(failure.Auth, "guided browser login did not complete; nothing was stored", "run slack-cli auth login "+host+" again, sign in, then quit the temporary browser after Slack opens")
 		}
 	}
 	if raw == "" && opts.Preset == nil {
@@ -62,16 +71,19 @@ func authenticate(ctx context.Context, opts Options, host string) (string, *slac
 			}
 			err = slackFailure(host, err)
 		}
-		if opts.Preset != nil {
+		if opts.Preset != nil || guided {
 			return "", nil, nil, err
 		}
 		opts.Prompt.Say("That cookie could not authenticate the selected workspace. Nothing was stored. Copy the d cookie again, or press Ctrl-C to cancel.\n")
-		if guided {
-			opts.Prompt.Say(instructions(host))
-			guided = false
-		}
 		raw = ""
 	}
+}
+
+func chooseBrowser(ctx context.Context, p Prompter) (bool, error) {
+	choice, err := p.Select(ctx, "How would you like to sign in?",
+		"Use an existing browser if your organization requires browser extensions.",
+		[]string{"Open a temporary browser (Google, SSO or MFA)", "Paste a cookie from your existing browser (input hidden)"})
+	return choice == 0, err
 }
 
 func confirmIdentity(ctx context.Context, p Prompter, in auth.NewLogin) error {

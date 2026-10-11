@@ -17,14 +17,20 @@ import (
 
 const loginLong = `Log in to a Slack workspace as a signed-in user. A human runs this in a terminal; agents cannot.
 
-The command opens an installed Chromium-family browser in a fresh temporary
-profile. Sign in yourself, including SSO and MFA. It captures the Slack cookie,
-closes its browser, and removes the profile. It never uses an existing profile.
-The wait is limited to five minutes. Close the window to use hidden manual
-cookie entry, or choose --manual from the start. --browser selects an executable.
-Linux and macOS are supported; WSL needs a Linux GUI browser. Headless sessions
-and managed SSO may need --manual. No browser is downloaded. Never paste
-credentials into an agent conversation.
+First choose how to sign in: open a temporary browser, or paste a Slack d cookie
+from a browser where you are already signed in. Use the arrow keys and Enter.
+Cookie input is hidden. Choose
+cookie entry for headless sessions or when sign-in requires a managed browser
+or its installed extensions. Both paths use this command; no extra flag is needed.
+
+The browser option opens an installed Chromium-family browser in a fresh profile
+without automation. Sign in yourself, including Google, SSO and MFA. Once Slack
+opens, quit the temporary browser. The command captures the Slack session and
+removes all owned temporary files. It never uses an existing profile.
+Sign-in has a five-minute limit; Ctrl-C cancels. A failed browser attempt stores
+nothing and never switches methods without your choice. --browser selects an
+executable. Linux and macOS are supported; WSL needs a Linux GUI browser.
+No browser is downloaded. Never paste credentials into an agent conversation.
 
 The cookie supplies the workspace token automatically. Confirm the verified
 workspace and account before anything is stored. A first login asks for
@@ -41,11 +47,11 @@ slack-cli sync status --pretty.
 https://acme.slack.com. The login name defaults to the stored name for that
 workspace, else the subdomain.
 
-Output is plain text for the human; failures are JSON on stderr.`
+Prompts are interactive in a human terminal; the result is plain text.
+Failures are JSON on stderr.`
 
 func newLoginCmd(deps Deps) *cobra.Command {
 	var name, executable string
-	var manual bool
 	var historyDays int64
 	cmd := &cobra.Command{
 		Use:   "login <workspace>",
@@ -55,9 +61,7 @@ func newLoginCmd(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "login name; default: the stored name for the workspace, else its subdomain")
 	cmd.Flags().Int64Var(&historyDays, "history-days", 0, "days of history before this login to fetch; default: ask, 60")
-	cmd.Flags().BoolVar(&manual, "manual", false, "paste the d cookie in a hidden terminal prompt instead of launching a browser")
 	cmd.Flags().StringVar(&executable, "browser", "", "installed Chromium-family browser executable; no existing profile is used")
-	cmd.MarkFlagsMutuallyExclusive("manual", "browser")
 	command.Human(cmd, func(cmd *cobra.Command, args []string) error {
 		host, err := authreg.NormalizeWorkspace(args[0])
 		if err != nil {
@@ -82,9 +86,7 @@ func newLoginCmd(deps Deps) *cobra.Command {
 			return err
 		}
 		if opts.Preset == nil {
-			if !manual {
-				opts.Browser = func(ctx context.Context, host string) (string, error) { return browser.Capture(ctx, host, executable) }
-			}
+			opts.Browser = func(ctx context.Context, host string) (string, error) { return browser.Capture(ctx, host, executable) }
 			if opts.Prompt, err = deps.Terminal(); err != nil {
 				return err
 			}

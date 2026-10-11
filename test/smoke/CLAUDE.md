@@ -15,7 +15,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
   auth.go           live renewal preserves verifier/settings, invalid-cookie rollback, isolated registry checks
-  auth_browser.go   (smoke_browser) human terminal login on isolated roots, no preset, profile cleanup and secret checks
+  auth_browser.go   (smoke_browser) human login, PTY output capture, GUI handoff and owned-root cleanup checks
+  auth_browser_test.go (smoke_browser) PTY capture/restoration, Wayland handoff and preserved Slack isolation
   cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
   direct.go         direct mutations and delivery reads while the daemon is stopped (xoxc from the web page)
@@ -36,6 +37,7 @@ drafts_publication_test.go CLI publication, formatted thread attachments, restar
 drafts_scheduling_test.go schedule/reschedule/edit/cancel, stopped-daemon delivery and near-send cancellation outcomes
 auth_test.go        login lane: status/list/health, renewal with sync disabled, history settings and failed-cookie rollback
 auth_browser_test.go  (smoke + smoke_browser) human guided login, same identity/history, renewed generation
+drafts_browser_test.go  (smoke + smoke_browser) human channel/thread composer checks, native send, PNG evidence and share readback
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
@@ -77,8 +79,15 @@ Vector dimensions are detected from service replies (supported range 64–4000).
 suite: compile with `go test -c -tags 'smoke smoke_browser' -o <private-path> ./test/smoke`, then run that
 binary with `-test.run '^TestGuidedAuthentication$' -test.v` in a human terminal after sourcing the smoke env.
 The harness pins SmokeWorkspace, keeps its isolated registry/daemon, and disables preset-cookie login
-for this one command. A human signs in and confirms identity; no passwords are automated. No terminal,
-no supported browser, or manual fallback is an explicit failed/unsupported check, not a skipped pass.
+for this one command. Select the browser option, sign in, quit the temporary browser and confirm identity; no passwords are automated. No terminal,
+no supported browser, or selection of cookie entry fails this browser-specific check, never skips it.
+
+The same binary also provides `-test.run '^TestNativeDraftComposer$' -test.v`. Run it inside this
+repository with `SLACK_CLI_SMOKE_BROWSER_EVIDENCE` set to an existing private directory outside Git.
+It creates channel and thread drafts with synthetic text and PNG files, prints only their
+test-workspace links, then waits for attachment/preview/formatting checks and native sends. Save cropped PNGs at the printed paths; JSON records
+bind those screenshots to harness-owned draft, file and message IDs. API readback checks content,
+file shares and draft consumption. Review the images before recording the chain gate as passed.
 
 ## Adding a lane
 

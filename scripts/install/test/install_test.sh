@@ -9,6 +9,7 @@ UNITS="$HERE/../units"
 STUBS="$HERE/stubs"
 FAILED=0
 CASE=""
+TEST_GOROOT=$(go env GOROOT)
 
 fail_case() {
 	printf 'FAIL %s: %s\n' "$CASE" "$*" >&2
@@ -23,6 +24,7 @@ assert_no_file() { [ ! -e "$1" ] && [ ! -L "$1" ] || fail_case "unexpected $1"; 
 new_env() {
 	CASE=$1
 	T=$(mktemp -d)
+	SOURCE_ARG=--source
 	mkdir -p "$T/home" "$T/run" "$T/state" "$T/proc/1" "$T/proc/sys/kernel" "$T/proc/sys/fs/binfmt_misc"
 	echo systemd >"$T/proc/1/comm"
 	echo 6.17.0-generic >"$T/proc/sys/kernel/osrelease"
@@ -33,10 +35,12 @@ new_env() {
 
 # run_script <args...>: runs install.sh hermetically; sets OUT, ERR, CODE.
 run_script() {
-	env -i HOME="$T/home" PATH="$STUBS:/usr/bin:/bin" XDG_RUNTIME_DIR="$T/run" \
-		STUB_LOG="$T/calls" STUB_STATE="$T/state" STUB_OS="$OS" STUB_VERSION="$VERSION_UNDER_TEST" \
+	local SOURCE_ARG=$SOURCE_ARG
+	[ "${1:-}" != --uninstall ] || SOURCE_ARG=" "
+	(cd "${RUN_CWD:-$T}" && env -i HOME="$T/home" PATH="$STUBS:/usr/bin:/bin" XDG_RUNTIME_DIR="$T/run" \
+		STUB_LOG="$T/calls" STUB_STATE="$T/state" STUB_OS="$OS" STUB_VERSION="$VERSION_UNDER_TEST" STUB_GOROOT="$TEST_GOROOT" \
 		SLACK_CLI_INSTALL_PROC="$T/proc" SLACK_CLI_INSTALL_HEALTH_SECONDS=2 ${EXTRA_ENV:-} \
-		bash "$SCRIPT" "$@" >"$T/out" 2>"$T/err"
+		TMPDIR="${TMPDIR:-$T}" bash "$SCRIPT" ${SOURCE_ARG:---source} "$@") >"$T/out" 2>"$T/err"
 	CODE=$?
 	OUT=$(cat "$T/out")
 	ERR=$(cat "$T/err")
@@ -47,7 +51,7 @@ calls() { cat "$T/calls"; }
 # in_lib <function call...>: runs a function from the sourced script.
 in_lib() {
 	env -i HOME="$T/home" PATH="$STUBS:/usr/bin:/bin" STUB_OS="$OS" SLACK_CLI_INSTALL_PROC="$T/proc" \
-		bash -c 'src=$1; shift; . "$src"; "$@"' in_lib "$SCRIPT" "$@"
+		bash -c 'src=$1; shift; . "$(dirname "$src")/common.sh"; PROC_ROOT=$SLACK_CLI_INSTALL_PROC; "$@"' in_lib "$SCRIPT" "$@"
 }
 
 test_render_unit() {
@@ -351,6 +355,8 @@ test_health_wait_follows_the_service() {
 	assert_contains "$ERR" 'the daemon is running but did not answer within 2s'
 	rm -rf "$T"
 }
+
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return; fi
 
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
 	"$t"

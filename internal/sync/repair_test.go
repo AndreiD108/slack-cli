@@ -117,25 +117,48 @@ func TestRepairRunsOnlyWhenOwed(t *testing.T) {
 func TestPlanRepairWaitsForOpenDisconnectGaps(t *testing.T) {
 	e, msgs, _ := hydrated(t)
 	c := e.crawl(2)
-	units, err := c.planRepair(t.Context(), nil)
+	rows := []coverage.Listed{{Row: coverage.Row{ConversationID: "C1"}, Joined: true}}
+	units, err := c.planRepair(t.Context(), rows, nil)
 	require.NoError(t, err)
 	assert.Empty(t, units, "nothing owed")
 
 	e.outageOn("C1", msgs[5], time.Now())
-	units, err = c.planRepair(t.Context(), nil)
+	units, err = c.planRepair(t.Context(), rows, nil)
 	require.NoError(t, err)
 	require.Len(t, units, 1)
 	assert.Equal(t, "repair", units[0].Key())
 	assert.Equal(t, ClassRepair, units[0].Class())
 
 	open := map[string][]coverage.KnownGap{"C1": {{Reason: coverage.ReasonDisconnect}}}
-	units, err = c.planRepair(t.Context(), open)
+	units, err = c.planRepair(t.Context(), rows, open)
 	require.NoError(t, err)
 	assert.Empty(t, units, "an open disconnect gap is reconciled first")
 	open["C1"][0].Reason = coverage.ReasonApplyFailed
-	units, err = c.planRepair(t.Context(), open)
+	units, err = c.planRepair(t.Context(), rows, open)
 	require.NoError(t, err)
 	assert.Len(t, units, 1, "other gap reasons do not hold the repair")
+}
+
+func TestPlanRepairDoesNotWaitForUnjoinedGaps(t *testing.T) {
+	e, msgs, _ := hydrated(t)
+	e.outageOn("C1", msgs[5], time.Now())
+	c := e.crawl(2)
+	rows := []coverage.Listed{
+		{Row: coverage.Row{ConversationID: "C1"}, Joined: true},
+		{Row: coverage.Row{ConversationID: "C2"}, Joined: false, Archived: true},
+	}
+	open := map[string][]coverage.KnownGap{"C2": {{Reason: coverage.ReasonDisconnect}}}
+	units, err := c.planRepair(t.Context(), rows, open)
+	require.NoError(t, err)
+	require.Len(t, units, 1)
+	assert.Equal(t, "repair", units[0].Key())
+	require.Len(t, open["C2"], 1, "the unresolved gap remains recorded")
+
+	rows[1].Joined = true
+	rows[1].Archived = false
+	units, err = c.planRepair(t.Context(), rows, open)
+	require.NoError(t, err)
+	assert.Empty(t, units, "rejoining requires reconciliation before repair")
 }
 
 func TestRepairResumesFromTheConversationCursor(t *testing.T) {

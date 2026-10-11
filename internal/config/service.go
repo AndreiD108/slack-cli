@@ -21,12 +21,12 @@ func RestartStep() string { return restartStep(runtime.GOOS) }
 
 func startStep(goos string) string {
 	return fmt.Sprintf("ask the human to start the daemon with `%s`, or to install it with the slack-cli "+
-		"repository's scripts/install/install.sh; agents do not start it", serviceCommand(goos, false))
+		"README installation command; agents do not start it", serviceCommand(goos, false))
 }
 
 func restartStep(goos string) string {
 	return fmt.Sprintf("ask the human to restart the daemon with `%s`; after an upgrade, rerunning the slack-cli "+
-		"repository's scripts/install/install.sh restarts it", serviceCommand(goos, true))
+		"installed ~/.local/lib/slack-cli/assets/scripts/install/install.sh restarts it", serviceCommand(goos, true))
 }
 
 // VacuumStep is the human's step to return the space a migration freed:

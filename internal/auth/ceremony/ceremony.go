@@ -1,5 +1,4 @@
-// Package ceremony runs `auth login`: it turns a pasted d cookie into a
-// validated, stored login.
+// Package ceremony runs human sign-in and stores a validated Slack login.
 package ceremony
 
 import (
@@ -23,6 +22,8 @@ type Prompter interface {
 	Secret(ctx context.Context, prompt string) (string, error)
 	// Line reads one echoed line; it returns when ctx ends.
 	Line(ctx context.Context, prompt string) (string, error)
+	// Select returns the selected option index; it returns when ctx ends.
+	Select(ctx context.Context, title, description string, options []string) (int, error)
 	// Say writes instructions for the human.
 	Say(text string)
 }
@@ -45,7 +46,7 @@ type Options struct {
 	// fake server. Default slackapi.New.
 	NewClient func(slackapi.Options) *slackapi.Client
 	Random    io.Reader
-	// Browser captures a cookie once; nil selects manual entry.
+	// Browser offers guided acquisition beside cookie entry; nil permits cookie entry only.
 	Browser func(context.Context, string) (string, error)
 }
 

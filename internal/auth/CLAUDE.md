@@ -14,7 +14,9 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 browser/                        owned visible Chromium process, isolated profile, bounded Slack cookie capture
-  browser.go                    Capture: scoped cookies, cancellation, quiet diagnostics, owned process/profile cleanup
+  browser.go                    Capture: human sign-in, scoped cookie capture, cancellation and owned profile cleanup
+  signin.go                     normal browser without debugging until human quits; bounded process handoff
+  signin_integration_test.go    two-phase cookie persistence, absent sessions, cancellation, timeout and cleanup
   bridge.go                     private pipe to one capability-authenticated WebSocket; no discovery, Origin refused
   bridge_integration_test.go    capability/Origin checks, pipe framing, single-owner race, shutdown and safe launch flags
   process.go                    minimal browser flags, private protocol pipes, owned process start/wait/stop
@@ -22,12 +24,12 @@ browser/                        owned visible Chromium process, isolated profile
   process_other.go              process-stop fallback on platforms where guided capture is refused
   browser_integration_test.go   real visible browser: local login page, cancellation, timeout, close and profile removal
   discover.go                   installed Linux/macOS browser selection, executable override, GUI requirement
-  discover_test.go              missing executable, headless Linux and pre-launch cancellation
+  discover_test.go              missing executable, headless Linux, pre-launch cancel, isolated command paths and environment
 ceremony/                       guided/manual login, identity confirmation, new consent or preserved renewal
-  acquire.go                    one browser attempt, hidden manual retries, WebToken/AuthTest and explicit identity confirmation
-  acquire_integration_test.go   fake-backed manual retries, browser fallback, confirmation before commit and failed renewal rollback
+  acquire.go                    browser-or-cookie choice, hidden cookie retries, WebToken/AuthTest and identity confirmation
+  acquire_integration_test.go   manual retries, guided failure without fallback, identity confirmation and renewal rollback
   reset.go                      human consent reset: hidden double entry, selected identity and generation fence
-  ceremony.go                   Run, Prompter (Secret/Line), smoke Preset, history days prompt, NormalizeCookie, identity check
+  ceremony.go                   Run, Prompter (Secret/Line/Select), smoke Preset, history days, NormalizeCookie, identity check
   ceremony_integration_test.go  (integration) login over fakeslack: stored session, failures store nothing
   ceremony_test.go              NormalizeCookie: encoded, prefixed, and rejected values
 crypto.go                       HKDF-SHA256 → AES-256-GCM envelope, app key, machine-source AAD, strict decode
@@ -57,8 +59,9 @@ that same lock. `ResetConsent` changes only the verifier and fences the session 
 
 ## Browser authentication boundary
 
-The browser uses a fresh profile and private debugging pipes, never an existing profile or a public
-CDP endpoint. A one-connection bridge supplies chromedp with a random in-memory capability; no endpoint
+The human signs in with a fresh profile and no debugging or automation. After the human quits,
+the command reopens only that profile at about:blank to read Slack cookies through private debugging
+pipes. It never uses an existing profile or a public CDP endpoint. A one-connection bridge supplies chromedp with a random in-memory capability; no endpoint
 or protocol diagnostics may reach output. Do not inherit chromedp automation defaults for credential entry.
 Browser integration needs an installed browser and GUI. Synthetic tests on Linux can use
 `xvfb-run -a env WAYLAND_DISPLAY= XDG_SESSION_TYPE=x11 make test-integration` to avoid desktop windows.

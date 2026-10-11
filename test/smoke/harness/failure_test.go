@@ -3,17 +3,62 @@ package harness
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/config"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
+
+func TestDeleteFileAlreadyGone(t *testing.T) {
+	for _, code := range []string{"", "file_deleted", "file_not_found", "invalid_auth"} {
+		t.Run(code, func(t *testing.T) {
+			r := NewRoots(t.TempDir())
+			require.NoError(t, os.MkdirAll(filepath.Dir(r.Socket), 0o700))
+			bin := filepath.Join(r.Dir, "status")
+			require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"team_id\":\""+TeamID+"\"}'\n"), 0o700))
+			listener, err := net.Listen("unix", r.Socket)
+			require.NoError(t, err)
+			server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, wire.PathSmokeCall, req.URL.Path)
+				var call wire.SmokeCall
+				if !assert.NoError(t, json.NewDecoder(req.Body).Decode(&call)) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				assert.Equal(t, "files.delete", call.Method)
+				assert.Equal(t, "F_SYNTHETIC", call.Params["file"])
+				w.Header().Set("Content-Type", "application/json")
+				if code == "" {
+					_, _ = w.Write([]byte(`{"ok":true}`))
+					return
+				}
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = fmt.Fprintf(w, `{"error":{"class":"remote","message":"fixture failure","next_step":"inspect fixture","details":{"slack_code":"%s"}}}`, code)
+			})}
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(func() { _ = server.Close() })
+			l := &Lane{Harness: &Harness{Roots: r, bin: bin, redact: NewRedactor()}}
+			err = l.DeleteFile(t.Context(), "F_SYNTHETIC")
+			if code == "" || code == "file_deleted" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
 
 func TestCheckWorkspaceAcceptsOnlyThePinnedHost(t *testing.T) {
 	for _, arg := range []string{"smokeworkspace", "SmokeWorkspace.slack.com", "https://smokeworkspace.slack.com/"} {

@@ -35,17 +35,24 @@ func publicationFixture(t *testing.T, l *harness.Lane, name string) string {
 	return ch
 }
 
-func publicationDraft(t *testing.T, l *harness.Lane, ch, thread, text string) wire.DraftWritten {
+func publicationDraft(t *testing.T, l *harness.Lane, ch, thread, text string, extraFiles ...string) wire.DraftWritten {
 	t.Helper()
 	path := writeFixture(t, t.TempDir(), "publication.txt", []byte("Synthetic native draft attachment.\n"))
 	args := []string{"drafts", "create", ch, "--text", text, "--file", path}
+	for _, file := range extraFiles {
+		args = append(args, "--file", file)
+	}
 	if thread != "" {
 		args = append(args, "--thread-ts", thread, "--broadcast")
 	}
 	require.NoError(t, l.RequireTeam(t.Context()))
 	var made wire.DraftWritten
 	decodeDoc(t, l, &made, args...)
-	cleanupFiles(l, []string{made.Draft.Files[0].ID})
+	var fileIDs []string
+	for _, file := range made.Draft.Files {
+		fileIDs = append(fileIDs, file.ID)
+	}
+	cleanupFiles(l, fileIDs)
 	l.Cleanup("remove remaining native draft", func(ctx context.Context) error {
 		raw, err := l.SlackCall(ctx, "drafts.info", map[string]string{"draft_id": made.Draft.ID})
 		if err != nil {
@@ -144,14 +151,14 @@ func testDraftPublication(t *testing.T) {
 	for _, scheduled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("scheduled-%t", scheduled), func(t *testing.T) {
 			l := harness.NewLane(t)
-			ch := publicationFixture(t, l, "publish")
+			ch := publicationFixture(t, l, fmt.Sprintf("publish-%t", scheduled))
 			parent := l.Mutate("messages", "send", ch, "--text", "Synthetic publication parent")["ts"].(string)
 			made := publicationDraft(t, l, ch, parent, "*Synthetic* <https://example.test/publication|link>")
 			at := time.Now().Add(2 * time.Minute).Truncate(time.Second)
 			if scheduled {
 				made = draftMutation[wire.DraftWritten](t, l, "drafts", "schedule", made.Draft.ID, "--version", made.Draft.Version, "--at", at.Format(time.RFC3339))
 			}
-			args := []string{"drafts", "send", made.Draft.ID, "--version", made.Draft.Version, "--attempt-id", l.RunID.Name("send")}
+			args := []string{"drafts", "send", made.Draft.ID, "--version", made.Draft.Version, "--attempt-id", l.RunID.Name(fmt.Sprintf("send-%t", scheduled))}
 			assert.Equal(t, 4, l.Run(args...).Exit)
 			sent := draftMutation[wire.DraftSent](t, l, args...)
 			assert.Equal(t, "sent", sent.State)

@@ -26,6 +26,8 @@ type (
 		answers    []answer
 		said       string
 		beforeLine func()
+		selection  int
+		selectErr  error
 	}
 )
 
@@ -45,6 +47,10 @@ func (p *checkedPrompt) Line(context.Context, string) (string, error) {
 	}
 	return p.read(false)
 }
+
+func (p *checkedPrompt) Select(context.Context, string, string, []string) (int, error) {
+	return p.selection, p.selectErr
+}
 func (p *checkedPrompt) Say(s string) { p.said += s }
 
 func TestManualRetryAndConfirmationBeforeCommit(t *testing.T) {
@@ -61,7 +67,7 @@ func TestManualRetryAndConfirmationBeforeCommit(t *testing.T) {
 	assert.NotContains(t, p.said, xoxc)
 }
 
-func TestGuidedCaptureAndManualFallback(t *testing.T) {
+func TestGuidedCaptureDoesNotFallBackToManual(t *testing.T) {
 	for _, mode := range []string{"captured", "unavailable", "rejected"} {
 		t.Run(mode, func(t *testing.T) {
 			_, m, opts := setup(t)
@@ -82,12 +88,58 @@ func TestGuidedCaptureAndManualFallback(t *testing.T) {
 			}
 			opts.Prompt, opts.HistoryDays = p, 90
 			_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
+			if mode != "captured" {
+				require.Error(t, err)
+				assert.Equal(t, failure.Auth, failure.From(err).Class)
+				assert.Len(t, p.answers, 4, "guided failure must not request a cookie")
+				reg, loadErr := m.Load(t.Context())
+				require.NoError(t, loadErr)
+				assert.Empty(t, reg.Logins)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, 1, calls, "never repeat automated sign-in")
 			assert.Empty(t, p.answers)
 			reg, err := m.Load(t.Context())
 			require.NoError(t, err)
 			require.NoError(t, auth.VerifyConsent(&reg.Logins[0], "code"))
+		})
+	}
+}
+
+func TestLoginChoice(t *testing.T) {
+	for _, choice := range []string{"browser", "cookie", "cancel"} {
+		t.Run(choice, func(t *testing.T) {
+			_, m, opts := setup(t)
+			p := &checkedPrompt{t: t}
+			if choice == "cancel" {
+				p.selectErr = context.Canceled
+			} else {
+				if choice == "cookie" {
+					p.selection = 1
+					p.answers = append(p.answers, answer{true, xoxd})
+				}
+				p.answers = append(p.answers, answer{false, "yes"}, answer{true, "code"}, answer{true, "code"})
+			}
+			calls := 0
+			opts.Browser = func(context.Context, string) (string, error) { calls++; return xoxd, nil }
+			opts.Prompt, opts.HistoryDays = p, 90
+			_, err := ceremony.Run(t.Context(), opts, ceremony.Request{Workspace: host})
+			reg, loadErr := m.Load(t.Context())
+			require.NoError(t, loadErr)
+			if choice == "cancel" {
+				require.ErrorIs(t, err, context.Canceled)
+				assert.Empty(t, reg.Logins)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, reg.Logins, 1)
+				assert.Empty(t, p.answers)
+			}
+			if choice == "browser" {
+				assert.Equal(t, 1, calls)
+			} else {
+				assert.Zero(t, calls)
+			}
 		})
 	}
 }

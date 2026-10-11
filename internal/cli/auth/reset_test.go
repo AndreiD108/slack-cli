@@ -22,7 +22,10 @@ func (p *resetPrompt) Secret(context.Context, string) (string, error) {
 	return a, nil
 }
 func (p *resetPrompt) Line(context.Context, string) (string, error) { return "", context.Canceled }
-func (p *resetPrompt) Say(string)                                   {}
+func (p *resetPrompt) Select(context.Context, string, string, []string) (int, error) {
+	return 0, context.Canceled
+}
+func (p *resetPrompt) Say(string) {}
 
 func TestHumanResetConsent(t *testing.T) {
 	e := newEnv(t)

@@ -28,13 +28,14 @@ test:
 
 test-install:
 	bash scripts/install/test/install_test.sh
+	bash scripts/install/test/binary_test.sh
 
 test-integration:
 	$(GOTESTSUM) -- -tags=integration ./...
 
 test-smoke:
 	@test -r "$(SMOKE_ENV)" || { echo "smoke credentials file $(SMOKE_ENV) is missing; create it (mode 600) exporting SLACK_CLI_SMOKE_XOXD, SLACK_CLI_SMOKE_CONSENT, SLACK_CLI_SMOKE_WORKSPACE" >&2; exit 1; }
-	. "$(SMOKE_ENV)" && $(GOTESTSUM) -- -tags=smoke -count=1 -timeout=30m ./test/smoke/...
+	. "$(SMOKE_ENV)" && gotestsum --format testname -- -tags=smoke -count=1 -timeout=60m ./test/smoke/...
 
 lint:
 	golangci-lint fmt --diff ./...

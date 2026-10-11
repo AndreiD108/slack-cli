@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
@@ -15,7 +16,7 @@ import (
 
 var (
 	errBrowser = errors.New("the browser could not complete sign-in; SSO or device policy may require manual login")
-	errTimeout = errors.New("browser sign-in timed out after five minutes")
+	errTimeout = errors.New("browser login timed out")
 	errCleanup = errors.New("the temporary browser profile could not be removed; remove slack-cli-login-* from the system temporary directory")
 )
 
@@ -26,7 +27,7 @@ func Capture(ctx context.Context, host, executable string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return capture(ctx, captureOptions{executable: path, startURL: "https://" + host, cookieURLs: []string{"https://" + host, "https://app.slack.com"}, timeout: 5 * time.Minute})
+	return capture(ctx, captureOptions{executable: path, startURL: "https://" + host, cookieURLs: []string{"https://" + host, "https://app.slack.com"}, timeout: 5 * time.Minute, interactive: true})
 }
 
 type captureOptions struct {
@@ -34,20 +35,22 @@ type captureOptions struct {
 	cookieURLs                        []string
 	timeout                           time.Duration
 	ready                             func(context.Context, string, int) error
+	interactive                       bool
+	interactiveReady                  func(context.Context, string, int) error
 }
 
 func capture(parent context.Context, opts captureOptions) (cookie string, err error) {
 	if err := parent.Err(); err != nil {
 		return "", err
 	}
-	profile, err := os.MkdirTemp(opts.profileRoot, "slack-cli-login-")
+	root, err := os.MkdirTemp(opts.profileRoot, "slack-cli-login-")
 	if err != nil {
 		return "", errBrowser
 	}
 	defer func() {
 		// Chromium helpers can finish profile writes after the browser process exits.
 		for deadline := time.Now().Add(time.Second); ; {
-			if os.RemoveAll(profile) == nil {
+			if os.RemoveAll(root) == nil {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -57,6 +60,17 @@ func capture(parent context.Context, opts captureOptions) (cookie string, err er
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
+	profile := filepath.Join(root, "profile")
+	if err := os.Mkdir(profile, 0o700); err != nil {
+		return "", errBrowser
+	}
+	if opts.interactive {
+		if err := signIn(parent, opts, profile); err != nil {
+			return "", err
+		}
+		opts.startURL = "about:blank"
+		opts.timeout = 15 * time.Second
+	}
 	process, err := startBrowser(opts.executable, profile)
 	if err != nil {
 		return "", err
@@ -115,7 +129,7 @@ func capture(parent context.Context, opts captureOptions) (cookie string, err er
 				}
 				return nil
 			}))
-			if runErr != nil || cookie != "" {
+			if runErr != nil || cookie != "" || opts.interactive {
 				break
 			}
 			select {
@@ -133,7 +147,7 @@ func capture(parent context.Context, opts captureOptions) (cookie string, err er
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", errTimeout
 	}
-	if runErr != nil {
+	if runErr != nil || cookie == "" {
 		return "", errBrowser
 	}
 	return cookie, nil

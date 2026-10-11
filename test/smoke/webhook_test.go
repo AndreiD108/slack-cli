@@ -36,7 +36,7 @@ func testInboxWebhooks(t *testing.T) {
 	l.Doc("inbox", "create", name, "--event-type", "message_created,reaction_added")
 	l.Cleanup("delete webhook inbox", func(ctx context.Context) error {
 		r, err := l.Exec(ctx, "inbox", "delete", name)
-		if err != nil {
+		if err != nil && r.Exit != 5 {
 			return err
 		}
 		if r.Exit != 0 && r.Exit != 5 {

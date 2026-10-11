@@ -92,7 +92,7 @@ func TestDaemonAbsent(t *testing.T) {
 		})
 	}
 	// install.sh's daemon_gone matches this message to tell a stopped daemon from a live one.
-	script, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "install", "install.sh"))
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "install", "run.sh"))
 	require.NoError(t, err)
 	assert.Contains(t, string(script), `"message":"the slack-cli daemon is not running"`)
 }

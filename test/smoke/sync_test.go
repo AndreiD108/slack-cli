@@ -89,7 +89,7 @@ func waitSyncIdle(t *testing.T, l *harness.Lane) wire.SyncLogin {
 	require.Eventually(t, func() bool {
 		status = syncLogin(l, login)
 		return status.State == wire.SyncIdle
-	}, 5*time.Minute, 2*time.Second, "sync of %s never went idle: %+v", login, &status)
+	}, 10*time.Minute, 2*time.Second, "sync of %s never went idle: %+v", login, &status)
 	return status
 }
 

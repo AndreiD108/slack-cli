@@ -96,5 +96,6 @@ func TestBridgeAcceptsOnlyOneConcurrentOwner(t *testing.T) {
 }
 
 func TestBrowserFlagsKeepSecurityDefaults(t *testing.T) {
+	assert.Equal(t, []string{"--user-data-dir=/private/profile", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "https://example.test"}, interactiveArgs("/private/profile", "https://example.test"))
 	assert.Equal(t, []string{"--user-data-dir=/private/profile", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "about:blank"}, browserArgs("/private/profile", "about:blank"))
 }

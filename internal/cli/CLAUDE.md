@@ -17,7 +17,7 @@ auth/                         human login/reset-consent; agent list, status, use
   auth.go                     Deps, NewGroup, daemon reload result after registry writes
   export_test.go              test hook: consent failure delay
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
-  login.go                    human guided/manual login, --browser/--history-days, isolated smoke preset and identity result
+  login.go                    browser-or-cookie prompt, --browser/--history-days, isolated smoke preset and identity result
   readiness.go                one bounded sync snapshot after reload; health, identity and archive readiness kept distinct
   readiness_test.go           readiness classification: idle alone is insufficient, feed/reconciliation/error gates
   readiness_integration_test.go  successful login survives unavailable readiness; one status request and progress command
@@ -28,6 +28,8 @@ auth/                         human login/reset-consent; agent list, status, use
   manage_test.go              documents, login selection, consent on remove, reads reject the code, smoke rules
   purge_integration_test.go   (integration) second user blocked, purge through the daemon frees and rebinds the team
   purge_test.go               --purge-workspace refuses a consent code, needs the daemon, keeps the login
+  select.go                   Charm huh keyboard selector, terminal-only output, context and user cancellation
+  select_linux_test.go        PTY arrow/Enter routing, terminal restoration, cancellation and redirected-output refusal
   terminal.go                 NewTerminal: echo off/on in the caller (termios), line read in background, cancelable
   terminal_linux_test.go      PTY: line read, echo restored after cancel before and during the read
   termios_darwin.go           termios ioctl constants (macOS)

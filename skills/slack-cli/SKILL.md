@@ -30,7 +30,9 @@ daemon. This skill is the map and the rules.
 - **Logins.** Commands act for the active login. `slack-cli auth list` shows the logins;
   `--login <name>` picks another one for a single command.
 - **Human authentication only.** Relay `slack-cli auth login <workspace>` to the human. It opens
-  an isolated browser; `--manual` offers hidden cookie entry. Never obtain cookies, automate sign-in,
+  an arrow-key menu offering a temporary browser or hidden cookie entry from an existing browser; Enter confirms the choice.
+  The browser option requires the human to sign in, then quit that browser to finish.
+  Never obtain cookies, automate sign-in,
   or run `auth reset-consent` for the human. Renewal keeps the consent code; only the human can reset it.
   Successful login and daemon health do not mean the archive is ready. Use `slack-cli sync status --pretty`
   for a human progress snapshot; normal reads still return immediately.

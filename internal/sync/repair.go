@@ -30,7 +30,7 @@ const (
 const RepairCheckpoint = "repair"
 
 // repair is the catch-up after an outage, one unit per login, planned once
-// the feed is live and every disconnect gap of the outage is closed. Its
+// the feed is live and member disconnect gaps of the outage are closed. Its
 // legs run cheapest first: the subscribed-threads view and Slack search
 // raise the latest reply of threads that gained replies, so the reconcile
 // units (a higher class) fetch them before the re-read goes on; then every
@@ -216,12 +216,14 @@ func (r *repair) finish(ctx context.Context) (bool, error) {
 }
 
 // planRepair gives the login its repair unit while an outage waits for one
-// and no disconnect gap is still open: the reconciliations close them first,
-// and a gap opened during the repair ends the unit until they are closed
-// again.
-func (c *crawl) planRepair(ctx context.Context, gaps map[string][]coverage.KnownGap) ([]Unit, error) {
-	for _, list := range gaps {
-		for _, g := range list {
+// and no member disconnect gap is still open. Unjoined gaps remain unresolved
+// until rejoining permits reconciliation; they must not block other repairs.
+func (c *crawl) planRepair(ctx context.Context, rows []coverage.Listed, gaps map[string][]coverage.KnownGap) ([]Unit, error) {
+	for _, row := range rows {
+		if !row.Joined {
+			continue
+		}
+		for _, g := range gaps[row.ConversationID] {
 			if g.Reason == coverage.ReasonDisconnect {
 				return nil, nil
 			}

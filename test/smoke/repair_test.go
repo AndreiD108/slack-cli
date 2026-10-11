@@ -95,7 +95,7 @@ func testDowntimeRepair(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		var owed int
-		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM gaps WHERE team_id = ? AND reason = 'disconnect' AND repaired_at IS NULL`,
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM gaps WHERE team_id = ? AND reason = 'disconnect' AND closed_at IS NOT NULL AND repaired_at IS NULL`,
 			harness.TeamID).Scan(&owed))
 		return owed == 0
 	}, 5*time.Minute, 2*time.Second, "the restart's gaps were never marked repaired; daemon log:\n%s", l.DaemonLog())
