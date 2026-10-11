@@ -39,6 +39,9 @@ content/                      conversations, members, messages, threads, reactio
   messages.go                 messages history (--since/--until/--replies), messages get, messages around, threads replies
   messages_write.go           messages send, reply (--broadcast, --file/--file-title), edit, delete
   mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
+  reference.go                shared read URL signature normalization and help
+  reference_test.go           URL signature refusals before the daemon; valid forms reach transport
+  reference_integration_test.go  (integration) URL/ID equivalence, active/explicit login fences, no remote reads
   reactions.go                reactions add/remove <conversation> <ts> <name>
   writes.go                   content write help (local_pending), --text/--blocks reader, --file/--file-title, upload wait
   writes_test.go              flag failures before the daemon, --blocks shape, dropped connection names the attempt, help

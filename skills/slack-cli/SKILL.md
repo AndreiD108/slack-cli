@@ -20,7 +20,7 @@ daemon. This skill is the map and the rules.
 - **The archive grows toward full history but is never guaranteed complete.** Every read reply
   carries `freshness`; read it before you tell the user something does not exist (see Trusting a
   result).
-- **Reads take ids.** Turn a name into an id with `conversations resolve <name>` or
+- **Reads take ids; message reads also take Slack URLs.** Turn a name into an id with `conversations resolve <name>` or
   `members resolve <name>`. Resolvers match exactly and never guess; several matches mean you pick
   by id, kind, or email, never by position. Writes, `search`, and `watch` also accept an exact name,
   `#name`, or `@member` (that member's DM).
@@ -44,6 +44,13 @@ daemon. This skill is the map and the rules.
 | Post to a channel or person | `messages send <conversation> --text ...`; for a person with no DM yet, `conversations open --member <member>` first | `conversation` from `open` |
 | Look up a person | `members resolve <name or email>` | `id` feeds `search --user`, `--dm`, and `conversations open --member` |
 | Page a list | rerun with `--cursor <next_cursor>` and the same arguments | `next_cursor` is absent on the last page |
+
+Given a Slack link, pass it as one quoted argument to `messages get` or `messages around`
+for that exact message, `threads replies` for its thread, or `messages history` for its
+conversation. Do not add a positional timestamp. Workspace archive and app-client links
+work only with the active or explicit `--login` workspace; a mismatch never switches
+logins. History ignores the linked message time; use `--since` and `--until` for bounds.
+A channel-only link works for history, not for a message or thread. These reads remain local.
 
 Message text is Slack mrkdwn: `<@U123>` mentions a member, `<#C123>` a channel. `members get U123`
 names an id you meet in text. Bot and integration posts carry their content in `attachments[]`

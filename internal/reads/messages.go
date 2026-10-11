@@ -13,6 +13,9 @@ import (
 // History answers `messages history`: top-level messages, newest first;
 // with Replies, thread replies too.
 func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wire.MessageList, error) {
+	if err := q.Reference.Validate(s.TeamID, s.Workspace); err != nil {
+		return wire.MessageList{}, err
+	}
 	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.MessageList{}, err
@@ -117,6 +120,9 @@ func (r *Reader) threadFreshness(ctx context.Context, s Scope, c store.Conversat
 // Message answers `messages get`: one message or reply; a deleted one is
 // returned with deleted set and no content.
 func (r *Reader) Message(ctx context.Context, s Scope, q wire.MessageQuery) (wire.MessageReply, error) {
+	if err := q.Reference.Validate(s.TeamID, s.Workspace); err != nil {
+		return wire.MessageReply{}, err
+	}
 	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.MessageReply{}, err
@@ -139,6 +145,9 @@ func (r *Reader) Message(ctx context.Context, s Scope, q wire.MessageQuery) (wir
 // Replies answers `threads replies`: the parent on the first page, then
 // replies oldest first. A reply's ts selects its whole thread.
 func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wire.MessageList, error) {
+	if err := q.Reference.Validate(s.TeamID, s.Workspace); err != nil {
+		return wire.MessageList{}, err
+	}
 	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.MessageList{}, err

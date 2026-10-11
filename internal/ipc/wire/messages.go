@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
+	"github.com/AndreiD108/slack-cli/internal/slackref"
 )
 
 // Message read routes; every one acts for the X-Slack-CLI-Login login.
@@ -29,6 +30,7 @@ const (
 // Replies adds thread replies by their own ts. Since and Until are inclusive
 // Slack timestamps. Full asks for the full record (--full).
 type HistoryQuery struct {
+	Reference    slackref.Identity
 	Conversation string
 	Since        string
 	Until        string
@@ -46,6 +48,7 @@ func (q HistoryQuery) Values() url.Values {
 	setLimit(v, q.Limit)
 	setNonEmpty(v, "cursor", q.Cursor)
 	setFull(v, q.Full)
+	setReference(v, q.Reference)
 	if q.Replies {
 		v.Set("replies", "true")
 	}
@@ -55,6 +58,7 @@ func (q HistoryQuery) Values() url.Values {
 // ParseHistoryQuery decodes Values; a bad value is a usage failure.
 func ParseHistoryQuery(v url.Values) (HistoryQuery, error) {
 	q := HistoryQuery{Since: v.Get("since"), Until: v.Get("until"), Cursor: v.Get("cursor")}
+	q.Reference = parseReference(v)
 	var err error
 	if q.Conversation, err = required(v, "conversation", CommandMessagesHistory); err != nil {
 		return q, err
@@ -80,6 +84,7 @@ const (
 // AroundQuery selects the message at TS and up to Before older and After
 // newer neighbours in its container.
 type AroundQuery struct {
+	Reference    slackref.Identity
 	Conversation string
 	TS           string
 	Before       int
@@ -94,12 +99,14 @@ func (q AroundQuery) Values() url.Values {
 		"before": {strconv.Itoa(q.Before)}, "after": {strconv.Itoa(q.After)},
 	}
 	setFull(v, q.Full)
+	setReference(v, q.Reference)
 	return v
 }
 
 // ParseAroundQuery decodes Values; a bad value is a usage failure.
 func ParseAroundQuery(v url.Values) (AroundQuery, error) {
 	q := AroundQuery{}
+	q.Reference = parseReference(v)
 	var err error
 	if q.Conversation, err = required(v, "conversation", CommandMessagesAround); err != nil {
 		return q, err
@@ -152,6 +159,7 @@ type AroundReply struct {
 
 // MessageQuery selects one message or reply.
 type MessageQuery struct {
+	Reference    slackref.Identity
 	Conversation string
 	TS           string
 	Full         bool
@@ -161,12 +169,14 @@ type MessageQuery struct {
 func (q MessageQuery) Values() url.Values {
 	v := url.Values{"conversation": {q.Conversation}, "ts": {q.TS}}
 	setFull(v, q.Full)
+	setReference(v, q.Reference)
 	return v
 }
 
 // ParseMessageQuery decodes Values; a bad value is a usage failure.
 func ParseMessageQuery(v url.Values) (MessageQuery, error) {
 	q := MessageQuery{Conversation: v.Get("conversation"), TS: v.Get("ts")}
+	q.Reference = parseReference(v)
 	var err error
 	q.Full, err = parseFull(v)
 	return q, err
@@ -174,6 +184,7 @@ func ParseMessageQuery(v url.Values) (MessageQuery, error) {
 
 // RepliesQuery selects one thread: its parent, then replies oldest first.
 type RepliesQuery struct {
+	Reference    slackref.Identity
 	Conversation string
 	ThreadTS     string
 	Limit        int
@@ -187,12 +198,14 @@ func (q RepliesQuery) Values() url.Values {
 	setLimit(v, q.Limit)
 	setNonEmpty(v, "cursor", q.Cursor)
 	setFull(v, q.Full)
+	setReference(v, q.Reference)
 	return v
 }
 
 // ParseRepliesQuery decodes Values; a bad value is a usage failure.
 func ParseRepliesQuery(v url.Values) (RepliesQuery, error) {
 	q := RepliesQuery{Cursor: v.Get("cursor")}
+	q.Reference = parseReference(v)
 	var err error
 	if q.Conversation, err = required(v, "conversation", CommandThreadsReplies); err != nil {
 		return q, err

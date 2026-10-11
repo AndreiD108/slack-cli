@@ -14,6 +14,9 @@ import (
 // stored neighbours, oldest first, in its thread when it is a reply and in
 // the top level otherwise.
 func (r *Reader) Around(ctx context.Context, s Scope, q wire.AroundQuery) (wire.AroundReply, error) {
+	if err := q.Reference.Validate(s.TeamID, s.Workspace); err != nil {
+		return wire.AroundReply{}, err
+	}
 	c, err := r.conversation(ctx, s, q.Conversation)
 	if err != nil {
 		return wire.AroundReply{}, err

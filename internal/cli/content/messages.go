@@ -41,11 +41,12 @@ change Slack and need the consent code.`)
 
 func historyCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "history <conversation-id>",
+		Use:   "history <conversation-id|slack-url>",
 		Short: "List a conversation's messages, newest first",
 		Long: `List a conversation's top-level messages, newest first: plain messages,
 thread parents (reply_count > 0; read replies with threads replies), and
-replies also sent to the channel. Deleted messages are left out.
+replies also sent to the channel. Deleted messages are left out. A message
+URL selects its conversation, not a date bound; use --since and --until.
   --since, --until   inclusive bounds: a Slack ts, RFC 3339, or a date
                      (YYYY-MM-DD, UTC; --until covers the whole day)
   --replies          also list thread replies whose own ts is in the
@@ -57,7 +58,7 @@ the same arguments), freshness: the conversation's history, then with
 --replies one thread block (thread_ts, replies_pending true) per thread on
 the page whose newer replies are not stored yet. An empty or short page in
 a scope that is not current, or with older_remaining true and --since
-before oldest_ts, may mean "not stored yet", not "none".` + messageFields + command.ReadsHelp,
+before oldest_ts, may mean "not stored yet", not "none".` + urlHelp + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	var q wire.HistoryQuery
@@ -68,8 +69,11 @@ before oldest_ts, may mean "not stored yet", not "none".` + messageFields + comm
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
-		var err error
-		q.Conversation, q.Full = args[0], *full
+		ref, err := readReference(cmd, args, true, false)
+		if err != nil {
+			return nil, err
+		}
+		q.Conversation, q.Reference, q.Full = ref.Conversation, ref.Identity, *full
 		if q.Since, err = command.ParseTime(cmd, "since", since, false); err != nil {
 			return nil, err
 		}
@@ -83,16 +87,21 @@ before oldest_ts, may mean "not stored yet", not "none".` + messageFields + comm
 
 func messageGetCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "get <conversation-id> <ts>",
+		Use:   "get <conversation-id> <ts> | get <slack-url>",
 		Short: "Show one message or reply",
 		Long: `Show one message or thread reply by conversation id and ts. A deleted message
 comes back with deleted true and no content. Reply: message, freshness of the
-conversation's history. An unknown ts fails not_found.` + messageFields + command.ReadsHelp,
-		Args: cobra.ExactArgs(2),
+conversation's history. An unknown ts fails not_found. A message URL selects
+the linked message, even when its thread_ts names a different parent.` + urlHelp + messageFields + command.ReadsHelp,
+		Args: cobra.RangeArgs(1, 2),
 	}
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "message", func(cmd *cobra.Command, args []string) (any, error) {
-		q := wire.MessageQuery{Conversation: args[0], TS: args[1], Full: *full}
+		ref, err := readReference(cmd, args, false, false)
+		if err != nil {
+			return nil, err
+		}
+		q := wire.MessageQuery{Conversation: ref.Conversation, TS: ref.TS, Reference: ref.Identity, Full: *full}
 		return command.Fetch[wire.MessageReply](cmd, deps.Daemon, wire.PathMessageGet, q.Values())
 	})
 	return cmd
@@ -100,21 +109,22 @@ conversation's history. An unknown ts fails not_found.` + messageFields + comman
 
 func aroundCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "around <conversation-id> <ts>",
+		Use:   "around <conversation-id> <ts> | around <slack-url>",
 		Short: "Show a message with its nearest neighbours, oldest first",
 		Long: `Show the message at ts with its nearest stored neighbours, oldest first. Use
 it after a search hit to read what came just before and after; for a whole
 thread use threads replies. When ts is a thread reply, the neighbours come
 from its thread (the parent is the oldest one); otherwise from the
 conversation's top-level messages, as messages history lists them. Deleted
-messages are left out.
+messages are left out. A message URL keeps the linked message as the
+anchor, even when its thread_ts names a different parent.
   --before, --after   neighbours on each side, 0 to 100
 Reply: container (thread or top_level), thread_ts (when thread), before and
 after (neighbours found; fewer than asked means the stored edge), items (the
 message asked for has anchor true), freshness of the conversation's history,
 or of the thread when container is thread (replies_pending: Slack has
-replies not stored yet). A ts not stored, or deleted, fails not_found.` + messageFields + command.ReadsHelp,
-		Args: cobra.ExactArgs(2),
+replies not stored yet). A ts not stored, or deleted, fails not_found.` + urlHelp + messageFields + command.ReadsHelp,
+		Args: cobra.RangeArgs(1, 2),
 	}
 	var q wire.AroundQuery
 	cmd.Flags().IntVar(&q.Before, "before", wire.DefaultAroundCount, "older neighbours to show")
@@ -132,7 +142,11 @@ replies not stored yet). A ts not stored, or deleted, fails not_found.` + messag
 	}
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages_around", func(cmd *cobra.Command, args []string) (any, error) {
-		q.Conversation, q.TS, q.Full = args[0], args[1], *full
+		ref, err := readReference(cmd, args, false, false)
+		if err != nil {
+			return nil, err
+		}
+		q.Conversation, q.TS, q.Reference, q.Full = ref.Conversation, ref.TS, ref.Identity, *full
 		return command.Fetch[wire.AroundReply](cmd, deps.Daemon, wire.PathMessagesAround, q.Values())
 	})
 	return cmd
@@ -148,22 +162,28 @@ thread_ts (from messages history).`)
 
 func repliesCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "replies <conversation-id> <thread_ts>",
+		Use:   "replies <conversation-id> <thread_ts> | replies <slack-url>",
 		Short: "List a thread: parent first, then replies oldest first",
 		Long: `List a thread: the parent message first, then its replies oldest first.
-thread_ts is the parent's ts; a reply's ts selects its whole thread. Later
+thread_ts is the parent's ts; a reply's ts selects its whole thread. A URL
+uses its explicit thread reference, or resolves its linked stored message
+to the parent. A channel-only URL is insufficient. Later
 pages (--cursor) hold replies only. Deleted replies are left out; a deleted
 parent comes back with deleted true. Reply: items, next_cursor (newer
 replies remain), last_read (the login's read marker in the thread: replies
 at or before it are read; absent when unknown), freshness of the thread
-(replies_pending: Slack has replies not stored yet).` + messageFields + command.ReadsHelp,
-		Args: cobra.ExactArgs(2),
+(replies_pending: Slack has replies not stored yet).` + urlHelp + messageFields + command.ReadsHelp,
+		Args: cobra.RangeArgs(1, 2),
 	}
 	var q wire.RepliesQuery
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultRepliesLimit)
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
-		q.Conversation, q.ThreadTS, q.Full = args[0], args[1], *full
+		ref, err := readReference(cmd, args, false, true)
+		if err != nil {
+			return nil, err
+		}
+		q.Conversation, q.ThreadTS, q.Reference, q.Full = ref.Conversation, ref.ThreadTS, ref.Identity, *full
 		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathThreadReplies, q.Values())
 	})
 	return cmd

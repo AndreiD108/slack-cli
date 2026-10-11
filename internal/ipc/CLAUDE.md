@@ -31,6 +31,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   messages.go        history (+replies)/get/replies/around paths and queries, AroundReply, Message (anchor, mentions, links, files, reactions), cursor commands
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys
   personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
+  reference.go       read URL workspace/team query encoding and decoding
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
   search.go          search route, SearchQuery (filters, --limit, Monitoring), envelope: tiers, results, footers (+ reason), freshness
   search_test.go     query round trip and rejects, envelope field names pinned

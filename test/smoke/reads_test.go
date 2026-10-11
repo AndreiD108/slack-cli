@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +99,26 @@ func testReadCommands(t *testing.T) {
 	decodeDoc(t, l, &got, "messages", "get", general, reply)
 	assert.Equal(t, "smoke reads "+l.RunID.Name("reply"), got.Message.Text)
 	assert.Contains(t, got.Message.Permalink, "thread_ts="+parent)
+
+	var linked wire.MessageReply
+	decodeDoc(t, l, &linked, "messages", "get", got.Message.Permalink)
+	assert.Equal(t, got.Message, linked.Message)
+	assert.Equal(t, got.Freshness, linked.Freshness)
+	var linkedAround wire.AroundReply
+	decodeDoc(t, l, &around, "messages", "around", general, reply)
+	decodeDoc(t, l, &linkedAround, "messages", "around", got.Message.Permalink)
+	assert.Equal(t, around, linkedAround)
+	var linkedThread wire.MessageList
+	decodeDoc(t, l, &thread, "threads", "replies", general, parent)
+	decodeDoc(t, l, &linkedThread, "threads", "replies", got.Message.Permalink)
+	assert.Equal(t, thread, linkedThread)
+	decodeDoc(t, l, &linked, "messages", "get", thread.Items[0].Permalink)
+	assert.Equal(t, parent, linked.Message.TS)
+	channelURL := strings.Split(got.Message.Permalink, "/p")[0]
+	var linkedHistory wire.MessageList
+	decodeDoc(t, l, &history, "messages", "history", general, "--since", reply)
+	decodeDoc(t, l, &linkedHistory, "messages", "history", channelURL, "--since", reply)
+	assert.Equal(t, history, linkedHistory)
 
 	author := got.Message.Author.ID
 	require.NotEmpty(t, author)
