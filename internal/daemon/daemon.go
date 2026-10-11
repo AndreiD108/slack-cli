@@ -172,7 +172,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: searcher, Scope: scope}
 	content.Routes(mux)
-	inboxes := &httpapi.Inboxes{Route: sessions.Route, Service: &inbox.Service{Store: db}}
+	inboxes := &httpapi.Inboxes{Route: sessions.Route, Service: &inbox.Service{Store: db}, Reads: reader, Scope: scope}
 	inboxes.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)

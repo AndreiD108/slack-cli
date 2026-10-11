@@ -28,6 +28,15 @@ func Validate(op string, q wire.InboxRequest) error {
 	if q.Since != "" && q.Cursor != "" {
 		return usage("--since and --cursor are mutually exclusive")
 	}
+	if op != "read" && q.Limit != 0 {
+		return usage("only read accepts a limit")
+	}
+	if op == "ack" {
+		if q.Cursor == "" || q.Since != "" || q.EventTypes != nil {
+			return usage("ack requires only a name and acknowledgement cursor")
+		}
+		return nil
+	}
 	if op != "create" && op != "reset" && (q.Since != "" || q.Cursor != "") {
 		return usage("only create and reset accept a start")
 	}

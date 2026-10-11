@@ -11,6 +11,13 @@ import (
 
 func TestInvalidInputsBeforeDaemon(t *testing.T) {
 	for _, args := range [][]string{
+		{"read"},
+		{"read", "x", "--limit", "0"},
+		{"read", "x", "--limit", "1001"},
+		{"read", "x", "--cursor", "x"},
+		{"ack", "x"},
+		{"ack", "x", "--cursor", ""},
+		{"ack", "x", "--consent-code", "code"},
 		{"create"},
 		{"create", "bad name"},
 		{"create", "x", "--since", "yesterday"},
@@ -42,7 +49,7 @@ func joinArgs(args []string) string {
 }
 
 func TestManagementRequiresDaemon(t *testing.T) {
-	for _, args := range [][]string{{"list"}, {"get", "x"}, {"create", "x"}, {"update", "x", "--event-type", "message_edited"}, {"reset", "x"}, {"delete", "x"}} {
+	for _, args := range [][]string{{"read", "x"}, {"ack", "x", "--cursor", "opaque"}, {"list"}, {"get", "x"}, {"create", "x"}, {"update", "x", "--event-type", "message_edited"}, {"reset", "x"}, {"delete", "x"}} {
 		t.Run(args[0], func(t *testing.T) {
 			var out, errout bytes.Buffer
 			code := cli.Execute(t.Context(), cli.Options{Args: append([]string{"inbox"}, args...), Stdout: &out, Stderr: &errout, Deps: cli.Dependencies{Daemon: func() (*client.Client, error) { return client.New(t.TempDir() + "/absent.sock"), nil }}})

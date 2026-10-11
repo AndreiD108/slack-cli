@@ -76,6 +76,7 @@ files/                        `files` group: download a stored message's file to
   helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding
 inbox/                        consent-free named local subscriptions over retained journal changes
   inbox.go                    create/list/get/update/reset/delete, starts, event selection and local-history help
+  consume.go                  read/ack, bounded batches, one acknowledgement cursor and current-state help
   inbox_test.go               invalid input before transport; all management commands require the daemon
 health.go                     hidden `health` document: running daemon's version, protocol, uptime, vector (install script)
 health_test.go                health document over a fake socket; absent daemon is daemon class

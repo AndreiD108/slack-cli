@@ -106,6 +106,7 @@ func fill(t *testing.T, s *Store, team string) {
 			`INSERT INTO inboxes (team_id,user_id,epoch,name,generation,acknowledged_sequence,start_sequence,start_json,event_types,created_at,updated_at)
 				SELECT team_id,user_id,epoch,'test','g1',0,0,'{"mode":"now"}','["message_created"]',0,0
 				FROM journal_scopes WHERE team_id = ?`,
+			"INSERT INTO inbox_acknowledgements (team_id,user_id,name,generation,ack_generation,token) VALUES (?, 'U1', 'test', 'g1', 'a1', 'token')",
 			"INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)",
 			`INSERT INTO chunks (team_id, conversation_id, container, container_key, ordinal, conversation_kind, tier,
 				ts_min, ts_max, text, token_count, hash) VALUES (?, 'C1', 'timeline', '1.000001', 0, 'channel', 'joined',

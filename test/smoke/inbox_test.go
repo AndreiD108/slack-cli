@@ -55,6 +55,41 @@ func testInboxes(t *testing.T) {
 	changed := l.Doc("inbox", "update", name, "--event-type", "message_edited")["inbox"].(map[string]any)
 	require.Equal(t, a["cursor"], changed["cursor"])
 	require.GreaterOrEqual(t, changed["pending_count"].(float64), float64(1))
+	var batch map[string]any
+	found := false
+	for page := 0; page < 100; page++ {
+		batch = l.Doc("inbox", "read", name, "--limit", "1000")
+		for _, raw := range batch["items"].([]any) {
+			event := raw.(map[string]any)
+			if event["conversation"] == channel && event["ts"] == sent["ts"] && event["event_type"] == "message_edited" {
+				found = true
+			}
+		}
+		if found {
+			break
+		}
+		cursor, ok := batch["ack_cursor"].(string)
+		require.True(t, ok, "fixture edit must remain in retained work")
+		l.Doc("inbox", "ack", name, "--cursor", cursor)
+	}
+	require.True(t, found, "fixture edit must appear in a batch")
+	require.NoError(t, l.RestartDaemon(t.Context()))
+	replay := l.Doc("inbox", "read", name, "--limit", "1")
+	require.Equal(t, batch["batch_id"], replay["batch_id"])
+	require.Equal(t, batch["ack_cursor"], replay["ack_cursor"])
+	ids := func(doc map[string]any) []any {
+		var out []any
+		for _, raw := range doc["items"].([]any) {
+			out = append(out, raw.(map[string]any)["event_id"])
+		}
+		return out
+	}
+	require.Equal(t, ids(batch), ids(replay))
+	ack := l.Doc("inbox", "ack", name, "--cursor", batch["ack_cursor"].(string))
+	require.Equal(t, true, ack["acknowledged"])
+	require.NoError(t, l.RestartDaemon(t.Context()))
+	duplicate := l.Doc("inbox", "ack", name, "--cursor", batch["ack_cursor"].(string))
+	require.Equal(t, ack["cursor"], duplicate["cursor"])
 	reset := l.Doc("inbox", "reset", name)["inbox"].(map[string]any)
 	require.NotEqual(t, a["generation"], reset["generation"])
 	require.Nil(t, reset["last_acknowledged_at"])

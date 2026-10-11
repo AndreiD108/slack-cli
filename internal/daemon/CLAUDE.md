@@ -22,7 +22,7 @@ httpapi/                      routes and middleware; route types live in ipc/wir
   content.go                  Content: read routes (conversations, members, messages, threads), search, conversations/monitoring override (no consent)
   daemon.go                   Lifecycle: GET /v1/health (+ vector addon state), POST /v1/reload
   drafts.go                   local draft reads; isolated consent-free ordinary create/edit/delete wrapper with pinned session
-  inbox.go                    local inbox management routes, strict request bodies and selected-login identity
+  inbox.go                    local inbox management, durable read/ack, current-state rendering and selected-login identity
   files.go                    GET /v1/files/download: attach.Fetch for the request's login (Streaming, no consent)
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   mutations.go                Mutations: consented POST write routes → mutate.Mutator; GET /v1/attempts/get

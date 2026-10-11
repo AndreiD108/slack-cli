@@ -227,6 +227,53 @@ func (s *Store) JournalEntries(ctx context.Context, after JournalPosition, limit
 	return out, nil
 }
 
+// CollectJournal selects at most limit matches and a safe examined boundary.
+// Excluded events through the returned boundary can be acknowledged with the matches.
+func (t *TeamTx) CollectJournal(after JournalPosition, kinds []JournalKind, limit int) ([]JournalEntry, JournalPosition, error) {
+	if limit < 1 {
+		return nil, after, ErrJournalPosition
+	}
+	if err := t.ValidateJournalPosition(after); err != nil {
+		return nil, after, err
+	}
+	bounds, err := t.Journal(after.UserID)
+	if err != nil {
+		return nil, after, err
+	}
+	selected, err := json.Marshal(kinds)
+	if err != nil {
+		return nil, after, err
+	}
+	rows, err := t.tx.QueryContext(t.ctx, `SELECT sequence, recorded_at, event_type,
+		conversation_id, ts, thread_ts, author_id, reaction, actor_id FROM change_journal
+		WHERE team_id = ? AND user_id = ? AND sequence > ?
+		AND event_type IN (SELECT value FROM json_each(?)) ORDER BY sequence LIMIT ?`,
+		t.team, after.UserID, after.Sequence, string(selected), limit+1)
+	if err != nil {
+		return nil, after, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []JournalEntry{}
+	for rows.Next() {
+		v := JournalEntry{TeamID: t.team, UserID: after.UserID}
+		var at int64
+		if err := rows.Scan(&v.Sequence, &at, &v.Kind, &v.Conversation, &v.TS, &v.ThreadTS, &v.AuthorID, &v.Reaction, &v.ActorID); err != nil {
+			return nil, after, err
+		}
+		v.RecordedAt = time.UnixMilli(at).UTC()
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, after, err
+	}
+	end := bounds.Head
+	if len(out) > limit {
+		out = out[:limit]
+		end.Sequence = out[len(out)-1].Sequence
+	}
+	return out, end, nil
+}
+
 // JournalChanged wakes waiters after a journal commit or purge. Take the channel
 // before querying; missed notifications never remove durable entries.
 func (s *Store) JournalChanged() <-chan struct{} { return s.journal.wait() }

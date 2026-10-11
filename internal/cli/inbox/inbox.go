@@ -52,6 +52,7 @@ func NewGroup(d Deps) *cobra.Command {
 	for _, op := range []string{"create", "list", "get", "update", "reset", "delete"} {
 		group.AddCommand(leaf(d, op))
 	}
+	group.AddCommand(consume(d, "read"), consume(d, "ack"))
 	return group
 }
 

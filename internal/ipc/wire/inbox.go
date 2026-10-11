@@ -11,6 +11,8 @@ const (
 	InboxResetPath       = "/v1/inbox/reset"
 	InboxDeletePath      = "/v1/inbox/delete"
 	InboxPositionCommand = "inbox position"
+	InboxReadPath        = "/v1/inbox/read"
+	InboxAckPath         = "/v1/inbox/ack"
 )
 
 // InboxRequest selects local history and event types; nil event types preserves selection on update.
@@ -19,6 +21,7 @@ type InboxRequest struct {
 	Since      string   `json:"since,omitempty"`
 	Cursor     string   `json:"cursor,omitempty"`
 	EventTypes []string `json:"event_types,omitempty"`
+	Limit      int      `json:"limit,omitempty"`
 }
 
 // InboxStart makes history clamping visible without claiming earlier observations.
@@ -56,6 +59,36 @@ type InboxReply struct {
 // InboxesReply returns all subscriptions for the selected identity.
 type InboxesReply struct {
 	Items []Inbox `json:"items"`
+}
+
+// InboxBatch returns frozen event membership with current local content.
+type InboxBatch struct {
+	Name      string       `json:"name"`
+	BatchID   string       `json:"batch_id,omitempty"`
+	AckCursor string       `json:"ack_cursor,omitempty"`
+	Items     []InboxEvent `json:"items"`
+	Freshness []Freshness  `json:"freshness"`
+}
+
+// InboxEvent is a retained observation, not a historical message body.
+type InboxEvent struct {
+	EventID      string    `json:"event_id"`
+	EventType    string    `json:"event_type"`
+	RecordedAt   time.Time `json:"recorded_at"`
+	Conversation string    `json:"conversation"`
+	TS           string    `json:"ts"`
+	ThreadTS     string    `json:"thread_ts,omitempty"`
+	AuthorID     string    `json:"author_id,omitempty"`
+	Reaction     string    `json:"reaction,omitempty"`
+	ActorID      string    `json:"actor_id,omitempty"`
+	Message      *Message  `json:"message,omitempty"`
+}
+
+// InboxAcknowledged confirms progress without deleting retained events.
+type InboxAcknowledged struct {
+	Name         string `json:"name"`
+	Acknowledged bool   `json:"acknowledged"`
+	Cursor       string `json:"cursor"`
 }
 
 // InboxDeleted confirms only subscription removal.

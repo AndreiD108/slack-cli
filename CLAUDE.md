@@ -66,6 +66,9 @@ internal/                application packages
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
   inbox/                 named local subscriptions over the permanent journal; no Slack writes
+    batch.go             durable collection, scoped acknowledgement tokens and duplicate receipts
+    batch_test.go        restart replay, counts, filter/mode changes, cursor fences and concurrent reset/ack
+    mode.go              transactional delivery mode changes; pending membership preserved, acknowledgement tokens replaced
     inbox.go             atomic lifecycle, selection validation, queue state and identity fences
     repo.go              subscription table SQL, generation-fenced lifecycle and transactional journal counts
     position.go          reusable journal cursors, recorded-time starts, visible clamping and wire conversion
@@ -187,10 +190,13 @@ tools.go                 build-tag import pins for vendored deps
 - Named inboxes bind to team/user and journal epoch, not login name. Management is local and consent-free; queue state is authoritative for retained observations, not Slack completeness.
 - Create/reset resolve starts in the registration transaction. Position cursors are reusable within one identity, never acknowledgement tokens. Reset and recreation replace the persistent generation; updates preserve it.
 
+- One pending batch freezes event membership and its examined range. Read never acknowledges; ack clears the batch, not journal rows. Counts combine frozen members with current-selection work after that range.
+- Delivery mode changes preserve the pending batch ID and members but replace acknowledgement authority. CLI read/ack refuse webhook mode. `reads.JournalEvents` supplies current content and conversation coverage, not historical bodies.
+
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 28 (named local inbox management and scoped journal position cursors).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 29 (durable inbox batches and explicit acknowledgement).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

@@ -195,6 +195,18 @@ local subscriptions, not Slack's activity inbox or message folders, and need no 
 - `inbox list` and `inbox get <name>` show selection, acknowledged `cursor`, `pending_count`,
   collection/acknowledgement timestamps, and delivery state. Counts are matching changes, not
   messages. Null timestamps mean the operation has not occurred.
+- `inbox read <name>` returns an immediate batch (default 100 events; `--limit` sets 1–1000).
+  Process `items`, then call `inbox ack <name> --cursor <ack_cursor>` with its one token.
+  Reading does not advance progress. A crash before ack can repeat processing; use stable
+  `event_id` values to deduplicate. Ack covers the whole examined range, even if you use only
+  three items out of 100. Empty `items` with an `ack_cursor` still needs ack to pass excluded events.
+- Until ack, reads keep the same `batch_id` and event membership, even after restart or a changed
+  limit/filter. Each `message` is current local content and can change on repeat reads; deleted
+  or unavailable content does not remove the event reference. `freshness` describes referenced
+  conversation coverage, not complete Slack change history. Inbox counts describe retained local work.
+- An attached webhook blocks CLI read and ack; remove it first. Mode changes invalidate old
+  acknowledgement tokens. Duplicate ack never consumes a later batch. Position `cursor` values
+  can seed another inbox; only `ack_cursor` acknowledges a batch.
 - `inbox update <name> --event-type <type>` replaces selection without moving progress. Create
   defaults to all event types; help lists them. Selection changes do not alter a pending batch.
 - `inbox reset <name> [--since ... | --cursor ...]` repositions and invalidates outstanding
