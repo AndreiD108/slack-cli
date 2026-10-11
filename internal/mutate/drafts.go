@@ -74,6 +74,15 @@ func (m *Mutator) CreateDraft(ctx context.Context, l Login, req wire.DraftCreate
 
 // EditDraft changes only the ordinary revision explicitly read by the caller.
 func (m *Mutator) EditDraft(ctx context.Context, l Login, req wire.DraftEditRequest) (any, error) {
+	return m.editDraft(ctx, l, req, false)
+}
+
+// EditDraftConsented also permits scheduled content changes, preserving the time.
+func (m *Mutator) EditDraftConsented(ctx context.Context, l Login, req wire.DraftEditRequest) (any, error) {
+	return m.editDraft(ctx, l, req, true)
+}
+
+func (m *Mutator) editDraft(ctx context.Context, l Login, req wire.DraftEditRequest, allowScheduled bool) (any, error) {
 	if err := checkDraftTarget(req.ID, req.Version); err != nil {
 		return nil, err
 	}
@@ -93,8 +102,11 @@ func (m *Mutator) EditDraft(ctx context.Context, l Login, req wire.DraftEditRequ
 	return m.run(ctx, l, req.AttemptID, operation{
 		name: wire.OpDraftEdit, target: req, verify: draftVerify(req.AttemptID), allowance: allowanceFor(files),
 		send: func(ctx context.Context) (any, error) {
-			original, err := ordinaryDraft(ctx, l, req.ID, req.Version)
+			original, err := activeDraft(ctx, l, req.ID, req.Version, allowScheduled)
 			if err != nil {
+				return nil, err
+			}
+			if err := m.pinDraft(ctx, req.AttemptID, original.Draft); err != nil {
 				return nil, err
 			}
 			want = original.Draft
@@ -126,6 +138,15 @@ func (m *Mutator) EditDraft(ctx context.Context, l Login, req wire.DraftEditRequ
 
 // DeleteDraft removes an ordinary draft without deleting any referenced file.
 func (m *Mutator) DeleteDraft(ctx context.Context, l Login, req wire.DraftTarget) (any, error) {
+	return m.deleteDraft(ctx, l, req, false)
+}
+
+// DeleteDraftConsented also permits cancellation of a scheduled draft.
+func (m *Mutator) DeleteDraftConsented(ctx context.Context, l Login, req wire.DraftTarget) (any, error) {
+	return m.deleteDraft(ctx, l, req, true)
+}
+
+func (m *Mutator) deleteDraft(ctx context.Context, l Login, req wire.DraftTarget, allowScheduled bool) (any, error) {
 	if err := checkDraftTarget(req.ID, req.Version); err != nil {
 		return nil, err
 	}
@@ -134,8 +155,11 @@ func (m *Mutator) DeleteDraft(ctx context.Context, l Login, req wire.DraftTarget
 		name: wire.OpDraftDelete, target: req, verify: draftVerify(req.AttemptID),
 		send: func(ctx context.Context) (any, error) {
 			var err error
-			before, err = ordinaryDraft(ctx, l, req.ID, req.Version)
+			before, err = activeDraft(ctx, l, req.ID, req.Version, allowScheduled)
 			if err != nil {
+				return nil, err
+			}
+			if err := m.pinDraft(ctx, req.AttemptID, before.Draft); err != nil {
 				return nil, err
 			}
 			return okSummary(map[string]any{"draft_id": req.ID}), l.Slack.DeleteDraft(ctx, req.ID, req.Version)
@@ -158,7 +182,12 @@ func (m *Mutator) checkDraftWrite(ctx context.Context, l Login, attempt string, 
 	if err := draftIdentity(l, want.ID, got.Draft); err != nil {
 		return nil, nil, err
 	}
-	if err := sameDraft(want, got.Draft, before, deleted); err != nil {
+	delivered := !deleted && want.Scheduled > 0 && got.Draft.Sent && !got.Draft.Deleted
+	if delivered {
+		if err := sameDraft(want, accepted.Draft, before, false); err != nil {
+			return nil, nil, err
+		}
+	} else if err := sameDraft(want, got.Draft, before, deleted); err != nil {
 		return nil, nil, err
 	}
 	// Info can omit metadata already returned with the accepted write.
@@ -178,7 +207,11 @@ func (m *Mutator) checkDraftWrite(ctx context.Context, l Login, attempt string, 
 	if deleted {
 		return wire.DraftDeleted{AttemptID: attempt, ID: want.ID, Version: got.Draft.Version}, []apply.Event{ev}, nil
 	}
-	record, err := reads.DraftRecord(got.Draft, got.Files)
+	reported := got.Draft
+	if delivered {
+		reported = accepted.Draft
+	}
+	record, err := reads.DraftRecord(reported, got.Files)
 	return wire.DraftWritten{AttemptID: attempt, Draft: record}, []apply.Event{ev}, err
 }
 

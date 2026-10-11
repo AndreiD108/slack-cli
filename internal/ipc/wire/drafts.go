@@ -7,15 +7,21 @@ import (
 
 // Draft routes; only ordinary draft management is exempt from consent.
 const (
-	PathDraftsList    = "/v1/drafts/list"
-	PathDraftGet      = "/v1/drafts/get"
-	PathDraftCreate   = "/v1/drafts/create"
-	PathDraftEdit     = "/v1/drafts/edit"
-	PathDraftDelete   = "/v1/drafts/delete"
-	CommandDraftsList = "drafts list"
-	OpDraftCreate     = "drafts.create"
-	OpDraftEdit       = "drafts.edit"
-	OpDraftDelete     = "drafts.delete"
+	PathDraftsList           = "/v1/drafts/list"
+	PathDraftGet             = "/v1/drafts/get"
+	PathDraftCreate          = "/v1/drafts/create"
+	PathDraftEdit            = "/v1/drafts/edit"
+	PathDraftDelete          = "/v1/drafts/delete"
+	PathDraftEditConsented   = "/v1/drafts/edit-consented"
+	PathDraftDeleteConsented = "/v1/drafts/delete-consented"
+	PathDraftSend            = "/v1/drafts/send"
+	OpDraftSend              = "drafts.send"
+	PathDraftSchedule        = "/v1/drafts/schedule"
+	OpDraftSchedule          = "drafts.schedule"
+	CommandDraftsList        = "drafts list"
+	OpDraftCreate            = "drafts.create"
+	OpDraftEdit              = "drafts.edit"
+	OpDraftDelete            = "drafts.delete"
 )
 
 // Draft is an active native draft. Blocks retain formatting that Text flattens.
@@ -97,17 +103,33 @@ type DraftEditRequest struct {
 	RemoveFiles []string `json:"remove_files,omitempty"`
 }
 
-// DraftTarget selects the exact ordinary revision to delete.
+// DraftTarget selects the inspected revision to delete or publish.
 type DraftTarget struct {
 	AttemptID string `json:"attempt_id"`
 	ID        string `json:"id"`
 	Version   string `json:"version"`
 }
 
-// DraftWritten is the checked remote draft after an ordinary create or edit.
+// DraftScheduleRequest pins a draft revision and an absolute Unix-second instant.
+type DraftScheduleRequest struct {
+	DraftTarget
+	At int64 `json:"at"`
+}
+
+// DraftWritten is the checked remote draft after a create, edit, or schedule.
 type DraftWritten struct {
 	AttemptID string `json:"attempt_id"`
 	Draft     Draft  `json:"draft"`
+}
+
+// DraftSent confirms publication separately from native draft consumption.
+type DraftSent struct {
+	AttemptID      string `json:"attempt_id"`
+	ID             string `json:"id"`
+	State          string `json:"state"`
+	Conversation   string `json:"conversation"`
+	TS             string `json:"ts"`
+	CleanupPending bool   `json:"cleanup_pending,omitempty"`
 }
 
 // DraftDeleted confirms removal without deleting any referenced files.

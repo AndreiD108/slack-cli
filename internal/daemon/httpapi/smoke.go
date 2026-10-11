@@ -20,6 +20,8 @@ var smokeMethods = map[string]slackapi.Mode{
 	"files.getUploadURLExternal":   slackapi.Read,
 	"files.completeUploadExternal": slackapi.Mutation,
 	"files.info":                   slackapi.Read,
+	"files.share":                  slackapi.Mutation,
+	"conversations.replies":        slackapi.Read,
 	"smoke.uploadBytes":            slackapi.Mutation,
 	"drafts.listActive":            slackapi.Read,
 	"drafts.list":                  slackapi.Read,

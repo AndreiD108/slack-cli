@@ -88,6 +88,7 @@ func (s *Server) ServeFiles(w *Workspace) {
 	s.Handle("files.getUploadURLExternal", w.locked(w.uploadURL))
 	s.Handle("files.completeUploadExternal", w.locked(w.completeUpload))
 	s.Handle("files.info", w.locked(w.fileInfo))
+	s.Handle("files.share", w.locked(w.publishNativeDraft))
 	s.HandleRaw("/upload/v1/", "files.upload_bytes", func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !s.bearerOK(r) {
 			http.Error(rw, "unauthorized", http.StatusUnauthorized)

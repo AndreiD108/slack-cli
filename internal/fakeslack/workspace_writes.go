@@ -68,6 +68,9 @@ func (w *Workspace) writable(r Request) (*simConv, any) {
 }
 
 func (w *Workspace) post(r Request) any {
+	if r.Form.Get("draft_id") != "" && r.Form.Get("_x_app_name") == "client" {
+		return w.publishNativeDraft(r)
+	}
 	c, refused := w.writable(r)
 	if refused != nil {
 		return refused

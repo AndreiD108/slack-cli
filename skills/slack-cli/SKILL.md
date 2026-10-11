@@ -215,16 +215,26 @@ and read its stdout line by line; it never exits on its own while the feed is he
 ## Drafts
 
 - `drafts list` and `drafts get <id>` read ordinary and scheduled drafts locally. Carry `id` and the
-  exact `version` into edits and deletes. `state` distinguishes ordinary from scheduled;
-  `scheduled_at` is the publication time. Scheduled edit/delete is refused here.
+  exact `version` into edits, deletes, sends, and schedules. `state` distinguishes ordinary from scheduled;
+  `scheduled_at` is the publication time. Scheduled edit/delete requires the existing consent code.
 - `drafts create <conversation>` uses an empty composer. An existing human or CLI draft makes it
   conflict; inspect that draft instead. `--thread-ts` selects a reply, with optional `--broadcast`.
 - `drafts edit <id> --version <version>` replaces text with `--text` (Slack mrkdwn) or native rich text
   with `--blocks` (JSON file or `-` stdin). Omitted content, formatting, destination, and files stay
   unchanged. A concurrent human change causes conflict, not an overwrite.
 - `--file` adds private attachments; `--file-title` sets titles by position. `--remove-file <id>`
-  detaches a reference. `drafts delete <id> --version <version>` removes the ordinary draft. Neither
-  operation deletes Slack files. Draft management never posts or shares a file.
+  detaches a reference. `drafts delete <id> --version <version>` removes a draft; for a scheduled draft,
+  add `--consent-code` to cancel publication. Neither operation deletes Slack files. Scheduled edits
+  keep the publication time; cancellation fails if Slack has already sent the draft.
+- `drafts send <id> --version <version> --consent-code <code>` publishes now, including native files,
+  formatting, and thread/broadcast context. Sending a scheduled draft consumes its schedule too.
+  The final read checks the version; edits after authorization are the human’s responsibility.
+  `state: sent`, `conversation`, and `ts` confirm the message. If `cleanup_pending` is true, native
+  draft consumption was not verified: inspect Slack, do not send again or delete a changed draft.
+- `drafts schedule <id> --version <version> --at <instant> --consent-code <code>` schedules or reschedules
+  on Slack. Use an absolute RFC 3339 time with Z or an explicit timezone offset and whole seconds.
+  Choose at least two minutes ahead for transit time and at most 120 days ahead. Success confirms
+  acceptance, not delivery; Slack delivers without the daemon. A missing draft alone does not prove delivery.
 - The `drafts` freshness scope uses 30-second polls: `current` is a recent complete poll while
   connected, `hydrating` is the first poll in progress, and `stale` is incomplete, overdue, failed,
   or disconnected. Draft text is absent from message search and watch events.
@@ -266,7 +276,7 @@ These do not exist in this version; do not search the help for them:
 
 - Canvases, Lists, pins, bookmarks, tabs, followed threads, favorites, custom emoji lists.
 - File listing, sharing, or deleting beyond send and reply attachments; clips.
-- Publishing or changing scheduled drafts; forwarding or sharing messages; mentions or activity inbox queries.
+- Forwarding or sharing messages; mentions or activity inbox queries.
 - Your own profile, status, presence, or do-not-disturb; user groups.
 - Workflows, slash commands, shortcuts, message actions, huddles and calls, Slack AI features.
 - Workspace administration, app installation, OAuth, and raw Slack API calls.

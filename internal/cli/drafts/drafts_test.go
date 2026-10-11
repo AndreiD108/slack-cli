@@ -37,6 +37,16 @@ func TestDraftUsageBeforeDaemon(t *testing.T) {
 	}
 }
 
+func TestDraftScheduleRequiresExplicitInstant(t *testing.T) {
+	e := newEnv(t)
+	for _, at := range []string{"", "tomorrow", "2027-01-15", "2027-01-15T09:30:00", "2027-01-15T09:30:00.001Z", "2027-01-15T09:30:00.000Z"} {
+		assert.Equal(t, "usage", e.run("drafts", "schedule", "Dr1", "--version", "1800000000.000001", "--at", at).failure(t)["class"], at)
+	}
+	for _, at := range []string{"2027-01-15T09:30:00Z", "2027-01-15T09:30:00+02:00", "2027-01-15T09:30:00-05:00"} {
+		assert.Equal(t, "daemon", e.run("drafts", "schedule", "Dr1", "--version", "1800000000.000001", "--at", at).failure(t)["class"], at)
+	}
+}
+
 func TestDraftNativeBlocksWithFilesAndBroadcast(t *testing.T) {
 	e := newEnv(t)
 	path := filepath.Join(t.TempDir(), "blocks.json")

@@ -151,6 +151,7 @@ type Attempt struct {
 	Login     string          `json:"login"`
 	Operation string          `json:"operation"`
 	Target    json.RawMessage `json:"target"`
+	Snapshot  json.RawMessage `json:"snapshot,omitempty"`
 	State     string          `json:"state"`
 	// Slack summarizes Slack's reply to the write: {ok, ts?, channel?, files?, error?}.
 	Slack json.RawMessage `json:"slack,omitempty"`

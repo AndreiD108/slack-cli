@@ -171,7 +171,8 @@ tools.go                 build-tag import pins for vendored deps
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
 - `--format json|prose` is global, default json; a command opts into prose with `output.ProseAnnotation`, others reject it as usage.
 - Mutations and `auth remove` register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
-  Only ordinary `drafts create/edit/delete` are exempt: no publication, scheduling, or file sharing. They still use durable attempts.
+  Ordinary `drafts create/edit/delete` need no consent: no publication, scheduling, or file sharing. They still use durable attempts.
+  Draft edit/delete accept an optional code through separate consented routes; scheduled targets require it. Send/schedule always require it.
   Consented routes check the code (a missing one included) before reading the body.
 - Mutations go through `internal/mutate` and carry an attempt id (`--attempt-id`, default fresh); a reused id replays the
   recorded outcome. Failures carry `details.attempt_id` and `attempt_state` (failed|uncertain|unknown); uncertain and
@@ -186,7 +187,7 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 26 (draft reads, consent-free ordinary draft writes, draft freshness and private upload attempt records).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 27 (consented draft publication, native scheduling, scheduled edit/cancel, and pinned attempt snapshots).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

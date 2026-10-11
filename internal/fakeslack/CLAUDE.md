@@ -23,6 +23,7 @@ socket.go            websocket side: getWebSocketURL, credential check, hello, p
 webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
 workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, bot cards, plan cutoff
 workspace_drafts.go  native draft state, attached composer conflicts, six-digit conditional writes, paging and terminal info
+workspace_draft_send.go native draft publication, rich text, client message identity and terminal draft state
 workspace_files.go   upload URL/bytes, private or shared completion (ShareOnly), files.info (delay), downloads
 workspace_personal.go ServePersonal: saved.* (reminders as Later items), marks, thread view paged by current_ts/limit, SubscribeThread, channelSections
 workspace_search.go  search.messages: public or member conversations, words + after:date, pages from 1 newest first, reply thread_ts in permalink

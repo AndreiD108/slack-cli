@@ -1,4 +1,4 @@
-// Package drafts builds local draft reads and consent-free ordinary writes.
+// Package drafts builds local draft reads and version-bound draft writes.
 package drafts
 
 import (
@@ -14,8 +14,8 @@ import (
 type Deps struct{ Daemon command.Daemon }
 
 const fields = `
-Draft fields: id feeds drafts get/edit/delete; version feeds --version on
-edit/delete. state is ordinary or scheduled; scheduled_at is the native
+Draft fields: id feeds drafts get/edit/delete/send/schedule; version feeds
+--version on edit/delete/send/schedule. state is ordinary or scheduled; scheduled_at is the native
 publication time. conversation feeds conversations get; thread_ts feeds
 threads replies with that conversation. attached means the draft occupies
 its destination's composer. members identifies an unopened DM destination.
@@ -25,9 +25,10 @@ metadata. Drafts are not messages and do not appear in message search.
 `
 
 const writeHelp = `
-This changes an ordinary unpublished draft without --consent-code. It never
-posts a message or shares a file. Scheduled drafts cannot be edited or
-deleted here. Existing message writes still need consent.
+Ordinary draft create/edit/delete need no consent and never publish a message
+or share a file. Editing or deleting a scheduled draft requires the existing
+--consent-code. A scheduled edit preserves its time; delete cancels it.
+If Slack sent it first, cancellation fails rather than claiming success.
 
 --attempt-id replays the recorded result without another write or upload;
 omit it only for a new write. Failures name details.attempt_id and
@@ -41,7 +42,7 @@ is still pending; replay the same attempt to retry that local update.
 // NewGroup builds the drafts group without opening files or contacting a daemon.
 func NewGroup(d Deps) *cobra.Command {
 	g := command.Group("drafts", "Read and manage unpublished Slack drafts", "Draft reads use the local archive. Ordinary draft changes need no consent; publication does.")
-	g.AddCommand(list(d), get(d), create(d), edit(d), remove(d))
+	g.AddCommand(list(d), get(d), create(d), edit(d), remove(d), send(d), schedule(d))
 	return g
 }
 
@@ -102,13 +103,14 @@ func edit(d Deps) *cobra.Command {
 	var req wire.DraftEditRequest
 	var input contentFlags
 	cmd := &cobra.Command{
-		Use: "edit <id>", Short: "Edit the inspected revision of an ordinary draft", Args: cobra.ExactArgs(1),
+		Use: "edit <id>", Short: "Edit a draft; scheduled content requires consent", Args: cobra.ExactArgs(1),
 		Long: "Edit with --version from drafts get. A newer human revision fails as conflict. --text or --blocks replaces all content; omitted content, destination, native metadata, and existing files stay unchanged. --file adds private uploads; --remove-file drops a reference. Returns attempt_id and draft." + fields + writeHelp,
 	}
 	attempt := command.AttemptFlag(cmd)
 	input.register(cmd)
 	cmd.Flags().StringVar(&req.Version, "version", "", "exact version from drafts get (required)")
 	cmd.Flags().StringArrayVar(&req.RemoveFiles, "remove-file", nil, "existing file id to detach; repeatable; does not delete the file")
+	command.RequireConsent(cmd)
 	command.Finite(cmd, "draft_written", func(cmd *cobra.Command, args []string) (any, error) {
 		if err := versionFlag(cmd, req.Version); err != nil {
 			return nil, err
@@ -122,7 +124,11 @@ func edit(d Deps) *cobra.Command {
 			return nil, command.UsageError(cmd, "pass --text, --blocks, --file, or --remove-file")
 		}
 		req.ID, req.AttemptID = args[0], command.AttemptOr(attempt)
-		return command.WriteWithin[wire.DraftWritten](cmd, d.Daemon, wire.PathDraftEdit, req.AttemptID, req, command.WriteTimeout+wire.UploadAllowance(input.bytes))
+		path := wire.PathDraftEdit
+		if cmd.Flags().Changed(command.ConsentFlag) {
+			path = wire.PathDraftEditConsented
+		}
+		return command.WriteWithin[wire.DraftWritten](cmd, d.Daemon, path, req.AttemptID, req, command.WriteTimeout+wire.UploadAllowance(input.bytes))
 	})
 	return cmd
 }
@@ -130,17 +136,22 @@ func edit(d Deps) *cobra.Command {
 func remove(d Deps) *cobra.Command {
 	var req wire.DraftTarget
 	cmd := &cobra.Command{
-		Use: "delete <id>", Short: "Delete the inspected revision of an ordinary draft", Args: cobra.ExactArgs(1),
+		Use: "delete <id>", Short: "Delete a draft; canceling a schedule requires consent", Args: cobra.ExactArgs(1),
 		Long: "Delete with --version from drafts get. A newer revision fails as conflict. Returns attempt_id, id, and the terminal version. Referenced files remain in Slack." + writeHelp,
 	}
 	attempt := command.AttemptFlag(cmd)
 	cmd.Flags().StringVar(&req.Version, "version", "", "exact version from drafts get (required)")
+	command.RequireConsent(cmd)
 	command.Finite(cmd, "draft_deleted", func(cmd *cobra.Command, args []string) (any, error) {
 		if err := versionFlag(cmd, req.Version); err != nil {
 			return nil, err
 		}
 		req.ID, req.AttemptID = args[0], command.AttemptOr(attempt)
-		return command.Write[wire.DraftDeleted](cmd, d.Daemon, wire.PathDraftDelete, req.AttemptID, req)
+		path := wire.PathDraftDelete
+		if cmd.Flags().Changed(command.ConsentFlag) {
+			path = wire.PathDraftDeleteConsented
+		}
+		return command.Write[wire.DraftDeleted](cmd, d.Daemon, path, req.AttemptID, req)
 	})
 	return cmd
 }

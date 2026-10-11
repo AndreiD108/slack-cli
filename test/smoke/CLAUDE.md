@@ -16,7 +16,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 harness/            lane API and run lifecycle; untagged, its unit tests run in `make test`
   cleanup.go        Stack: cleanups newest first, every step runs, panics become failures
   failure_test.go   workspace refused before any run state, failed daemon launch, cleanup exit code, composed redaction
-  direct.go         DirectSlackCall: Slack mutation with the run's cookie while the daemon is stopped (xoxc from the web page)
+  direct.go         direct mutations and delivery reads while the daemon is stopped (xoxc from the web page)
   harness.go        Setup (once per run: workspace guard, build, roots, daemon, login, team guard), Stop/Start/RestartDaemon, Finish, RequireTeam
   harness_test.go   cleanup order, redaction, team guard, env isolation, roots containment, run ids
   lane.go           Lane: serial lock, cleanups, Exec/Run/Doc, ExecMutation/Mutate/SlackCall (guard + consent), ArchiveChannel, DropFeed, FeedFrames
@@ -29,6 +29,9 @@ drafts_test.go       ordinary draft CLI lifecycle, private attachment, local rea
 drafts_probe_test.go native version fence and scheduled transition regression
 drafts_files_probe_test.go private attachment and native schedule regression, no file sharing
 drafts_pages_probe_test.go draft pagination regression: next_ts and active-id listing
+drafts_publish_probe_test.go native text/file send-now protocol, ordinary/scheduled draft consumption
+drafts_publication_test.go CLI publication, formatted thread attachments, restart replay and no later scheduled duplicate
+drafts_scheduling_test.go schedule/reschedule/edit/cancel, stopped-daemon delivery and near-send cancellation outcomes
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile

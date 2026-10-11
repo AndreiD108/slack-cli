@@ -79,6 +79,23 @@ func TestMoveAttemptFollowsTheStateOrder(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestAttemptSnapshotIsImmutableAndSurvivesReopen(t *testing.T) {
+	dir := t.TempDir()
+	s := openAt(t, dir)
+	sc := bind(t, s, "T1", 1)
+	reserve(t, s, sc, Attempt{ID: "snapshot-1", Login: "a", Operation: "drafts.schedule", Target: json.RawMessage(`{"id":"Dr1","at":1900000000}`)})
+	snapshot := json.RawMessage(`{"id":"Dr1","last_updated_ts":"1800000000.000001","file_ids":["F1"]}`)
+	require.NoError(t, s.Write(t.Context(), func(tx *Tx) error { return tx.SetAttemptSnapshot("snapshot-1", snapshot) }))
+	require.Error(t, s.Write(t.Context(), func(tx *Tx) error { return tx.SetAttemptSnapshot("snapshot-1", json.RawMessage(`{}`)) }))
+	require.NoError(t, move(s, t, "snapshot-1", AttemptSent, `{"ok":true}`, ""))
+	require.Error(t, s.Write(t.Context(), func(tx *Tx) error { return tx.SetAttemptSnapshot("snapshot-1", snapshot) }))
+	require.NoError(t, s.Close())
+	s = openAt(t, dir)
+	a, err := s.Attempt(t.Context(), "snapshot-1")
+	require.NoError(t, err)
+	assert.JSONEq(t, string(snapshot), string(a.Snapshot))
+}
+
 func TestUncertainOpenAttemptsSurvivesReopen(t *testing.T) {
 	dir := t.TempDir()
 	s := openAt(t, dir)

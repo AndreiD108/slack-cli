@@ -66,7 +66,7 @@ func draftIdentity(l Login, id string, d slackapi.Draft) error {
 	return nil
 }
 
-func ordinaryDraft(ctx context.Context, l Login, id, expected string) (slackapi.DraftReply, error) {
+func activeDraft(ctx context.Context, l Login, id, expected string, allowScheduled bool) (slackapi.DraftReply, error) {
 	out, err := l.Slack.DraftInfo(ctx, id)
 	if err != nil {
 		return out, err
@@ -78,8 +78,8 @@ func ordinaryDraft(ctx context.Context, l Login, id, expected string) (slackapi.
 	if !d.Active() {
 		return out, failure.New(failure.NotFound, "the draft was sent or deleted", "run `slack-cli drafts list` and select an active draft; do not recreate it by retrying this attempt")
 	}
-	if d.Scheduled > 0 {
-		return out, failure.New(failure.Conflict, "ordinary draft management cannot change a scheduled publication", "manage this scheduled draft in Slack; scheduled operations require consent")
+	if d.Scheduled > 0 && !allowScheduled {
+		return out, failure.New(failure.Consent, "changing a scheduled draft requires consent", "ask the human for the consent code, then rerun with --consent-code <code>")
 	}
 	if d.Version != expected {
 		return out, failure.New(failure.Conflict, "the draft changed after the version you inspected", "read `slack-cli drafts get "+id+"` and review the new content before starting another attempt").WithDetails(map[string]any{"observed": map[string]any{"id": id, "version": d.Version}})

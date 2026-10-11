@@ -43,6 +43,8 @@ var usageCodes = map[string]string{
 	"invalid_blocks_format": "--blocks must be a JSON array of block objects",
 	"invalid_name":          "pass an emoji name without colons that exists in this workspace",
 	"invalid_arguments":     "check the command's arguments with --help",
+	"time_in_past":          "schedule again with --at at least two minutes ahead to allow transit time",
+	"time_too_far":          "schedule again with --at no more than 120 days ahead",
 	"too_many_reactions":    "remove a reaction before adding another",
 	"too_many_users":        "a group DM holds at most 8 members besides you",
 }

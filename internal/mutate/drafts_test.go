@@ -100,6 +100,9 @@ func TestHumanDraftRevisionAndScheduleProtection(t *testing.T) {
 					_, err = f.m.EditDraft(t.Context(), f.login, wire.DraftEditRequest{AttemptID: id, ID: human.ID, Version: expected, DraftContent: draftText("overwrite")})
 				}
 				want := failure.Conflict
+				if state == "scheduled" {
+					want = failure.Consent
+				}
 				if state == "sent" || state == "deleted" {
 					want = failure.NotFound
 				}
@@ -125,6 +128,31 @@ func TestDraftOccupiedComposerAndHumanAttachmentEdit(t *testing.T) {
 	assert.JSONEq(t, string(human.Attachments), string(edited.Draft.Attachments))
 	assert.Equal(t, "C1", edited.Draft.Conversation)
 	require.Len(t, edited.Draft.Files, 1)
+}
+
+func TestScheduledDraftConsentedEditAndCancel(t *testing.T) {
+	f := newFixture(t)
+	d := f.humanDraft("C1")
+	d.Scheduled, d.FromComposer, d.Version = 1900000000, true, ""
+	d = f.ws.PutDraft(d)
+	req := wire.DraftEditRequest{AttemptID: "scheduled-edit-1", ID: d.ID, Version: d.Version, DraftContent: draftText("Scheduled replacement")}
+	edited := decode[wire.DraftWritten](t)(f.m.EditDraftConsented(t.Context(), f.login, req))
+	assert.Equal(t, "scheduled", edited.Draft.State)
+	got, err := f.login.Slack.DraftInfo(t.Context(), d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d.Scheduled, got.Draft.Scheduled)
+	assert.JSONEq(t, string(d.Destinations), string(got.Draft.Destinations))
+	again := decode[wire.DraftWritten](t)(f.m.EditDraftConsented(t.Context(), f.login, req))
+	assert.Equal(t, edited, again)
+	assert.Len(t, f.srv.RequestsFor("drafts.update"), 1)
+	cancel := wire.DraftTarget{AttemptID: "scheduled-cancel-1", ID: d.ID, Version: edited.Draft.Version}
+	deleted := decode[wire.DraftDeleted](t)(f.m.DeleteDraftConsented(t.Context(), f.login, cancel))
+	assert.Equal(t, d.ID, deleted.ID)
+	got, err = f.login.Slack.DraftInfo(t.Context(), d.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Draft.Deleted)
+	assert.False(t, got.Draft.Sent)
+	assert.Empty(t, f.srv.RequestsFor("chat.postMessage"))
 }
 
 func TestDraftConcurrentChangeAfterRead(t *testing.T) {

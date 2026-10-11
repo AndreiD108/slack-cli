@@ -40,7 +40,7 @@ func TestDraftCommandsThroughDaemon(t *testing.T) {
 	e.run("drafts", "get", scheduled.ID).decode(t, &scheduledRead)
 	assert.Equal(t, "scheduled", scheduledRead.Draft.State)
 	assert.NotEmpty(t, scheduledRead.Draft.ScheduledAt)
-	assert.Equal(t, "conflict", e.run("drafts", "delete", scheduled.ID, "--version", scheduled.Version).failure(t)["class"])
+	assert.Equal(t, "consent", e.run("drafts", "delete", scheduled.ID, "--version", scheduled.Version).failure(t)["class"])
 	assert.Empty(t, srv.RequestsFor("drafts.delete"))
 
 	path := filepath.Join(t.TempDir(), "note.txt")
@@ -83,6 +83,25 @@ func TestDraftCommandsThroughDaemon(t *testing.T) {
 	e.run("drafts", "delete", edited.Draft.ID, "--version", edited.Draft.Version).decode(t, &deleted)
 	assert.Equal(t, "not_found", e.run("drafts", "get", deleted.ID).failure(t)["class"])
 	assert.Equal(t, "consent", e.run("messages", "send", "C1", "--text", "not authorized").failure(t)["class"])
+	assert.Empty(t, srv.RequestsFor("chat.postMessage"))
+
+	at := time.Now().Add(time.Hour).Truncate(time.Second)
+	atOffset := at.In(time.FixedZone("fixture", 2*3600)).Format(time.RFC3339)
+	scheduleArgs := []string{"drafts", "schedule", scheduled.ID, "--version", scheduled.Version, "--at", atOffset, "--attempt-id", "cli-schedule-1"}
+	assert.Equal(t, "consent", e.run(scheduleArgs...).failure(t)["class"])
+	assert.Equal(t, "consent", e.run(append(scheduleArgs, "--consent-code", "wrong")...).failure(t)["class"])
+	var accepted wire.DraftWritten
+	e.run(append(scheduleArgs, "--consent-code", "code-sim")...).decode(t, &accepted)
+	assert.Equal(t, "scheduled", accepted.Draft.State)
+	assert.Equal(t, at.UTC().Format(time.RFC3339), accepted.Draft.ScheduledAt)
+	var scheduledEdit wire.DraftWritten
+	e.run("drafts", "edit", scheduled.ID, "--version", accepted.Draft.Version, "--text", "scheduled edit", "--consent-code", "code-sim").decode(t, &scheduledEdit)
+	assert.Equal(t, accepted.Draft.ScheduledAt, scheduledEdit.Draft.ScheduledAt)
+	assert.Equal(t, "consent", e.run("drafts", "delete", scheduled.ID, "--version", scheduledEdit.Draft.Version, "--consent-code", "").failure(t)["class"])
+	e.run("drafts", "delete", scheduled.ID, "--version", scheduledEdit.Draft.Version, "--consent-code", "code-sim").decode(t, &deleted)
+	e.run(append(scheduleArgs, "--consent-code", "code-sim")...).decode(t, &replay)
+	assert.Equal(t, accepted, replay)
+	assert.Equal(t, "not_found", e.run("drafts", "get", scheduled.ID).failure(t)["class"])
 	assert.Empty(t, srv.RequestsFor("chat.postMessage"))
 
 	srv.Inject("drafts.list", fakeslack.SlackError("invalid_auth"))

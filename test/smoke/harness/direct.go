@@ -32,6 +32,15 @@ func (d *direct) Session(context.Context) (slackapi.Session, error) {
 // itself apart from the daemon's client, so use it only between StopDaemon
 // and StartDaemon. It returns Slack's raw reply.
 func (h *Harness) DirectSlackCall(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
+	return h.directSlack(ctx, method, slackapi.Mutation, params)
+}
+
+// DirectSlackRead observes native delivery while the daemon is stopped.
+func (h *Harness) DirectSlackRead(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
+	return h.directSlack(ctx, method, slackapi.Read, params)
+}
+
+func (h *Harness) directSlack(ctx context.Context, method string, mode slackapi.Mode, params map[string]string) (json.RawMessage, error) {
 	if h.direct == nil {
 		h.direct = &direct{workspace: h.Workspace, xoxd: h.xoxd}
 	}
@@ -49,7 +58,7 @@ func (h *Harness) DirectSlackCall(ctx context.Context, method string, params map
 	for k, v := range params {
 		form.Set(k, v)
 	}
-	raw, err := c.Call(ctx, method, slackapi.Mutation, form)
+	raw, err := c.Call(ctx, method, mode, form)
 	if err != nil {
 		return nil, fmt.Errorf("direct slack call %s: %s", method, h.Redact(err.Error()))
 	}

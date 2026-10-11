@@ -46,12 +46,15 @@ type SimConversation struct {
 
 // SimMessage is one message; TS must be unique in its conversation.
 type SimMessage struct {
-	TS        string
-	User      string
-	Text      string
-	Edited    string // ts of the last edit; "" when never edited
-	Reactions []SimReaction
-	Files     []SimFile
+	TS          string
+	User        string
+	Text        string
+	ClientMsgID string
+	Blocks      json.RawMessage
+	Subtype     string
+	Edited      string // ts of the last edit; "" when never edited
+	Reactions   []SimReaction
+	Files       []SimFile
 	// BotID marks a bot post (the message carries bot_id); Attachments are
 	// raw Slack attachment objects, such as an alert card.
 	BotID       string
@@ -80,6 +83,14 @@ type SimReaction struct {
 
 func (m SimMessage) object() map[string]any {
 	o := map[string]any{"type": "message", "ts": m.TS, "user": m.User, "text": m.Text}
+	for key, value := range map[string]string{"client_msg_id": m.ClientMsgID, "subtype": m.Subtype} {
+		if value != "" {
+			o[key] = value
+		}
+	}
+	if len(m.Blocks) > 0 {
+		o["blocks"] = m.Blocks
+	}
 	if m.Edited != "" {
 		o["edited"] = map[string]any{"user": m.User, "ts": m.Edited}
 	}

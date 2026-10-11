@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	authreg "github.com/AndreiD108/slack-cli/internal/auth"
@@ -43,7 +42,7 @@ func (e *env) put(name, team, user, xoxc, xoxd string) {
 
 // startDaemon runs the real daemon on e's paths with Slack clients pointed at
 // slackURL; the CLI and the daemon share the system machine identity.
-func startDaemon(t *testing.T, e *env, slackURL string) {
+func startDaemon(t *testing.T, e *env, slackURL string) func() {
 	t.Helper()
 	sockDir, err := os.MkdirTemp("", "sc")
 	require.NoError(t, err)
@@ -65,16 +64,23 @@ func startDaemon(t *testing.T, e *env, slackURL string) {
 			},
 		})
 	}()
-	t.Cleanup(func() {
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
 		cancel()
 		select {
 		case err := <-done:
-			assert.NoError(t, err)
+			require.NoError(t, err)
 		case <-time.After(5 * time.Second):
 			t.Error("daemon did not stop")
 		}
-	})
+	}
+	t.Cleanup(stop)
 	require.Eventually(t, func() bool { _, err := os.Stat(e.paths.Socket); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	return stop
 }
 
 // decode requires success and decodes the stdout document into out, zeroed
