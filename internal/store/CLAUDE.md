@@ -2,7 +2,7 @@
 
 The daemon's content database: one SQLite file (`modernc.org/sqlite`, WAL) with a single writer, a
 read-only pool, embedded forward-only migrations, typed repos, team bindings, purge, and the
-`pending_changes` queue that feeds the search index. See `../../CLAUDE.md` for the wider system.
+`pending_changes` queue that feeds the search index, plus the permanent local change journal. See `../../CLAUDE.md` for the wider system.
 
 ## Scope
 
@@ -31,6 +31,12 @@ migrations/                 numbered schema steps, embedded; append only
   0013_message_enumeration.sql  partial indexes for live messages ordered by team/timestamp and team/author/timestamp
   0014_drafts.sql           draft content and absence fences, polling status, attempt upload progress
   0015_attempt_snapshots.sql immutable inspected draft content on mutation attempts
+  0016_journal.sql           permanent change references, scoped recording starts and purge epochs
+journal.go                  scoped journal positions, historical boundaries, retained pages, recording and post-commit wakeups
+journal_content.go          semantic message/attachment comparison; excludes derived thread state and file access metadata
+journal_identity_test.go    time ties, restart, scoped cursor fences, purge/rebind and migration without invented history
+journal_test.go             semantic edits, reaction diffs, replay suppression, rollback, signals and permanent retention
+reactions_repo.go           snapshot reaction differences through individual add/remove transitions
 drafts_repo.go              native draft snapshots, active paging, terminal/absence observation fences
 drafts_repo_test.go         complete-snapshot fence rejects delayed unseen-ID replay, user scope and later observations
 drafts_refresh.go           durable draft polling state: start, stale, complete-list timestamp
@@ -89,3 +95,12 @@ writer.go                   Write (single slot, rollback on panic), WriteTeam (b
   consumer (task 015) acks with `Tx.AckChanges` in the transaction of its derived write.
 - Every new table needs a `team_id` column: `Purge` finds tables by that column, and a test fails otherwise.
 - Slack timestamps are TEXT; compare them with `compareTS` in Go, plain text order in SQL.
+
+## Journal rules
+
+- Store message/reaction seams record transitions in the archive transaction, independently of the search queue and watch bus. Never record from search revisions: derived thread state is not a content edit.
+- `message_created` means first observed locally, including old history. The journal holds references and change metadata, not historical bodies. Deletion cleanup emits one message deletion, not user reaction removals.
+- Events remain until explicit team/archive purge. No consumer, acknowledgement, elapsed time, or draft operation removes them. Recording starts at migration for existing bindings, or at first binding for a new team; migration invents no old events.
+- Positions include archive ID, team/user and a random scope epoch. Reauthentication preserves the epoch; purge/rebind changes it. Use transaction-level `Journal`/`JournalAt` when storing a consumer start.
+- Recorded milliseconds never decrease, even across clock regression or restart. `JournalAt` returns the last sequence strictly before the requested instant; equal-time events remain included and ordered by sequence.
+- Take `JournalChanged` before querying. Notifications only wake consumers; retained queries are authoritative. The journal preserves observed local transitions, not edits missed during outages or bounded recovery.

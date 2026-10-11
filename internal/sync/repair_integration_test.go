@@ -102,4 +102,14 @@ func TestFeedOutageIsRepaired(t *testing.T) {
 	assert.GreaterOrEqual(t, e.threadViews(), 1, "the thread view leg ran")
 	assert.GreaterOrEqual(t, e.calls("search.messages"), 1, "the search leg ran")
 	assert.True(t, e.repairCursor("C1").Done)
+	for _, change := range []struct{ ts, kind string }{
+		{msgs[0], "message_edited"},
+		{msgs[1], "message_deleted"},
+		{msgs[2], "reaction_added"},
+		{r2, "message_created"},
+		{r3, "message_created"},
+	} {
+		assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM change_journal WHERE ts = ? AND event_type = ?", change.ts, change.kind))
+	}
+	assert.Zero(t, e.count("SELECT COUNT(*) FROM change_journal WHERE ts IN (?, ?) AND event_type = 'message_edited'", msgs[3], followed))
 }

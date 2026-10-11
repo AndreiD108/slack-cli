@@ -49,6 +49,7 @@ type Store struct {
 	writeMu  sync.Mutex
 	changed  chan struct{} // pending_changes signal, buffered 1
 	coverage broadcast     // coverage state changes
+	journal  broadcast     // retained journal changes
 }
 
 // Open creates or opens the database, checks FTS5, and migrates it to the

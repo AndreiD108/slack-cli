@@ -66,6 +66,8 @@ func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
 	e.run(2)
 
 	assert.Equal(t, visible, e.count("SELECT COUNT(*) FROM messages WHERE team_id = ?", testTeam))
+	assert.Equal(t, visible, e.count("SELECT COUNT(*) FROM change_journal WHERE team_id = ? AND event_type = 'message_created'", testTeam))
+	assert.Zero(t, e.count("SELECT COUNT(*) FROM change_journal WHERE event_type <> 'message_created'"), "hydration and replay do not invent edits")
 	assert.Equal(t, 30, e.messages("C2"), "unjoined history is read last")
 	c2 := e.coverage("C2")
 	assert.Equal(t, coverage.ReasonPlanLimit, c2.Reason, "an old channel on a free plan may hide history")

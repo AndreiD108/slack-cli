@@ -228,18 +228,18 @@ func (t *TeamTx) setThread(conversation, parent string, count int, latest string
 // whether it was new. ErrNotFound when the message is not stored; a
 // tombstone keeps no reactions.
 func (t *TeamTx) AddReaction(conversation, ts, name, user string) (bool, error) {
-	return t.reaction(conversation, ts, `INSERT INTO reactions (team_id, conversation_id, ts, name, user_id)
+	return t.reaction(conversation, ts, ReactionAdded, `INSERT INTO reactions (team_id, conversation_id, ts, name, user_id)
 		VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, name, user)
 }
 
 // RemoveReaction deletes user's reaction and reports whether it was stored.
 // ErrNotFound when the message is not stored.
 func (t *TeamTx) RemoveReaction(conversation, ts, name, user string) (bool, error) {
-	return t.reaction(conversation, ts, `DELETE FROM reactions
+	return t.reaction(conversation, ts, ReactionRemoved, `DELETE FROM reactions
 		WHERE team_id = ? AND conversation_id = ? AND ts = ? AND name = ? AND user_id = ?`, name, user)
 }
 
-func (t *TeamTx) reaction(conversation, ts, query, name, user string) (bool, error) {
+func (t *TeamTx) reaction(conversation, ts string, kind JournalKind, query, name, user string) (bool, error) {
 	m, err := t.message(conversation, ts)
 	if err != nil || m.Deleted {
 		return false, err
@@ -249,7 +249,10 @@ func (t *TeamTx) reaction(conversation, ts, query, name, user string) (bool, err
 		return false, fmt.Errorf("reaction on %s/%s: %w", conversation, ts, err)
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, t.recordJournal(kind, m, name, user)
 }
 
 // TimelineTS lists the stored, undeleted top-level messages and thread

@@ -76,6 +76,8 @@ func testMutations(t *testing.T) {
 	decodeDoc(t, l, &msg, "messages", "get", id, reply.TS)
 	assert.True(t, msg.Message.Deleted)
 	mutateDoc(t, l, &deleted, "messages", "delete", id, sent.TS)
+	assertJournalKinds(t, l, id, sent.TS, []string{"message_created", "message_edited", "reaction_added", "reaction_removed", "message_deleted"})
+	assertJournalKinds(t, l, id, reply.TS, []string{"message_created", "message_deleted"})
 
 	var attempt wire.AttemptReply
 	decodeDoc(t, l, &attempt, "attempts", "get", sent.AttemptID)

@@ -84,6 +84,7 @@ func testFeedAppliesEventsAndReconcilesGap(t *testing.T) {
 	assert.Equal(t, "current", state)
 	assert.GreaterOrEqual(t, reconciled, dropped.UnixMilli())
 	assert.Equal(t, wire.FeedLive, waitFeedLive(t, l, login).Feed.State)
+	assertJournalKinds(t, l, general, msg.TS, []string{"message_created", "reaction_added", "message_edited"})
 }
 
 func openGaps(t *testing.T, db *sql.DB, conversation string) int {

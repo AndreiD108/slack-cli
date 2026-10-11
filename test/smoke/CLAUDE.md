@@ -38,6 +38,7 @@ feed_test.go        shared feed/watch post and reaction; client drop, offline ed
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
 index_test.go       index lane: after the crawl and drain, every stored message chunked, FTS per tier matches, version stored
 main_test.go        ordered TestSmoke subtests, purge last; TestMain cleanup failure fails the run
+journal_test.go     fixture-scoped retained event checks for mutation and feed/reconcile lanes
 mutations_test.go   write lane: run-id channel send/reply/edit/react alias/delete, leave + join, self-DM send
 personal_test.go    organization lane: run-id channel saved/reminder/read mark+unmark (thread too)/section lifecycle
 monitoring_test.go  monitoring lane: run-id channel alert card; override on → found by --monitoring only, get shows it; auto moves back

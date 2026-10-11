@@ -30,6 +30,7 @@ errors.go            Slack code → class, uncertain/conflict failures with atte
 files.go             send with files: prepare (cap, --blocks/--broadcast refused), share ts via files.info polls, file check
 files_test.go        three-step order, reply with file, failures before Slack, not-sent vs uncertain, share never seen, replay
 helpers_test.go      fixture: bound store, fakeslack workspace + writes, real client, reads, applier; seed, decode
+journal_integration_test.go confirmed send/edit/react/delete recording, attempt replay and unchanged reaction suppression
 local.go             applyLocal (own bounded ctx), confirm keeping unapplied events, retryLocal on replay, local_pending
 messages.go          Send/Reply (files via attach), Edit, Delete; locate via history or replies; text normalized (&amp;, <links>)
 messages_test.go     send/reply/broadcast stored at once, edit/delete stored and unstored replies, checks, normalText

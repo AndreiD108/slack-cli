@@ -102,7 +102,7 @@ internal/                application packages
     reference.go         archive/app-client links, exact timestamps, conversation agreement, workspace/team validation
     reference_test.go    channel/message/thread links, malformed and conflicting inputs, precision, identity mismatch
   sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed, progress log — see internal/sync/CLAUDE.md
-  store/                 SQLite archive: single writer, migrations, repos, bindings, purge, pending_changes — see internal/store/CLAUDE.md
+  store/                 SQLite archive, permanent change journal, search queue and purge — see internal/store/CLAUDE.md
 scripts/                 repository scripts
   install/               the one install path: build, link onto PATH, user service, upgrade, uninstall
     common.sh            sourced helpers: logging, platform/WSL detection, unit and plist rendering, paths document
@@ -183,6 +183,11 @@ tools.go                 build-tag import pins for vendored deps
 - No color, spinners, tables, or decorative prose; human text only in the `auth` group.
 - Leaf help is the authoritative signature source; `skills/slack-cli/SKILL.md` is the map. A change to a command,
   flag, reply field, error class, or freshness state the skill names updates the skill in the same change.
+
+## Local change journal
+
+- Message/reaction transitions commit with archive writes and remain until explicit team/archive purge. The journal is separate from search work, watch delivery, and unsent drafts.
+- Creation means first observed in this archive, including hydration. Recorded time is local observation time, not Slack creation time. References resolve to current stored content; outages and unobserved intermediate edits are not reconstructed.
 
 ## Daemon IPC contract
 

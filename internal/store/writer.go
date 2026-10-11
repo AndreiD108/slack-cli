@@ -21,6 +21,7 @@ type Tx struct {
 	now             time.Time
 	enqueued        bool
 	coverageChanged bool
+	journalChanged  bool
 }
 
 // SQL is the underlying transaction, for packages that own their own tables
@@ -81,6 +82,9 @@ func (s *Store) Write(ctx context.Context, fn func(*Tx) error) error {
 	}
 	if t.coverageChanged {
 		s.coverage.fire()
+	}
+	if t.journalChanged {
+		s.journal.fire()
 	}
 	return nil
 }

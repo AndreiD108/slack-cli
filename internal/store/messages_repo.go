@@ -93,6 +93,15 @@ func (t *TeamTx) upsertMessage(m Message) (changed, superseded bool, err error) 
 		boolInt(m.BotPost), t.now.UnixMilli()); err != nil {
 		return false, false, fmt.Errorf("upsert message %s/%s: %w", m.Conversation, m.TS, err)
 	}
+	if isNew || !sameJournalContent(m, stored) {
+		kind := MessageEdited
+		if isNew {
+			kind = MessageCreated
+		}
+		if err := t.recordJournal(kind, m, "", ""); err != nil {
+			return false, false, err
+		}
+	}
 	return true, false, t.enqueue(t.team, m.Conversation, m.ThreadTS, m.TS, op)
 }
 
@@ -125,6 +134,9 @@ func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) 
 			return false, fmt.Errorf("delete message %s/%s: %w", conversation, ts, err)
 		}
 	}
+	if err := t.recordJournal(MessageDeleted, Message{Conversation: conversation, TS: ts, ThreadTS: threadTS, User: stored.User}, "", ""); err != nil {
+		return false, err
+	}
 	return true, t.enqueue(t.team, conversation, threadTS, ts, OpDelete)
 }
 
@@ -132,14 +144,6 @@ func (t *TeamTx) DeleteMessage(conversation, ts, threadTS string) (bool, error) 
 type Reaction struct {
 	Name string
 	User string
-}
-
-// SetReactions replaces a message's reactions. A tombstone keeps none.
-func (t *TeamTx) SetReactions(conversation, ts string, reactions []Reaction) error {
-	return t.replaceChildren("reactions", conversation, ts, len(reactions), func(i int) (string, []any) {
-		return "INSERT INTO reactions (team_id, conversation_id, ts, name, user_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-			[]any{t.team, conversation, ts, reactions[i].Name, reactions[i].User}
-	})
 }
 
 // File is the metadata of a file attached to a message; bodies are fetched

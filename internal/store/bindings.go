@@ -59,6 +59,10 @@ func (s *Store) Bind(ctx context.Context, b Binding) error {
 			b.TeamID, b.Login, b.UserID, int64(b.Generation), now); err != nil {
 			return fmt.Errorf("bind login: %w", err)
 		}
+		if _, err := t.exec(`INSERT INTO journal_scopes (team_id, user_id, epoch, started_at)
+			VALUES (?, ?, lower(hex(randomblob(16))), ?) ON CONFLICT (team_id) DO NOTHING`, b.TeamID, b.UserID, now); err != nil {
+			return fmt.Errorf("bind journal: %w", err)
+		}
 		return nil
 	})
 }

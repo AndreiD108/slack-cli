@@ -40,6 +40,7 @@ func (s *Store) Purge(ctx context.Context, team string) (map[string]int64, error
 			team, t.now.UnixMilli()); err != nil {
 			return fmt.Errorf("purge: %w", err)
 		}
+		t.journalChanged = true
 		return nil
 	})
 	if err != nil {
