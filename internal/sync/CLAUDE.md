@@ -47,7 +47,8 @@ reconcile_test.go             recovery and current, waits for feed, empty pagina
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
 repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
 repair_test.go                older changes, owed repair, unjoined-gap gating, cursor resume, outage extension, refused legs
-scheduler.go                  Class order, Unit, Planner, Scheduler: 2 workers, preempt between steps, backoff, re-plan, OnPhase, failure logged once per streak
+priority_test.go              paused schedulers process completions, resume planning and stop on cancellation
+scheduler.go                  priority classes, bounded steps, foreground pause, backoff, re-plan and phase updates
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
 service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames
 status.go                     Status: per-login wire.SyncLogin; running (feed, last error), stateOf, counts (tiers, repair, freshness, messages), rates

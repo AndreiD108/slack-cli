@@ -9,6 +9,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/bus"
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -22,7 +23,8 @@ type SyncerOptions struct {
 	Log   *slog.Logger
 	Now   func() time.Time // default time.Now
 	// Workers bounds each login's units in flight; default 2.
-	Workers int
+	Workers  int
+	Priority *foreground.Gate
 	// Applier applies feed events; nil runs no feed, so nothing reconciles.
 	Applier *apply.Applier
 	// Socket overrides the feed's connection settings.
@@ -101,7 +103,11 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 	s.feeds[login.Name()] = f
 	s.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
+	background := s.opts.Priority.Background(ctx)
 	p.read = func(ctx context.Context) (wire.SyncLogin, error) {
+		if err := foreground.Wait(ctx); err != nil {
+			return wire.SyncLogin{}, err
+		}
 		l := wire.SyncLogin{Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID()}
 		l.State, l.Phase = stateOf(running(c, f, &l))
 		if err := s.counts(ctx, login.TeamID(), &l); err != nil {
@@ -111,13 +117,13 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 		return l, nil
 	}
 	p.snapshot = c.sched.Snapshot
-	wait := p.start(ctx)
+	wait := p.start(background)
 	defer func() {
 		cancel()
 		wait()
 	}()
 	if f == nil {
-		return c.run(ctx)
+		return c.run(background)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -128,7 +134,7 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 		onLive(false)
 		lifecycle(bus.KindFeedStopped)
 	}()
-	err := c.run(ctx)
+	err := c.run(background)
 	cancel()
 	<-done
 	return err

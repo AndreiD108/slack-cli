@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 )
 
 // Worker pacing.
@@ -50,6 +52,9 @@ func (a *Addon) Run(ctx context.Context) {
 			lastErr, backoff, wait = "", minBackoff, pollEvery
 			if time.Since(lastProbe) >= probeEvery {
 				lastProbe = time.Now()
+				if err := foreground.Wait(ctx); err != nil {
+					return
+				}
 				_ = a.embed.Ready(ctx)
 			}
 		default:
@@ -67,6 +72,9 @@ func (a *Addon) Run(ctx context.Context) {
 
 // step does one unit of work: connect, validate, or drain one batch.
 func (a *Addon) step(ctx context.Context) (idle bool, err error) {
+	if err := foreground.Wait(ctx); err != nil {
+		return false, err
+	}
 	defer func() { a.noteDB(err) }()
 	idx, err := a.connect(ctx)
 	if err != nil {
@@ -149,6 +157,9 @@ func (a *Addon) reset(ctx context.Context, idx index, row backlogRow) (idle bool
 		return busy, err
 	}
 	for after := int64(0); ; {
+		if err := foreground.Wait(ctx); err != nil {
+			return false, err
+		}
 		ids, err := a.src.chunkPage(ctx, row.Team, after, backlogBatch)
 		if err != nil {
 			return false, err
@@ -162,6 +173,9 @@ func (a *Addon) reset(ctx context.Context, idx index, row backlogRow) (idle bool
 		after = ids[len(ids)-1]
 	}
 	for after := int64(0); ; {
+		if err := foreground.Wait(ctx); err != nil {
+			return false, err
+		}
 		ids, err := idx.Page(ctx, row.Team, after, backlogBatch)
 		if err != nil {
 			return false, err
@@ -223,6 +237,9 @@ func (a *Addon) finishChange(ctx context.Context, idx index) error {
 // embedded. Writes carry the generation the batch started under and are
 // discarded when it moved.
 func (a *Addon) sync(ctx context.Context, idx index, ids []int64) error {
+	if err := foreground.Wait(ctx); err != nil {
+		return err
+	}
 	gen, epoch, ok := a.gate()
 	if !ok {
 		return errors.New("embedder gate is not validated; batch left in the backlog")
@@ -276,6 +293,9 @@ func (a *Addon) sync(ctx context.Context, idx index, ids []int64) error {
 		owners = append(owners, need[h])
 	}
 	for start := 0; start < len(texts); start += embedBatch {
+		if err := foreground.Wait(ctx); err != nil {
+			return err
+		}
 		end := min(start+embedBatch, len(texts))
 		vecs, err := a.embedChecked(ctx, texts[start:end], modeChunk, gen)
 		if err != nil {
@@ -286,6 +306,9 @@ func (a *Addon) sync(ctx context.Context, idx index, ids []int64) error {
 				puts = append(puts, put{ChunkID: c.ID, Hash: c.Hash, Meta: c.Meta, Vector: v})
 			}
 		}
+	}
+	if err := foreground.Wait(ctx); err != nil {
+		return err
 	}
 	if now, nowEpoch, ok := a.gate(); !ok || now != gen || nowEpoch != epoch {
 		return errors.New("embedder gate moved while a batch was embedded; batch discarded")

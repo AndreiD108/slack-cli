@@ -316,7 +316,7 @@ func TestSearchManyCandidatesStayUnderParameterLimit(t *testing.T) {
 	for i := range hits {
 		hits[i] = Hit{ChunkID: int64(i + 1)}
 	}
-	kept, err := f.s.validate(t.Context(), f.st.Reader(), team, p, store.TierJoined, hits,
+	kept, err := f.s.validate(t.Context(), f.st.Reader(), team, p, []store.Tier{store.TierJoined}, hits,
 		map[int64]chunk{}, map[string]store.Conversation{})
 	require.NoError(t, err)
 	assert.Len(t, kept, convs+1)

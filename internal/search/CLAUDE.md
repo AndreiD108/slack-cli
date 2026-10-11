@@ -26,7 +26,7 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   index_integration_test.go  (integration) Run woken by commits: edits, replies, deletes, join → joined FTS, leave → back
   index_test.go        metadata, one-thread edit, deletes, parent leaving timeline, 999-row page, replay, tiers, rebuild
   load.go              read + render a conversation's messages from the content columns (names, files; empty ones left out)
-  members.go           Members: chunks' member messages rendered as chunks hold them (search's message-level filter)
+  members.go           MemberReader: eligible chunk members, request-local names and rendered-text cache
   migration_integration_test.go  (integration) schema-10 archive with raw rows migrated: records equal apply's, chunk input unchanged
   measure_test.go      (measure) monitoring rule and rebuild on an external archive copy; requires SLACK_CLI_MEASURE_TEAM
   monitoring.go        the monitoring rule (95% bot posts over 100 messages), writer.classify per pass → SetMonitoringAuto
@@ -34,6 +34,7 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   oracle_test.go       random inserts/replies/edits/deletes/renames, tiny pages; each drain equals a full rebuild
   query.go             Pending (queued changes or users), Lexical (filtered bm25 on chunks_fts_<tier>, OR or AND), HoldingAll
   query_test.go        Lexical filters, tiers, limit, AND, query syntax as plain text; Pending per team
+  priority_test.go     pending-user query plan, paused queue, free writer, paged rebuilds and member eligibility
   timeline.go          windows: seeds a timeline change can reach plus their context; window chunks
   users.go             user changes → one pass per conversation naming them (chunk_users); last acks, others fence
   users_test.go        rename re-renders text + FTS, adds only changed chunks, no-op user, pending, purge fence
@@ -57,7 +58,10 @@ sieve_test.go          date and user drops counted in dropped, dense needs no wo
 mode_test.go           --mode keyword/semantic skip a leg, semantic refusals (usage, remote), similarity + dense knee, --all
 monitoring_test.go     --monitoring tier alone, default excludes, named monitoring channel, auto classify and off, dense leg skipped
 search_test.go         scope and unjoined, tier bm25 differ, filters, errors, stale candidates, --limit units after the cut, no_match, footers
-validate.go            candidates kept only if every member message has its recorded revision and the tier/filters hold
+priority_test.go       search priority through success/error/cancel, content-free stage timing logs
+timing.go              stage durations for slow or failed searches; debug timings for fast searches
+validation_test.go     snapshot cache, hash/tier checks, team fence and primary-key candidate plan
+validate.go            cached snapshot candidates and revisions; current tier/filter and dense hash checks
 ```
 <!-- END FILE TREE -->
 

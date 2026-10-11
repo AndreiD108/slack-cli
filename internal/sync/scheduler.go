@@ -11,6 +11,7 @@ import (
 	stdsync "sync"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 )
 
@@ -176,7 +177,8 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		default:
 		}
 		now := s.opts.Now()
-		if replan && !now.Before(planRetry) {
+		resume := foreground.Paused(ctx)
+		if resume == nil && replan && !now.Before(planRetry) {
 			changed = s.opts.Changed()
 			if err := s.plan(ctx, entries); err != nil {
 				if ctx.Err() != nil {
@@ -189,7 +191,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				replan, planFailures, planRetry = false, 0, time.Time{}
 			}
 		}
-		for inFlight < s.opts.Workers {
+		for resume == nil && inFlight < s.opts.Workers {
 			e := best(entries, now)
 			if e == nil {
 				break
@@ -197,7 +199,11 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			e.running = true
 			inFlight++
 			go func(key string, u Unit) {
-				done, err := u.Step(ctx)
+				var done bool
+				err := foreground.Wait(ctx)
+				if err == nil {
+					done, err = u.Step(ctx)
+				}
 				results <- result{key: key, done: done, err: err}
 			}(e.unit.Key(), e.unit)
 		}
@@ -225,6 +231,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		case <-s.poke:
 			replan = true
 		case <-fire:
+		case <-resume:
 		}
 		if timer != nil {
 			timer.Stop()

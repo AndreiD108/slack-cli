@@ -24,24 +24,30 @@ type chunk struct {
 // member message is stored, undeleted, at the revision the chunk was built
 // from, and the conversation's tier now is the tier the hit was found in
 // and passes the plan's filters. The index lags the store, so its own
-// columns are not trusted for either. Kept chunks are added to chunks and
-// their conversations to convs. Chunks and revisions are read through db,
+// columns are not trusted for either. Snapshot metadata is cached in chunks,
+// including missing and stale candidates. Chunks and revisions are read through db,
 // the snapshot retrieval used; conversations are read as they are now.
-func (s *Searcher) validate(ctx context.Context, db index.Querier, team string, p plan, tier store.Tier,
+func (s *Searcher) validate(ctx context.Context, db index.Querier, team string, p plan, tiers []store.Tier,
 	hits []Hit, chunks map[int64]chunk, convs map[string]store.Conversation,
 ) ([]Hit, error) {
-	found := map[int64]chunk{}
-	for batch := range slices.Chunk(hits, inBatch) {
-		ids := make([]any, len(batch))
-		for i, h := range batch {
-			ids[i] = h.ChunkID
+	var missing []any
+	for _, h := range hits {
+		if _, ok := chunks[h.ChunkID]; !ok {
+			missing = append(missing, h.ChunkID)
+			chunks[h.ChunkID] = chunk{} // cache missing and stale candidates too
 		}
-		if err := loadChunks(ctx, db, team, ids, found); err != nil {
+	}
+	for ids := range slices.Chunk(missing, inBatch) {
+		if err := loadChunks(ctx, db, team, ids, chunks); err != nil {
 			return nil, err
 		}
 	}
 	var want []string
-	for _, c := range found {
+	for _, h := range hits {
+		c := chunks[h.ChunkID]
+		if c.ID == 0 {
+			continue
+		}
 		if _, ok := convs[c.Conversation]; !ok && !slices.Contains(want, c.Conversation) {
 			want = append(want, c.Conversation)
 		}
@@ -57,18 +63,17 @@ func (s *Searcher) validate(ctx context.Context, db index.Querier, team string, 
 	}
 	var out []Hit
 	for _, h := range hits {
-		c, ok := found[h.ChunkID]
-		if !ok {
+		c := chunks[h.ChunkID]
+		if c.ID == 0 {
 			continue
 		}
 		if h.Hash != "" && h.Hash != c.Hash {
 			continue
 		}
 		conv, ok := convs[c.Conversation]
-		if !ok || conv.Tier() != tier || !p.allows(conv) {
+		if !ok || !slices.Contains(tiers, conv.Tier()) || !p.allows(conv) {
 			continue
 		}
-		chunks[c.ID] = c
 		out = append(out, h)
 	}
 	return out, nil
@@ -82,8 +87,10 @@ const inBatch = 500
 // still have the revision recorded at build time.
 func loadChunks(ctx context.Context, db index.Querier, team string, ids []any, out map[int64]chunk) error {
 	in := "(?" + strings.Repeat(", ?", len(ids)-1) + ")"
+	// NOT INDEXED leaves the integer primary key available and prevents a scan
+	// of the team's time index when SQLite has no planner statistics.
 	rows, err := db.QueryContext(ctx, `SELECT id, conversation_id, container, COALESCE(thread_ts, ''), hash
-		FROM chunks WHERE team_id = ? AND id IN `+in, append([]any{team}, ids...)...)
+		FROM chunks NOT INDEXED WHERE team_id = ? AND id IN `+in, append([]any{team}, ids...)...)
 	if err != nil {
 		return fmt.Errorf("read search candidates: %w", err)
 	}

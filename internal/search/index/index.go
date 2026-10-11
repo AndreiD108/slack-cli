@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 	"github.com/AndreiD108/slack-cli/internal/search/chunker"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -41,6 +42,9 @@ func New(s *store.Store, log *slog.Logger) *Indexer {
 func (ix *Indexer) Run(ctx context.Context) {
 	checked := false
 	for {
+		if err := foreground.Wait(ctx); err != nil {
+			return
+		}
 		var err error
 		if !checked {
 			err = ix.CheckVersions(ctx)
@@ -70,6 +74,9 @@ func (ix *Indexer) Run(ctx context.Context) {
 // empty.
 func (ix *Indexer) Drain(ctx context.Context) error {
 	for {
+		if err := foreground.Wait(ctx); err != nil {
+			return err
+		}
 		changes, err := ix.store.PendingChanges(ctx, drainBatch)
 		if err != nil {
 			return err
@@ -142,9 +149,15 @@ func plan(passes []store.Pass) []work {
 // transaction. A change committed meanwhile has its own queued row, so the
 // next drain corrects anything read before it.
 func (ix *Indexer) apply(ctx context.Context, cache names, w work) error {
+	if err := foreground.Wait(ctx); err != nil {
+		return err
+	}
 	l := &loader{db: ix.store.Reader(), team: w.team, conv: w.conv, names: cache}
 	write, err := ix.build(ctx, l, w)
 	if err != nil {
+		return err
+	}
+	if err := foreground.Wait(ctx); err != nil {
 		return err
 	}
 	return ix.store.Write(ctx, func(tx *store.Tx) error {
@@ -247,6 +260,9 @@ func (ix *Indexer) buildAll(ctx context.Context, l *loader) (writeFunc, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := foreground.Wait(ctx); err != nil {
+		return nil, err
+	}
 	rows = append(rows, window{msgs: timeline, to: len(timeline)}.chunks()...)
 	return func(wr *writer, c conversation) error {
 		return wr.replace(c, "1", nil, rows)
@@ -259,6 +275,9 @@ func buildThread(ctx context.Context, l *loader, key string) ([]built, error) {
 		return nil, err
 	}
 	var rows []built
+	if err := foreground.Wait(ctx); err != nil {
+		return nil, err
+	}
 	for _, c := range chunker.Thread(messagesOf(msgs)) {
 		rows = append(rows, newBuilt(containerThread, key, key, c, msgs))
 	}

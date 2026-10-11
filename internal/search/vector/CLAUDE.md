@@ -29,7 +29,8 @@ pg_rebuild_integration_test.go  (integration) dimension change, resumed backfill
 schema.go                openPG, EnsureDimensions: advisory-locked DDL, halfvec upgrade, partial HNSW indexes, failures → reasons
 source.go                SQLite side: backlog, rebuild rows in scope, depth, chunks, chunk pages, ack, reset(all) enqueue
 vector.go                Addon (nil = off), New, unavailable reasons in order, gate, Health, Dense (epoch re-check)
-worker.go                Run (backoff, idle Ready probe), step: connect → validate → drain; reset as reconcile; sync batches
+priority_test.go         background pause/cancel/resume without blocking foreground dense queries
+worker.go                Run, reset and embed batches yield to searches; connect, validate and drain backlog
 worker_test.go           add/edit/remove, copy by hash, metadata-only refresh, reset scope and rebuild wait, pause, Run
 ```
 <!-- END FILE TREE -->

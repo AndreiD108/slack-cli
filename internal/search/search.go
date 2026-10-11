@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/reads"
@@ -16,15 +19,25 @@ import (
 
 // Searcher answers searches over one store.
 type Searcher struct {
-	Reads *reads.Reader
-	Dense DenseLeg // nil: the vector addon is off
+	Reads    *reads.Reader
+	Dense    DenseLeg // nil: the vector addon is off
+	Priority *foreground.Gate
+	Log      *slog.Logger
 }
 
 // Search runs q for the login in sc: retrieve per leg, validate, sieve,
 // fuse, cap, trim with the knee, group, keep the best q.Limit units (0: all),
 // and report how far the searched conversations can be trusted.
-func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (wire.SearchResult, error) {
+func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (_ wire.SearchResult, err error) {
 	start := time.Now()
+	release := s.Priority.Begin(ctx)
+	defer release()
+	timing := searchTiming{start: start, mode: q.Mode}
+	if timing.mode == "" {
+		timing.mode = wire.SearchHybrid
+	}
+	timing.next("plan")
+	defer func() { timing.finish(ctx, s.Log, err) }()
 	p, err := s.plan(ctx, sc, q)
 	if err != nil {
 		return wire.SearchResult{}, err
@@ -42,6 +55,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	}
 	defer func() { _ = tx.Rollback() }()
 	sv := newSieve()
+	timing.next("lexical")
 	lexical, capped, err := s.lexical(ctx, tx, sc.TeamID, p, limit, sv, chunks, convs)
 	if err != nil {
 		return wire.SearchResult{}, err
@@ -49,6 +63,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	if capped {
 		out.RetrievalCapped = append(out.RetrievalCapped, "lexical")
 	}
+	timing.next("dense")
 	dense, capped, addon, err := s.dense(ctx, tx, sc.TeamID, q.Query, p, limit, sv, chunks, convs)
 	if err != nil {
 		return wire.SearchResult{}, err
@@ -75,6 +90,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	for i, k := range keep {
 		kept[i] = fused[k]
 	}
+	timing.next("group")
 	results, left, err := s.group(ctx, sc, kept, chunks, convs, q.Limit)
 	if err != nil {
 		return wire.SearchResult{}, err
@@ -82,6 +98,7 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	out.Dropped += left
 	out.Results = append(out.Results, results...)
 	out.Truncated = out.Dropped > 0 || len(out.RetrievalCapped) > 0
+	timing.next("freshness")
 	if err := s.outcome(ctx, sc, p, addon, &out); err != nil {
 		return wire.SearchResult{}, err
 	}
@@ -112,7 +129,7 @@ func (s *Searcher) lexical(ctx context.Context, tx index.Querier, team string, p
 		for i, c := range cands {
 			raw[i] = Hit{ChunkID: c.ChunkID}
 		}
-		kept, err := s.validate(ctx, tx, team, p, tier, raw, chunks, convs)
+		kept, err := s.validate(ctx, tx, team, p, []store.Tier{tier}, raw, chunks, convs)
 		if err != nil {
 			return nil, false, err
 		}

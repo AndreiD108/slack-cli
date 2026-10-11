@@ -10,16 +10,19 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
+// CROSS JOIN keeps the small user-change queue ahead of the archive indexes.
+const pendingConversations = `SELECT conversation_id FROM pending_changes WHERE team_id = ?1
+		AND conversation_id <> ''
+	UNION SELECT c.conversation_id
+		FROM (SELECT DISTINCT user_id FROM pending_changes WHERE team_id = ?1 AND op = 'user') p
+		CROSS JOIN chunk_users u ON u.team_id = ?1 AND u.user_id = p.user_id
+		CROSS JOIN chunks c ON c.id = u.chunk_id`
+
 // Pending returns the team's conversations with changes not yet indexed,
 // including those whose chunks name a user with a queued change; search
 // reports them as hydrating.
 func Pending(ctx context.Context, db *sql.DB, team string) (map[string]bool, error) {
-	ids, err := strings1(ctx, db, `SELECT conversation_id FROM pending_changes WHERE team_id = ?1
-			AND conversation_id <> ''
-		UNION SELECT c.conversation_id FROM pending_changes p
-			JOIN chunk_users u ON u.team_id = p.team_id AND u.user_id = p.user_id
-			JOIN chunks c ON c.id = u.chunk_id
-		WHERE p.team_id = ?1 AND p.op = 'user'`, team)
+	ids, err := strings1(ctx, db, pendingConversations, team)
 	if err != nil {
 		return nil, fmt.Errorf("read pending changes: %w", err)
 	}

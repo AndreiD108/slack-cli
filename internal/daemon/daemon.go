@@ -15,6 +15,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/bus"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 	"github.com/AndreiD108/slack-cli/internal/inbox"
 	"github.com/AndreiD108/slack-cli/internal/ipc"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -79,7 +80,8 @@ func Run(ctx context.Context, opts Options) error {
 	}); err != nil {
 		return err
 	}
-	indexCtx, stopIndex := context.WithCancel(ctx)
+	priority := new(foreground.Gate)
+	indexCtx, stopIndex := context.WithCancel(priority.Background(ctx))
 	indexDone := make(chan struct{})
 	go func() {
 		defer close(indexDone)
@@ -87,7 +89,7 @@ func Run(ctx context.Context, opts Options) error {
 	}()
 	defer func() { stopIndex(); <-indexDone }()
 	addon := vector.New(config.VectorSettings(), db, opts.Log)
-	addonCtx, stopAddon := context.WithCancel(ctx)
+	addonCtx, stopAddon := context.WithCancel(priority.Background(ctx))
 	addonDone := make(chan struct{})
 	go func() {
 		defer close(addonDone)
@@ -110,7 +112,7 @@ func Run(ctx context.Context, opts Options) error {
 	handlers := apply.Slack()
 	personal.Register(handlers)
 	applier := apply.New(db, events, handlers)
-	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: applier, Bus: events}
+	syncOpts := slacksync.SyncerOptions{Store: db, Log: opts.Log, Applier: applier, Bus: events, Priority: priority}
 	if smoke {
 		syncOpts.KeepFrames = smokeFrames
 	}
@@ -161,7 +163,7 @@ func Run(ctx context.Context, opts Options) error {
 			HistoryFloor: rt.HistoryFloor(),
 		}
 	}
-	searcher := &search.Searcher{Reads: reader}
+	searcher := &search.Searcher{Reads: reader, Priority: priority, Log: opts.Log}
 	if addon != nil {
 		searcher.Dense = addon
 	}

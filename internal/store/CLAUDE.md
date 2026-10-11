@@ -77,7 +77,8 @@ pending_test.go             per-container collapse, consumer writing during drai
 personal_changes.go         per-resource last change time; refresh commits begun earlier refused (ErrRefreshRaced)
 personal_repo_test.go       saved/deletion fences, replace/filters/paging, markers replace, raced refreshes, section order, relink
 purge.go                    Purge: delete a team from every table with team_id, counts per table, then a backlog reset
-search_repo.go              search reads: TopLevelTS (day span), ThreadTS, MessagesAt (undeleted, oldest first), ArchiveID
+search_repo.go              search reads: TopLevelTS, indexed ThreadTS, MessagesAt and ArchiveID
+search_repo_test.go         thread parent inclusion, deduplication, reply ordering and tombstones
 saved_repo.go               Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
 sections_repo.go            sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
 users_repo.go               UpsertUser (new/renamed → user change), Users (filters, handle/id paging), User, MissingUsers (authors without a row)

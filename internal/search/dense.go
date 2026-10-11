@@ -56,27 +56,12 @@ func (s *Searcher) dense(ctx context.Context, db index.Querier, team, text strin
 	for i, h := range res.Hits {
 		raw[i] = Hit{ChunkID: h.ChunkID, Hash: h.Hash}
 	}
-	// The vector row's tier is a copy that may lag; validating against each
-	// searched tier keeps a hit whose conversation is in any of them now.
-	// The monitoring tier is left out: its vectors are being deleted, and a
-	// chunk that moved there must not surface through one that still exists.
-	kept := map[int64]bool{}
-	for _, tier := range p.tiers {
-		if tier == store.TierMonitoring {
-			continue
-		}
-		ok, err := s.validate(ctx, db, team, p, tier, raw, chunks, convs)
-		if err != nil {
-			return nil, false, nil, err
-		}
-		for _, h := range ok {
-			kept[h.ChunkID] = true
-		}
-	}
-	for _, h := range raw {
-		if kept[h.ChunkID] {
-			hits = append(hits, h)
-		}
+	// The vector's tier may lag a membership change. Check the current tier,
+	// excluding monitoring even while its old vectors still exist.
+	allowed := slices.DeleteFunc(slices.Clone(p.tiers), func(t store.Tier) bool { return t == store.TierMonitoring })
+	hits, err = s.validate(ctx, db, team, p, allowed, raw, chunks, convs)
+	if err != nil {
+		return nil, false, nil, err
 	}
 	if p.all {
 		if hits, err = holdingAll(ctx, db, team, p.terms, hits); err != nil {

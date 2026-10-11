@@ -30,7 +30,8 @@ methods_ssb.go                WebToken: /ssb/redirect page → xoxc + team id; 3
 methods_users.go              users.list (paged), users.info
 methods_write.go              chat.postMessage/update/delete, reactions add/remove/get, conversations open/join/leave/info
 methods_ws.go                 client.getWebSocketURL → dial URL (token, gateway_server); handshake: wss://*.slack.com only, d cookie
-pace.go                       per-login pace clock: 1.25 s spacing, Retry-After push, Clock seam
+priority_test.go              paced background calls yield to search; foreground calls retain shared rate spacing
+pace.go                       per-login pace clock: spacing, Retry-After push, background search-priority admission
 pace_test.go                  interval, push wakes sleepers, never shrinks, cancel holds no slot
 page.go                       Pages cursor iterator (repeat guard), raw-preserving decode
 redact.go                     Redact (tokens, cookies, file URLs), redacting slog handler

@@ -65,6 +65,9 @@ internal/                application packages
   failure/               structured error, classes, exit codes, stderr writer
     failure.go           Error, New (non-empty next step), From, Write
     failure_test.go      pinned exit codes, stderr shape, conversion rules
+  foreground/            daemon-wide search priority over background sync and index work
+    gate.go              background contexts, cooperative admission, overlapping searches and cancellation release
+    gate_test.go         overlapping searches, repeated release, foreground bypass and canceled waiters
   inbox/                 journal subscriptions, manual batches and approved webhook delivery — see internal/inbox/CLAUDE.md
   ipc/                   CLI↔daemon transport: socket, client, wire types — see internal/ipc/CLAUDE.md
   mutate/                remote writes: reserve attempt → send once → read back → record → apply locally — see internal/mutate/CLAUDE.md

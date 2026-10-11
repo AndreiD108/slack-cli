@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 	"github.com/AndreiD108/slack-cli/internal/normalize"
 	"github.com/AndreiD108/slack-cli/internal/search/chunker"
 )
@@ -38,6 +39,9 @@ type names map[string]map[string]string
 const messageColumns = `ts, COALESCE(user_id, ''), text, revision, bot_name, COALESCE(attachments, '')`
 
 func (l *loader) query(ctx context.Context, where string, args ...any) (page, error) {
+	if err := foreground.Wait(ctx); err != nil {
+		return page{}, err
+	}
 	rows, err := l.db.QueryContext(ctx, "SELECT "+messageColumns+` FROM messages
 		WHERE team_id = ? AND conversation_id = ? AND deleted = 0 AND `+where,
 		append([]any{l.team, l.conv}, args...)...)
@@ -205,8 +209,19 @@ func (l *loader) timelineAfter(ctx context.Context, ts string, inclusive bool, l
 }
 
 func (l *loader) timelineAll(ctx context.Context) ([]message, error) {
-	pg, err := l.query(ctx, "thread_ts IS NULL ORDER BY ts")
-	return pg.msgs, err
+	const batch = 1000
+	var msgs []message
+	for after := ""; ; {
+		pg, err := l.timelineAfter(ctx, after, false, batch)
+		if err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, pg.msgs...)
+		if pg.rows < batch {
+			return msgs, nil
+		}
+		after = pg.last
+	}
 }
 
 // threadKeys lists the conversation's threads that have undeleted messages.

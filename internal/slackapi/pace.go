@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/foreground"
 )
 
 // DefaultInterval is the minimum spacing between request starts for one login.
@@ -37,7 +39,7 @@ func newPacer(clock Clock, interval time.Duration) *pacer {
 // wait blocks until the caller may start a request, then claims that start.
 func (p *pacer) wait(ctx context.Context) error {
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := foreground.Wait(ctx); err != nil {
 			return err
 		}
 		p.mu.Lock()

@@ -14,17 +14,26 @@ type Member struct {
 
 type memberKey struct{ conv, ts string }
 
-// Members reads the member messages of the chunks among ids, rendered as
-// chunks hold them, oldest first per chunk. Deleted messages and messages
-// that render to nothing are left out.
-func Members(ctx context.Context, db Querier, team string, ids []int64) (map[int64][]Member, error) {
+// MemberReader shares names and rendered messages within one team's search snapshot.
+type MemberReader struct {
+	names map[string]string
+	text  map[memberKey]string
+}
+
+// Members reads eligible members as the index renders them, oldest first per
+// chunk. Deleted messages and messages that render to nothing are left out.
+func (r *MemberReader) Members(ctx context.Context, db Querier, team string, ids []int64, eligible func(Member) bool) (map[int64][]Member, error) {
 	out := map[int64][]Member{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	names, err := teamNames(ctx, db, team)
-	if err != nil {
-		return nil, err
+	if r.names == nil {
+		var err error
+		r.names, err = teamNames(ctx, db, team)
+		if err != nil {
+			return nil, err
+		}
+		r.text = map[memberKey]string{}
 	}
 	for batch := range slices.Chunk(ids, 500) {
 		args := make([]any, len(batch))
@@ -51,8 +60,19 @@ func Members(ctx context.Context, db Querier, team string, ids []int64) (map[int
 				_ = rows.Close()
 				return nil, fmt.Errorf("read chunk members: %w", err)
 			}
-			if rendered, _ := render(names, user, text, botName, attachments, files[memberKey{conv, ts}]); rendered != "" {
-				out[id] = append(out[id], Member{TS: ts, Author: user, Text: rendered})
+			m := Member{TS: ts, Author: user}
+			if !eligible(m) {
+				continue
+			}
+			k := memberKey{conv, ts}
+			rendered, ok := r.text[k]
+			if !ok {
+				rendered, _ = render(r.names, user, text, botName, attachments, files[k])
+				r.text[k] = rendered
+			}
+			if rendered != "" {
+				m.Text = rendered
+				out[id] = append(out[id], m)
 			}
 		}
 		_ = rows.Close()

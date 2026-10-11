@@ -20,6 +20,7 @@ import (
 // The chunk's own columns (author set, span) let in chunks where no single
 // message does. Members are read once per chunk across legs.
 type sieve struct {
+	reader   index.MemberReader
 	members  map[int64][]index.Member
 	rejected map[int64]bool
 }
@@ -41,7 +42,7 @@ func (sv *sieve) keep(ctx context.Context, db index.Querier, team string, p plan
 			missing = append(missing, h.ChunkID)
 		}
 	}
-	got, err := index.Members(ctx, db, team, missing)
+	got, err := sv.reader.Members(ctx, db, team, missing, func(m index.Member) bool { return p.admits(m, nil) })
 	if err != nil {
 		return nil, err
 	}

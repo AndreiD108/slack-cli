@@ -15,11 +15,14 @@ func (s *Store) TopLevelTS(ctx context.Context, team, conversation, since, until
 		` AND ts >= ? AND ts <= ? ORDER BY ts`, team, conversation, since, until)
 }
 
+const threadTSQuery = `SELECT ts FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0 AND ts = ?
+	UNION SELECT ts FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0 AND thread_ts = ?
+	ORDER BY ts`
+
 // ThreadTS lists the ts of a thread's undeleted parent and replies, oldest
 // first.
 func (s *Store) ThreadTS(ctx context.Context, team, conversation, threadTS string) ([]string, error) {
-	return s.tsList(ctx, `SELECT ts FROM messages WHERE team_id = ? AND conversation_id = ? AND deleted = 0
-		AND (ts = ? OR thread_ts = ?) ORDER BY ts`, team, conversation, threadTS, threadTS)
+	return s.tsList(ctx, threadTSQuery, team, conversation, threadTS, team, conversation, threadTS)
 }
 
 // MessagesAt returns the undeleted messages among ts, oldest first. The ts
