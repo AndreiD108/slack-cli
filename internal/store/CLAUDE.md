@@ -32,6 +32,8 @@ migrations/                 numbered schema steps, embedded; append only
   0014_drafts.sql           draft content and absence fences, polling status, attempt upload progress
   0015_attempt_snapshots.sql immutable inspected draft content on mutation attempts
   0016_journal.sql           permanent change references, scoped recording starts and purge epochs
+  0017_inboxes.sql           identity-bound subscription progress, selection, generations and operational state
+inboxes.go                  transactional inbox lifecycle and matching unacknowledged event counts
 journal.go                  scoped journal positions, historical boundaries, retained pages, recording and post-commit wakeups
 journal_content.go          semantic message/attachment comparison; excludes derived thread state and file access metadata
 journal_identity_test.go    time ties, restart, scoped cursor fences, purge/rebind and migration without invented history

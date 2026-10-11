@@ -182,6 +182,29 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   is `current`, no `hydrating` footer is present, and the time range is after each scope's
   `oldest_ts`. Search also covers only the default scope unless you widened it.
 
+## Named inboxes
+
+Named inboxes track independent positions in this archive's permanent change journal. They are
+local subscriptions, not Slack's activity inbox or message folders, and need no consent code.
+
+- `inbox create <name>` starts atomically after the current position. Use `--since <timestamp>` for
+  replay, or `--cursor <cursor>` from another inbox in the same archive and team/user identity.
+- `--since` means when the daemon recorded a change, not the message's original Slack time.
+  Dates mean midnight UTC. Requests before recording began return `start.adjustment` with
+  `requested_at`, `effective_at`, and the exact effective `start.cursor`.
+- `inbox list` and `inbox get <name>` show selection, acknowledged `cursor`, `pending_count`,
+  collection/acknowledgement timestamps, and delivery state. Counts are matching changes, not
+  messages. Null timestamps mean the operation has not occurred.
+- `inbox update <name> --event-type <type>` replaces selection without moving progress. Create
+  defaults to all event types; help lists them. Selection changes do not alter a pending batch.
+- `inbox reset <name> [--since ... | --cursor ...]` repositions and invalidates outstanding
+  acknowledgement state; without a start, it moves to now. `inbox delete <name>` removes only
+  that subscription. Neither removes journal entries or messages.
+
+History starts at local recording and holds references to current message state, not reconstructed
+versions. It cannot include unseen changes. Subscriptions survive restart and same-user login
+renewal or renaming; explicit archive purge removes them and invalidates old cursors.
+
 ## Watch
 
 `slack-cli watch` streams live changes as NDJSON until it is stopped. Run it as a background process

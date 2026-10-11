@@ -102,6 +102,13 @@ func fill(t *testing.T, s *Store, team string) {
 		if err := tx.BeginDraftRefresh("U1", tx.now); err != nil {
 			return err
 		}
+		bounds, err := tx.Journal("U1")
+		if err != nil {
+			return err
+		}
+		if err := tx.CreateInbox(Inbox{Name: "test", Generation: "g1", Position: bounds.Head, StartSequence: bounds.Head.Sequence, Start: InboxStart{Mode: "now"}, EventTypes: []JournalKind{MessageCreated}}); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			"INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)",
 			`INSERT INTO chunks (team_id, conversation_id, container, container_key, ordinal, conversation_kind, tier,

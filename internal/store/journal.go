@@ -136,6 +136,32 @@ func journalAt(ctx context.Context, reader journalReader, identity JournalIdenti
 	return p, nil
 }
 
+// ValidateJournalPosition rejects positions from another identity or nonexistent sequences.
+func (t *TeamTx) ValidateJournalPosition(p JournalPosition) error {
+	if p.TeamID != t.team {
+		return ErrJournalIdentity
+	}
+	b, err := t.Journal(p.UserID)
+	if err != nil {
+		return err
+	}
+	if b.Head.JournalIdentity != p.JournalIdentity {
+		return ErrJournalIdentity
+	}
+	if p.Sequence == 0 {
+		return nil
+	}
+	var found bool
+	err = t.queryRow("SELECT EXISTS (SELECT 1 FROM change_journal WHERE team_id = ? AND user_id = ? AND sequence = ?)", t.team, p.UserID, p.Sequence).Scan(&found)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrJournalPosition
+	}
+	return nil
+}
+
 // JournalEntries reads retained entries after a scoped position. An identity
 // check and the page share one SQL snapshot, including when the page is empty.
 func (s *Store) JournalEntries(ctx context.Context, after JournalPosition, limit int) ([]JournalEntry, error) {

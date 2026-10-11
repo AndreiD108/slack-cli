@@ -24,6 +24,7 @@ func TestSmoke(t *testing.T) {
 		{"Mutations", testMutations},
 		{"Files", testFiles},
 		{"Organization", testOrganization},
+		{"Inboxes", testInboxes},
 		{"DraftProtocol", testDraftProtocol},
 		{"DraftPrivateFiles", testDraftPrivateFiles},
 		{"DraftPagination", testDraftPagination},

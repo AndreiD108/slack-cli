@@ -30,6 +30,7 @@ auth/                         `auth` group: login (human), list, status, use, re
 content/                      conversations, members, messages, threads, reactions, attempts: reads (GETs) and consented writes
   attempts.go                 attempts get: one write attempt and its recorded outcome
   content.go                  Deps, NewGroups, tri-state flags
+  inbox_integration_test.go   (integration) inbox lifecycle, exact counts, starts, local edits and cross-login fences
   content_integration_test.go (integration) every leaf through a real daemon over fakeslack; expired login → auth login
   content_test.go             usage and daemon-absent failures per leaf, help names which fields feed which commands
   conversations.go            conversations list (filters, cursor), get, resolve, monitoring on|off|auto (local, no consent)
@@ -73,6 +74,9 @@ files/                        `files` group: download a stored message's file to
   files_integration_test.go   (integration) send --file then download through a real daemon: consent, cap, conflict, bytes
   files_test.go               failures before the daemon (--out, --file with --blocks/--broadcast, titles), help text
   helpers_test.go             CLI env over a temp registry, run and failure helpers, login seeding
+inbox/                        consent-free named local subscriptions over retained journal changes
+  inbox.go                    create/list/get/update/reset/delete, starts, event selection and local-history help
+  inbox_test.go               invalid input before transport; all management commands require the daemon
 health.go                     hidden `health` document: running daemon's version, protocol, uptime, vector (install script)
 health_test.go                health document over a fake socket; absent daemon is daemon class
 help.go                       help rendering with terminal escapes stripped
