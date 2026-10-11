@@ -33,10 +33,9 @@ migrations/                 numbered schema steps, embedded; append only
   0015_attempt_snapshots.sql immutable inspected draft content on mutation attempts
   0016_journal.sql           permanent change references, scoped recording starts and purge epochs
   0017_inboxes.sql           identity-bound subscription progress, selection, generations and operational state
-inboxes.go                  transactional inbox lifecycle and matching unacknowledged event counts
-journal.go                  scoped journal positions, historical boundaries, retained pages, recording and post-commit wakeups
+journal.go                  scoped positions, historical boundaries, selected counts, retained pages, recording and wakeups
 journal_content.go          semantic message/attachment comparison; excludes derived thread state and file access metadata
-journal_identity_test.go    time ties, restart, scoped cursor fences, purge/rebind and migration without invented history
+journal_identity_test.go    time ties, restart, scoped counts/cursor fences, purge/rebind and migration without invented history
 journal_test.go             semantic edits, reaction diffs, replay suppression, rollback, signals and permanent retention
 reactions_repo.go           snapshot reaction differences through individual add/remove transitions
 drafts_repo.go              native draft snapshots, active paging, terminal/absence observation fences
@@ -100,6 +99,7 @@ writer.go                   Write (single slot, rollback on panic), WriteTeam (b
 
 ## Journal rules
 
+- Inbox subscription SQL lives in `internal/inbox`; journal SQL stays here. `TeamTx.CountJournal` shares the subscription transaction.
 - Store message/reaction seams record transitions in the archive transaction, independently of the search queue and watch bus. Never record from search revisions: derived thread state is not a content edit.
 - `message_created` means first observed locally, including old history. The journal holds references and change metadata, not historical bodies. Deletion cleanup emits one message deletion, not user reaction removals.
 - Events remain until explicit team/archive purge. No consumer, acknowledgement, elapsed time, or draft operation removes them. Recording starts at migration for existing bindings, or at first binding for a new team; migration invents no old events.

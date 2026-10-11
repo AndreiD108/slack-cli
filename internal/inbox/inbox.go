@@ -92,7 +92,7 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 			return err
 		}
 		b.StartedAt = b.StartedAt.UTC()
-		rows, err := t.Inboxes(b.Head.JournalIdentity, q.Name)
+		rows, err := Inboxes(t, b.Head.JournalIdentity, q.Name)
 		if err != nil {
 			return err
 		}
@@ -116,13 +116,13 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 			if err != nil {
 				return err
 			}
-			err = t.CreateInbox(store.Inbox{Name: q.Name, Generation: rand.Text(), Position: p, StartSequence: p.Sequence, Start: start, EventTypes: kinds})
+			err = CreateInbox(t, Inbox{Name: q.Name, Generation: rand.Text(), Position: p, StartSequence: p.Sequence, Start: start, EventTypes: kinds})
 			if err != nil {
 				return err
 			}
 		} else {
 			if len(rows) == 0 {
-				return store.ErrInboxNotFound
+				return ErrInboxNotFound
 			}
 			v := rows[0]
 			switch op {
@@ -132,7 +132,7 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 			case "update":
 				v.EventTypes, err = selection(q.EventTypes)
 				if err == nil {
-					err = t.ConfigureInbox(v)
+					err = ConfigureInbox(t, v)
 				}
 			case "reset":
 				previous := v.Generation
@@ -140,10 +140,10 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 				v.Position, v.Start, err = start(t, b, q)
 				v.StartSequence = v.Position.Sequence
 				if err == nil {
-					err = t.ResetInbox(v, previous)
+					err = ResetInbox(t, v, previous)
 				}
 			case "delete":
-				err = t.DeleteInbox(v)
+				err = DeleteInbox(t, v)
 				if err == nil {
 					reply = wire.InboxDeleted{Name: q.Name, Deleted: true}
 				}
@@ -153,14 +153,14 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 				return err
 			}
 		}
-		rows, err = t.Inboxes(b.Head.JournalIdentity, q.Name)
+		rows, err = Inboxes(t, b.Head.JournalIdentity, q.Name)
 		if err != nil {
 			return err
 		}
 		reply = wire.InboxReply{Inbox: item(rows[0], b)}
 		return nil
 	})
-	if errors.Is(err, store.ErrInboxNotFound) {
+	if errors.Is(err, ErrInboxNotFound) {
 		err = failure.New(failure.NotFound, "inbox not found", "run `slack-cli inbox list` with the intended --login, or create the inbox")
 	}
 	if errors.Is(err, store.ErrJournalIdentity) || errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrUnbound) {

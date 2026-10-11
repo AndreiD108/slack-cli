@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -160,6 +161,22 @@ func (t *TeamTx) ValidateJournalPosition(p JournalPosition) error {
 		return ErrJournalPosition
 	}
 	return nil
+}
+
+// CountJournal counts selected entries after a scoped position in the caller's transaction.
+func (t *TeamTx) CountJournal(after JournalPosition, kinds []JournalKind) (int64, error) {
+	if err := t.ValidateJournalPosition(after); err != nil {
+		return 0, err
+	}
+	selected, err := json.Marshal(kinds)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	err = t.queryRow(`SELECT COUNT(*) FROM change_journal WHERE team_id = ? AND user_id = ?
+		AND sequence > ? AND event_type IN (SELECT value FROM json_each(?))`,
+		t.team, after.UserID, after.Sequence, string(selected)).Scan(&count)
+	return count, err
 }
 
 // JournalEntries reads retained entries after a scoped position. An identity

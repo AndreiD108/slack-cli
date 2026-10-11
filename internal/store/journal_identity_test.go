@@ -128,6 +128,66 @@ func TestJournalIdentityPurgeAndRebind(t *testing.T) {
 	require.ErrorIs(t, err, ErrJournalIdentity)
 }
 
+func TestCountJournalSelectionAndScope(t *testing.T) {
+	s := openTest(t)
+	fill(t, s, "T1")
+	fill(t, s, "T2")
+	b, err := s.Journal(t.Context(), "T1", "U1")
+	require.NoError(t, err)
+	other, err := s.Journal(t.Context(), "T2", "U1")
+	require.NoError(t, err)
+	write(t, s, Scope{TeamID: "T1", Generation: 1}, func(tx *TeamTx) error {
+		start := b.Head
+		start.Sequence = 0
+		for _, tc := range []struct {
+			kinds []JournalKind
+			want  int64
+		}{
+			{[]JournalKind{MessageCreated}, 2},
+			{[]JournalKind{ReactionAdded}, 1},
+			{[]JournalKind{MessageCreated, ReactionAdded, MessageCreated}, 3},
+			{[]JournalKind{MessageEdited}, 0},
+			{nil, 0},
+		} {
+			n, err := tx.CountJournal(start, tc.kinds)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, n)
+		}
+		n, err := tx.CountJournal(b.Head, []JournalKind{MessageCreated, ReactionAdded})
+		require.NoError(t, err)
+		assert.Zero(t, n)
+		if _, err := tx.AddReaction("C1", "1.000001", "wave", "U2"); err != nil {
+			return err
+		}
+		n, err = tx.CountJournal(b.Head, []JournalKind{ReactionAdded})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), n, "count includes writes in this transaction")
+		for _, field := range []string{"archive", "team", "user", "epoch", "negative", "future", "foreign sequence"} {
+			p := b.Head
+			want := ErrJournalIdentity
+			switch field {
+			case "archive":
+				p.ArchiveID = "wrong"
+			case "team":
+				p.TeamID = "T2"
+			case "user":
+				p.UserID = "U2"
+			case "epoch":
+				p.Epoch = "wrong"
+			case "negative":
+				p.Sequence, want = -1, ErrJournalPosition
+			case "future":
+				p.Sequence, want = other.Head.Sequence+100, ErrJournalPosition
+			case "foreign sequence":
+				p.Sequence, want = other.Head.Sequence, ErrJournalPosition
+			}
+			_, err := tx.CountJournal(p, []JournalKind{MessageCreated})
+			require.ErrorIs(t, err, want, field)
+		}
+		return nil
+	})
+}
+
 func TestJournalMigrationDoesNotInventHistory(t *testing.T) {
 	dir := t.TempDir()
 	db, err := openDB(filepath.Join(dir, FileName), 1)

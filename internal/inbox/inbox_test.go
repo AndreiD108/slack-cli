@@ -130,13 +130,13 @@ func TestTimeTiesAndEmptyHistory(t *testing.T) {
 func TestResetFencesAndRestart(t *testing.T) {
 	f := setup(t)
 	old := f.manage(t, "create", wire.InboxRequest{Name: "a"}).(wire.InboxReply).Inbox
-	var captured store.Inbox
+	var captured inbox.Inbox
 	require.NoError(t, f.s.Store.WriteTeam(t.Context(), f.scope, func(tx *store.TeamTx) error {
 		b, err := tx.Journal("U1")
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Inboxes(b.Head.JournalIdentity, "a")
+		rows, err := inbox.Inboxes(tx, b.Head.JournalIdentity, "a")
 		if err == nil {
 			captured = rows[0]
 		}
@@ -149,8 +149,8 @@ func TestResetFencesAndRestart(t *testing.T) {
 	require.NoError(t, f.s.Store.Close())
 	f.open(t)
 	require.Equal(t, reset, f.get(t, "a"))
-	require.ErrorIs(t, f.s.Store.WriteTeam(t.Context(), f.scope, func(tx *store.TeamTx) error { return tx.ConfigureInbox(captured) }), store.ErrInboxNotFound)
-	require.ErrorIs(t, f.s.Store.WriteTeam(t.Context(), f.scope, func(tx *store.TeamTx) error { return tx.DeleteInbox(captured) }), store.ErrInboxNotFound)
+	require.ErrorIs(t, f.s.Store.WriteTeam(t.Context(), f.scope, func(tx *store.TeamTx) error { return inbox.ConfigureInbox(tx, captured) }), inbox.ErrInboxNotFound)
+	require.ErrorIs(t, f.s.Store.WriteTeam(t.Context(), f.scope, func(tx *store.TeamTx) error { return inbox.DeleteInbox(tx, captured) }), inbox.ErrInboxNotFound)
 	replay := f.manage(t, "reset", wire.InboxRequest{Name: "a", Cursor: old.Cursor}).(wire.InboxReply).Inbox
 	require.Equal(t, int64(1), replay.PendingCount)
 	f.manage(t, "delete", wire.InboxRequest{Name: "a"})

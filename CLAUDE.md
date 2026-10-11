@@ -8,7 +8,7 @@ of command output; humans only authenticate and manage the daemon.
 
 Overview of the whole repository except subtrees with their own CLAUDE.md. Child CLAUDE.md files:
 `internal/auth/CLAUDE.md`, `internal/cli/CLAUDE.md`, `internal/config/CLAUDE.md`, `internal/daemon/CLAUDE.md`, `internal/fakeslack/CLAUDE.md`,
-`internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`, `internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`,
+`internal/ipc/CLAUDE.md`, `internal/mutate/CLAUDE.md`, `internal/normalize/CLAUDE.md`, `internal/reads/CLAUDE.md`, `internal/search/CLAUDE.md`, `internal/search/vector/CLAUDE.md`,
 `internal/session/CLAUDE.md`, `internal/slackapi/CLAUDE.md`, `internal/store/CLAUDE.md`, `internal/sync/CLAUDE.md`, `test/smoke/CLAUDE.md`.
 
 ## File tree
@@ -67,22 +67,12 @@ internal/                application packages
     failure_test.go      pinned exit codes, stderr shape, conversion rules
   inbox/                 named local subscriptions over the permanent journal; no Slack writes
     inbox.go             atomic lifecycle, selection validation, queue state and identity fences
+    repo.go              subscription table SQL, generation-fenced lifecycle and transactional journal counts
     position.go          reusable journal cursors, recorded-time starts, visible clamping and wire conversion
     inbox_test.go        independent starts, time ties, reset fencing, restart, purge and concurrent registration
   ipc/                   CLI↔daemon transport: socket, client, wire types — see internal/ipc/CLAUDE.md
   mutate/                remote writes: reserve attempt → send once → read back → record → apply locally — see internal/mutate/CLAUDE.md
-  normalize/             Slack message JSON → stored content: text with blocks folded in, bot name, attachment summaries
-    attachments.go       Attachments: raw attachments → wire summary per kind (card, link, quote, app); text/fields/footer rules
-    attachments_test.go  one fixture attachment per kind (fakeslack testdata/attachments.json), edge cases
-    blocks.go            FlattenBlocks: header/section/context/rich text → mrkdwn lines; users, channels, links as tokens
-    blocks_test.go       every block and rich text element renders; non-text elements leave nothing
-    draft_blocks.go      Slack mrkdwn to native editable rich text: styles, references, links, code, quotes, lists
-    draft_blocks_test.go native styles, references, lists, quotes, code, literal markers
-    measure_test.go      (build tag measure) references equal before/after the fold over a sample of the archive copy; decode cost per row
-    message.go           Content, Message(raw), BotName (profile name, else username), AttachmentsJSON/DecodeAttachments
-    message_test.go      content from a bot message, username fallback, junk JSON, attachments column round trip
-    references.go        References(text): mentions and links in mrkdwn; Text(text, blocks): block-only references appended as tokens
-    references_test.go   fold: new mentions then links once, unchanged when nothing new, empty text takes the blocks, labels kept
+  normalize/             Slack content and editable draft rich text — see internal/normalize/CLAUDE.md
   output/                stdout contracts
     format.go            --format json|prose flag, ProseAnnotation
     output.go            WriteDocument: buffered {"schema","kind",...} document
@@ -193,6 +183,7 @@ tools.go                 build-tag import pins for vendored deps
 - Message/reaction transitions commit with archive writes and remain until explicit team/archive purge. The journal is separate from search work, watch delivery, and unsent drafts.
 - Creation means first observed in this archive, including hydration. Recorded time is local observation time, not Slack creation time. References resolve to current stored content; outages and unobserved intermediate edits are not reconstructed.
 
+- `internal/inbox` owns subscription table SQL; `internal/store` owns journal SQL. Both use the same `TeamTx` snapshot.
 - Named inboxes bind to team/user and journal epoch, not login name. Management is local and consent-free; queue state is authoritative for retained observations, not Slack completeness.
 - Create/reset resolve starts in the registration transaction. Position cursors are reusable within one identity, never acknowledgement tokens. Reset and recreation replace the persistent generation; updates preserve it.
 

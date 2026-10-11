@@ -16,9 +16,9 @@ func Cursor(p store.JournalPosition) string {
 	return (wire.Cursor{Command: wire.InboxPositionCommand, Scope: string(scope), After: strconv.FormatInt(p.Sequence, 10), Dir: wire.CursorNewer}).Encode()
 }
 
-func start(t *store.TeamTx, b store.JournalBounds, q wire.InboxRequest) (store.JournalPosition, store.InboxStart, error) {
+func start(t *store.TeamTx, b store.JournalBounds, q wire.InboxRequest) (store.JournalPosition, Start, error) {
 	p := b.Head
-	s := store.InboxStart{Mode: "now"}
+	s := Start{Mode: "now"}
 	if q.Since != "" && q.Cursor != "" {
 		return p, s, usage("--since and --cursor are mutually exclusive")
 	}
@@ -65,7 +65,7 @@ func usage(message string) error {
 	return failure.New(failure.Usage, message, "see `slack-cli inbox create --help`; use a cursor from this login's inbox or pass --since")
 }
 
-func item(v store.Inbox, b store.JournalBounds) wire.Inbox {
+func item(v Inbox, b store.JournalBounds) wire.Inbox {
 	kinds := make([]string, len(v.EventTypes))
 	for i, k := range v.EventTypes {
 		kinds[i] = string(k)
