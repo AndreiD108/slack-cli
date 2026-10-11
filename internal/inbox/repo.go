@@ -36,6 +36,7 @@ type Inbox struct {
 	SelectionRevision  int64
 	AckGeneration      string
 	Pending            *Batch
+	Webhook            *Webhook
 }
 
 // ErrInboxNotFound means no subscription has this name in the selected identity.
@@ -49,7 +50,7 @@ func Inboxes(t *store.TeamTx, identity store.JournalIdentity, name string) ([]In
 	rows, err := t.SQL().QueryContext(t.Context(), `SELECT i.name, i.generation, i.acknowledged_sequence,
  i.start_sequence, i.start_json, i.event_types, i.created_at, i.updated_at,
  i.last_collected_at, i.last_acknowledged_at, i.delivery_mode, i.delivery_state,
- i.selection_revision, i.ack_generation, i.pending_json
+ i.selection_revision, i.ack_generation, i.pending_json, i.webhook_json
  FROM inboxes i WHERE i.team_id = ? AND i.user_id = ? AND i.epoch = ? AND (? = '' OR i.name = ?) ORDER BY i.name`,
 		t.Team(), identity.UserID, identity.Epoch, name, name)
 	if err != nil {
@@ -62,9 +63,9 @@ func Inboxes(t *store.TeamTx, identity store.JournalIdentity, name string) ([]In
 		var start, kinds string
 		var created, updated int64
 		var collected, ack sql.NullInt64
-		var pending sql.NullString
+		var pending, webhook sql.NullString
 		v.Position.JournalIdentity = identity
-		if err := rows.Scan(&v.Name, &v.Generation, &v.Position.Sequence, &v.StartSequence, &start, &kinds, &created, &updated, &collected, &ack, &v.DeliveryMode, &v.DeliveryState, &v.SelectionRevision, &v.AckGeneration, &pending); err != nil {
+		if err := rows.Scan(&v.Name, &v.Generation, &v.Position.Sequence, &v.StartSequence, &start, &kinds, &created, &updated, &collected, &ack, &v.DeliveryMode, &v.DeliveryState, &v.SelectionRevision, &v.AckGeneration, &pending, &webhook); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(start), &v.Start); err != nil {
@@ -75,6 +76,11 @@ func Inboxes(t *store.TeamTx, identity store.JournalIdentity, name string) ([]In
 		}
 		if pending.Valid {
 			if err := json.Unmarshal([]byte(pending.String), &v.Pending); err != nil {
+				return nil, err
+			}
+		}
+		if webhook.Valid {
+			if err := json.Unmarshal([]byte(webhook.String), &v.Webhook); err != nil {
 				return nil, err
 			}
 		}
@@ -153,7 +159,10 @@ func ResetInbox(t *store.TeamTx, v Inbox, previousGeneration string) error {
 	if err := inboxChanged(result, err); err != nil {
 		return err
 	}
-	return clearReceipts(t, v)
+	if err := clearReceipts(t, v); err != nil {
+		return err
+	}
+	return resetWebhook(t, v)
 }
 
 // DeleteInbox removes only subscription state, fenced against replacement.

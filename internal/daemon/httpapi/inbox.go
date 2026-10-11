@@ -10,14 +10,16 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/session"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Inboxes serves local subscription management without Slack mutation consent.
 type Inboxes struct {
-	Route   func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
-	Service *inbox.Service
-	Reads   *reads.Reader
-	Scope   func(*session.Runtime) reads.Scope
+	Route     func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	Consented func(func(http.ResponseWriter, *http.Request, *session.Runtime, store.Scope)) http.Handler
+	Service   *inbox.Service
+	Reads     *reads.Reader
+	Scope     func(*session.Runtime) reads.Scope
 }
 
 func (h *Inboxes) call(r *http.Request, rt *session.Runtime, op string, q wire.InboxRequest) (any, error) {
@@ -48,6 +50,7 @@ func (h *Inboxes) call(r *http.Request, rt *session.Runtime, op string, q wire.I
 
 // Routes registers identity-scoped management endpoints.
 func (h *Inboxes) Routes(mux *http.ServeMux) {
+	h.webhookRoutes(mux)
 	for _, route := range []struct{ method, path, op string }{
 		{"GET", wire.InboxListPath, "list"},
 		{"GET", wire.InboxGetPath, "get"},

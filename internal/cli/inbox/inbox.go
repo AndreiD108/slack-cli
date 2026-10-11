@@ -21,7 +21,7 @@ type Deps struct{ Daemon command.Daemon }
 
 const help = `Named inboxes are independent subscriptions over the permanent local change
 journal, not message folders. All operations use the active or --login identity,
-require the running daemon, and need no consent code. They never contact Slack.
+require the running daemon, and never contact Slack. Only webhook set needs consent.
 Deleting an inbox leaves archived messages, journal entries, and other inboxes intact.
 History begins when this archive started recording; it cannot reconstruct missed
 changes or historical message versions. Events refer to messages' current state.
@@ -52,7 +52,7 @@ func NewGroup(d Deps) *cobra.Command {
 	for _, op := range []string{"create", "list", "get", "update", "reset", "delete"} {
 		group.AddCommand(leaf(d, op))
 	}
-	group.AddCommand(consume(d, "read"), consume(d, "ack"))
+	group.AddCommand(consume(d, "read"), consume(d, "ack"), webhook(d))
 	return group
 }
 

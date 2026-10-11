@@ -18,6 +18,7 @@ ceremony/                       `auth login` steps: d cookie → /ssb/redirect x
   ceremony_integration_test.go  (integration) login over fakeslack: stored session, failures store nothing
   ceremony_test.go              NormalizeCookie: encoded, prefixed, and rejected values
 crypto.go                       HKDF-SHA256 → AES-256-GCM envelope, app key, machine-source AAD, strict decode
+secrets.go                      machine-bound webhook bearer encryption, separate purpose and inbox identity AAD
 crypto_test.go                  seal/open, wrong machine, tamper, malformed envelopes, verifier
 history_test.go                 history days bounds and floor, adoption of older registries, anchor kept on re-login, SetSync days
 errors.go                       LoginStep, ExpiredError, NoActiveLogin, UnknownLogin failures

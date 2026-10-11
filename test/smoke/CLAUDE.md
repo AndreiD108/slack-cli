@@ -36,6 +36,7 @@ auth_test.go        login lane: smoke-cookie login, auth status/list, daemon hea
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile
 files_test.go       files lane: send/reply with text + PNG uploads, download each back by id, bytes equal, re-download conflict
+webhook_test.go     local receivers, fixture message/reaction batches, duplicate payload, replacement and restart
 inbox_test.go       independent inboxes; fixture batch replay across restart, duplicate ack, filter/reset/delete isolation
 index_test.go       index lane: after the crawl and drain, every stored message chunked, FTS per tier matches, version stored
 main_test.go        ordered TestSmoke subtests, purge last; TestMain cleanup failure fails the run

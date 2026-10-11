@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"regexp"
+	"sync"
+	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -13,7 +15,14 @@ import (
 )
 
 // Service manages subscriptions without calling Slack.
-type Service struct{ Store *store.Store }
+type Service struct {
+	Store  *store.Store
+	Now    func() time.Time
+	Random func() float64
+	mu     sync.Mutex
+	active map[deliveryKey]context.CancelFunc
+	wake   chan struct{}
+}
 
 var (
 	namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -94,6 +103,8 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 	if err := Validate(op, q); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var reply any
 	err := s.Store.WriteTeam(ctx, scope, func(t *store.TeamTx) error {
 		b, err := t.Journal(user)
@@ -174,6 +185,12 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 	}
 	if errors.Is(err, store.ErrJournalIdentity) || errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrUnbound) {
 		err = failure.New(failure.Conflict, "archive identity changed", "select the intended --login and rerun `slack-cli inbox list`")
+	}
+	if err == nil && op != "list" && op != "get" {
+		if op == "reset" || op == "delete" {
+			s.cancelLocked(scope, user, q.Name)
+		}
+		s.signalLocked()
 	}
 	return reply, err
 }

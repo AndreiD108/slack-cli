@@ -116,11 +116,6 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	syncer := slacksync.NewSyncer(syncOpts)
 	sessions.Register("sync", syncer.Service)
-	if _, err := sessions.Reload(ctx); err != nil {
-		// Serve anyway: commands report the registry problem, and a reload
-		// after the human fixes it recovers without a restart.
-		opts.Log.Error("cannot load the login registry", "error", err)
-	}
 
 	mux := http.NewServeMux()
 	// A reload re-plans every running crawl: a changed sync setting (the
@@ -172,7 +167,17 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: searcher, Scope: scope}
 	content.Routes(mux)
-	inboxes := &httpapi.Inboxes{Route: sessions.Route, Service: &inbox.Service{Store: db}, Reads: reader, Scope: scope}
+	inboxService := &inbox.Service{Store: db}
+	sessions.RegisterLocal("inbox webhooks", func(ctx context.Context, rt *session.Runtime) error {
+		return inboxService.Run(ctx, rt.Scope(), rt.UserID(), func(ctx context.Context, batch *inbox.Batch) (wire.InboxBatch, error) {
+			items, freshness, err := reader.JournalEvents(ctx, scope(rt), batch.Start.JournalIdentity, batch.Entries)
+			return wire.InboxBatch{Items: items, Freshness: freshness}, err
+		})
+	})
+	if _, err := sessions.Reload(ctx); err != nil {
+		opts.Log.Error("cannot load the login registry", "error", err)
+	}
+	inboxes := &httpapi.Inboxes{Route: sessions.Route, Consented: sessions.Consented, Service: inboxService, Reads: reader, Scope: scope}
 	inboxes.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)

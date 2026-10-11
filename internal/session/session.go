@@ -41,13 +41,14 @@ type Manager struct {
 
 	reloadMu sync.Mutex // one reload at a time
 
-	mu       sync.Mutex
-	services []namedService
-	runtimes map[string]*Runtime
-	active   string
-	revision uint64
-	loadErr  error          // the last reload's failure; Login reports it
-	wg       sync.WaitGroup // registry writes after expiry
+	mu            sync.Mutex
+	services      []namedService
+	localServices []namedService
+	runtimes      map[string]*Runtime
+	active        string
+	revision      uint64
+	loadErr       error          // the last reload's failure; Login reports it
+	wg            sync.WaitGroup // registry writes after expiry
 }
 
 // New builds a Manager whose services live until base ends.
@@ -116,6 +117,7 @@ func (m *Manager) reloadLocked(ctx context.Context) (uint64, error) {
 		} else {
 			halting = append(halting, rt.halt())
 		}
+		rt.startLocal(m.base, m.localServices, m.serviceExit(rt))
 	}
 	for name, rt := range m.runtimes {
 		if !seen[name] {

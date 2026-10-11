@@ -32,7 +32,7 @@ func Require(v Verifier, loginOf func(*http.Request) string, next http.Handler) 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		code := Code(r)
 		if code == "" {
-			wire.WriteError(w, failure.New(failure.Consent, "this request changes Slack and carries no consent code",
+			wire.WriteError(w, failure.New(failure.Consent, "this request requires authorization and carries no consent code",
 				"ask the human for the consent code, then rerun with --consent-code <code>"))
 			return
 		}

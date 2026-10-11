@@ -19,7 +19,9 @@ archive_test.go             second user blocked until purge, re-login moves the 
 expiry_integration_test.go  (integration) invalid_auth from fakeslack expires login, Route answers auth
 http.go                     LoginOf header, consent Verify (1 s failure delay), Consented (verified scope pinned), Route
 http_test.go                Consented: missing/wrong code or unknown login refused before the body; verified generation passed
-runtime.go                  Runtime: Credentials, client, Scope, service start/halt (no overlap), expiry/blocked stop services
+local.go                    local service registration and lifecycle independent of Slack sync/expiry
+local_test.go               sync-off/expired delivery, cancellation drain and nonoverlapping restart
+runtime.go                  Runtime: Credentials, client, Scope, remote/local service drain; expiry stops remote jobs
 runtime_test.go             interleavings: expiry before start, stale rejection, slow workers, Close waits
 session.go                  Manager: Register services, Reload (restart on new generation), expire (one place), Login(s), Close
 session_test.go             lifecycle: enable/disable/expire/re-login/remove/close, stale rejection, Verify

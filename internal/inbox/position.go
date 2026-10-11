@@ -72,8 +72,14 @@ func item(v Inbox, b store.JournalBounds) wire.Inbox {
 	}
 	p := v.Position
 	p.Sequence = v.StartSequence
+	var webhook *wire.InboxWebhook
+	if v.Webhook != nil {
+		w := v.Webhook.InboxWebhook
+		webhook = &w
+	}
 	return wire.Inbox{
-		Name: v.Name, Generation: v.Generation, EventTypes: kinds, Cursor: Cursor(v.Position),
+		Webhook: webhook,
+		Name:    v.Name, Generation: v.Generation, EventTypes: kinds, Cursor: Cursor(v.Position),
 		Start:              wire.InboxStart{Mode: v.Start.Mode, RequestedAt: v.Start.RequestedAt, RequestedCursor: v.Start.RequestedCursor, EffectiveAt: v.Start.EffectiveAt, Cursor: Cursor(p), Adjustment: v.Start.Adjustment},
 		RecordingStartedAt: b.StartedAt, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastCollectedAt: v.LastCollectedAt, LastAcknowledgedAt: v.LastAcknowledgedAt,
 		PendingCount: v.PendingCount, DeliveryMode: v.DeliveryMode, DeliveryState: v.DeliveryState,

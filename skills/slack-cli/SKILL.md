@@ -185,7 +185,7 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
 ## Named inboxes
 
 Named inboxes track independent positions in this archive's permanent change journal. They are
-local subscriptions, not Slack's activity inbox or message folders, and need no consent code.
+local subscriptions, not Slack's activity inbox or message folders. Only webhook set needs consent.
 
 - `inbox create <name>` starts atomically after the current position. Use `--since <timestamp>` for
   replay, or `--cursor <cursor>` from another inbox in the same archive and team/user identity.
@@ -216,6 +216,28 @@ local subscriptions, not Slack's activity inbox or message folders, and need no 
 History starts at local recording and holds references to current message state, not reconstructed
 versions. It cannot include unseen changes. Subscriptions survive restart and same-user login
 renewal or renaming; explicit archive purge removes them and invalidates old cursors.
+
+### Webhook delivery
+
+Use `inbox webhook set <name> --url <https-url> --consent-code <code>` to approve
+one receiver. Optional `--bearer-file <path|->` reads a secret without returning it;
+set replaces all settings, including authentication. HTTP is allowed only on loopback.
+Default batching is 100 selected events or 30 seconds since the first selected event;
+`--batch-size` and `--max-wait` change these. No empty request is sent.
+
+The receiver gets a versioned JSON batch with `batch_id` and `ack_cursor`. It must
+process or durably accept the batch before returning 2xx JSON echoing that exact cursor.
+Delivery is at least once; deduplicate by batch_id. Retries keep the same serialized
+content across daemon restarts. Requests time out after 15 seconds; retries continue
+with jittered backoff capped at a 300-second base, honoring a longer Retry-After.
+
+`inbox webhook pause|resume <name>` retains the approved endpoint and pending work;
+`remove` returns to immediate CLI pull. A paused webhook still blocks CLI read/ack.
+Replacement/removal cancels the old request but cannot undo the receiver's effects.
+Local delivery continues with Slack sync off or credentials expired; removing the login,
+purging the archive, or stopping the daemon stops its worker. Inspect `inbox get` for
+`webhook.last_failure`, `attempt_count`, `next_retry_at` and `last_delivered_at`.
+Read `inbox webhook set --help` before setting up a receiver.
 
 ## Watch
 

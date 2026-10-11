@@ -33,6 +33,7 @@ migrations/                 numbered schema steps, embedded; append only
   0015_attempt_snapshots.sql immutable inspected draft content on mutation attempts
   0016_journal.sql           permanent change references, scoped recording starts and purge epochs
   0017_inboxes.sql           identity-bound subscription progress, selection, generations and operational state
+  0019_inbox_webhooks.sql    approved destination, encrypted bearer, frozen payload and retry state on inbox rows
   0018_inbox_batches.sql     frozen pending batches, selection and acknowledgement generations, durable ack receipts
 journal.go                  scoped positions, counts, bounded matching collection, retained pages, recording and wakeups
 journal_content.go          semantic message/attachment comparison; excludes derived thread state and file access metadata

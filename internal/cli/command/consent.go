@@ -12,7 +12,7 @@ import (
 // ConsentFlag is the flag every remote mutation requires.
 const ConsentFlag = "consent-code"
 
-// MutationAnnotation marks a command that changes Slack or removes a login.
+// MutationAnnotation marks a command that needs explicit human authorization.
 const MutationAnnotation = "slack-cli/mutation"
 
 // RequireConsent registers --consent-code on a mutation: a command that

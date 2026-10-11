@@ -36,19 +36,20 @@ type InboxStart struct {
 
 // Inbox is subscription state, not a collection of message copies.
 type Inbox struct {
-	Name               string     `json:"name"`
-	Generation         string     `json:"generation"`
-	EventTypes         []string   `json:"event_types"`
-	Cursor             string     `json:"cursor"`
-	Start              InboxStart `json:"start"`
-	RecordingStartedAt time.Time  `json:"recording_started_at"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	LastCollectedAt    *time.Time `json:"last_collected_at"`
-	LastAcknowledgedAt *time.Time `json:"last_acknowledged_at"`
-	PendingCount       int64      `json:"pending_count"`
-	DeliveryMode       string     `json:"delivery_mode"`
-	DeliveryState      string     `json:"delivery_state"`
+	Name               string        `json:"name"`
+	Generation         string        `json:"generation"`
+	EventTypes         []string      `json:"event_types"`
+	Cursor             string        `json:"cursor"`
+	Start              InboxStart    `json:"start"`
+	RecordingStartedAt time.Time     `json:"recording_started_at"`
+	CreatedAt          time.Time     `json:"created_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+	LastCollectedAt    *time.Time    `json:"last_collected_at"`
+	LastAcknowledgedAt *time.Time    `json:"last_acknowledged_at"`
+	PendingCount       int64         `json:"pending_count"`
+	DeliveryMode       string        `json:"delivery_mode"`
+	DeliveryState      string        `json:"delivery_state"`
+	Webhook            *InboxWebhook `json:"webhook,omitempty"`
 }
 
 // InboxReply returns one subscription.

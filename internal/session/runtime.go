@@ -24,19 +24,22 @@ type Runtime struct {
 	userID    string
 	client    *slackapi.Client
 
-	mu       sync.Mutex
-	session  slackapi.Session
-	consent  auth.ConsentVerifier
-	sync     bool
-	rescan   time.Duration
-	days     int64     // registry history days
-	floor    time.Time // registry history floor; zero without an anchor
-	expired  string    // Slack's rejection code; "" while the session works
-	blocked  error     // why the team's archive refuses this login; nil when bound
-	running  bool
-	stop     context.CancelFunc
-	done     chan struct{}
-	verifyMu sync.Mutex // serializes consent checks for this login
+	mu           sync.Mutex
+	session      slackapi.Session
+	consent      auth.ConsentVerifier
+	sync         bool
+	rescan       time.Duration
+	days         int64     // registry history days
+	floor        time.Time // registry history floor; zero without an anchor
+	expired      string    // Slack's rejection code; "" while the session works
+	blocked      error     // why the team's archive refuses this login; nil when bound
+	running      bool
+	stop         context.CancelFunc
+	done         chan struct{}
+	verifyMu     sync.Mutex // serializes consent checks for this login
+	localRunning bool
+	localStop    context.CancelFunc
+	localDone    chan struct{}
 }
 
 // Name is the login name.
@@ -175,7 +178,21 @@ func (r *Runtime) start(base context.Context, services []namedService, onExit fu
 func (r *Runtime) halt() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.haltLocked()
+	remote := r.haltLocked()
+	if r.localRunning {
+		r.localRunning = false
+		r.localStop()
+	}
+	local := r.localDone
+	done := make(chan struct{})
+	go func() {
+		<-remote
+		if local != nil {
+			<-local
+		}
+		close(done)
+	}()
+	return done
 }
 
 func (r *Runtime) haltLocked() <-chan struct{} {

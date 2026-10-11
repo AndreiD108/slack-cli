@@ -138,12 +138,16 @@ func decodeExact(s string, size int) ([]byte, error) {
 }
 
 func newGCM(machine MachineID, salt []byte) (cipher.AEAD, error) {
+	return purposeGCM(machine, salt, hkdfInfo)
+}
+
+func purposeGCM(machine MachineID, salt []byte, purpose string) (cipher.AEAD, error) {
 	appKey, err := hex.DecodeString(applicationKeyHex)
 	if err != nil {
 		return nil, err
 	}
 	secret := append(appKey, []byte("\x00"+machine.Source+"\x00"+machine.Value)...)
-	key, err := hkdf.Key(sha256.New, secret, salt, hkdfInfo, keySize)
+	key, err := hkdf.Key(sha256.New, secret, salt, purpose, keySize)
 	if err != nil {
 		return nil, err
 	}
