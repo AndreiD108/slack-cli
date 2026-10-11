@@ -83,8 +83,9 @@ func TestUsageErrors(t *testing.T) {
 func TestConsentCodeOnReadNamesTheFix(t *testing.T) {
 	r := run(t, denyAllDependencies(t), []string{"version", "--consent-code", "x"})
 	e := decodeError(t, r.stderr)
-	assert.Contains(t, e["message"], "does not change Slack")
-	assert.Equal(t, "rerun without --consent-code", e["next_step"])
+	assert.Equal(t, 2, r.code)
+	assert.Empty(t, r.stdout)
+	assert.Equal(t, "usage", e["class"])
 }
 
 func TestFullOnOtherCommandIsUsage(t *testing.T) {

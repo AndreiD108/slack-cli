@@ -16,6 +16,11 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 conversations.go     Open (DM/group DM, self-DM), SetMember (join/leave; private invisible once left)
 conversations_test.go open DM/self-DM/group DM (stored by im_open/mpim_open), join/leave/private leave, unreflected join
+drafts.go            ordinary version-bound draft create/edit/delete, private files, checked local application
+drafts_checks.go     expected revision, scheduled/terminal refusal, occupied composer, native-content read-back
+drafts_files.go      private upload stages on attempts, replay without disk reads, retained-upload error details
+drafts_test.go       private lifecycle, replay, preserved native content, human revisions, schedule races
+drafts_failures_test.go upload progress on failures, incomplete completion, uncertain read-back and wrong owner
 errors.go            Slack code → class, uncertain/conflict failures with attempt id and state, stored failure replay
 files.go             send with files: prepare (cap, --blocks/--broadcast refused), share ts via files.info polls, file check
 files_test.go        three-step order, reply with file, failures before Slack, not-sent vs uncertain, share never seen, replay

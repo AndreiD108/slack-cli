@@ -26,6 +26,7 @@ var notFoundCodes = map[string]string{
 	"users_not_found":   "check each member with `slack-cli members resolve <member>`",
 	"saved_not_found":   "list the login's Later items with `slack-cli saved list` or `slack-cli reminders list`",
 	"section_not_found": "list the login's sections with `slack-cli sections list`",
+	"draft_not_found":   "list the login's active drafts with `slack-cli drafts list`",
 }
 
 // unsupportedCodes are Slack errors meaning the method is not available to
@@ -53,8 +54,11 @@ func slackFailure(err error, l Login, op string) *failure.Error {
 		return auth.ExpiredError(l.Name, l.Workspace, inv.Code)
 	}
 	if errors.Is(err, slackapi.ErrSessionReplaced) {
-		return failure.New(failure.Conflict, fmt.Sprintf("login %q got a new session after this request was authorized; %s was not sent", l.Name, op),
-			"rerun the command with a consent code for the current session")
+		next := "rerun the command with a consent code for the current session"
+		if op == wire.OpDraftCreate || op == wire.OpDraftEdit || op == wire.OpDraftDelete {
+			next = "read the draft again, then use a fresh attempt id for the current session"
+		}
+		return failure.New(failure.Conflict, fmt.Sprintf("login %q got a new session after this request was authorized; %s was not sent", l.Name, op), next)
 	}
 	if se, ok := errors.AsType[*slackapi.SlackError](err); ok {
 		details := map[string]any{"slack_error": se.Code}
@@ -62,6 +66,10 @@ func slackFailure(err error, l Login, op string) *failure.Error {
 			details["unsupported"], details["slack_method"] = true, se.Method
 			return failure.New(failure.Remote, fmt.Sprintf("%s is unsupported: Slack refused %s for this login's session (%s)", op, se.Method, se.Code),
 				"nothing was changed; do this in the Slack client instead").WithDetails(details)
+		}
+		switch se.Code {
+		case "draft_has_conflict", "attached_draft_exists", "draft_update_invalid", "draft_delete_invalid", "draft_already_sent", "draft_already_deleted":
+			return failure.New(failure.Conflict, "Slack refused "+op+": "+se.Code, "read `slack-cli drafts list` and inspect the current draft before starting another attempt").WithDetails(details)
 		}
 		if next, ok := notFoundCodes[se.Code]; ok {
 			return failure.New(failure.NotFound, fmt.Sprintf("Slack refused %s: %s", op, se.Code), next).WithDetails(details)

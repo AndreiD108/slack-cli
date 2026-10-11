@@ -25,6 +25,7 @@ type Workspace struct {
 	clock    int64 // last ts handed out, in microseconds
 	files    fileState
 	personal personalState
+	drafts   map[string]SimDraft
 }
 
 // SimConversation describes one conversation of a Workspace.

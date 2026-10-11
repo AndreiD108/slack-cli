@@ -12,6 +12,7 @@ const (
 	ResourceSaved    = "saved"
 	ResourceMarkers  = "read_markers"
 	ResourceSections = "sections"
+	ResourceDrafts   = "drafts"
 )
 
 // ErrRefreshRaced refuses a refresh commit: an event or write changed the

@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -15,20 +17,30 @@ import (
 // smokeMethods are the Slack methods the smoke harness may call raw, to make
 // fixtures that no command makes yet.
 var smokeMethods = map[string]slackapi.Mode{
-	"conversations.create":    slackapi.Mutation,
-	"conversations.join":      slackapi.Mutation,
-	"conversations.leave":     slackapi.Mutation,
-	"conversations.archive":   slackapi.Mutation,
-	"conversations.unarchive": slackapi.Mutation,
-	"chat.postMessage":        slackapi.Mutation,
-	"chat.update":             slackapi.Mutation,
-	"chat.delete":             slackapi.Mutation,
-	"conversations.rename":    slackapi.Mutation,
-	"reactions.add":           slackapi.Mutation,
-	"reactions.remove":        slackapi.Mutation,
-	"files.delete":            slackapi.Mutation,
-	"conversations.history":   slackapi.Read,
-	"client.getWebSocketURL":  slackapi.Read,
+	"files.getUploadURLExternal":   slackapi.Read,
+	"files.completeUploadExternal": slackapi.Mutation,
+	"files.info":                   slackapi.Read,
+	"smoke.uploadBytes":            slackapi.Mutation,
+	"drafts.listActive":            slackapi.Read,
+	"drafts.list":                  slackapi.Read,
+	"drafts.info":                  slackapi.Read,
+	"drafts.create":                slackapi.Mutation,
+	"drafts.update":                slackapi.Mutation,
+	"drafts.delete":                slackapi.Mutation,
+	"conversations.create":         slackapi.Mutation,
+	"conversations.join":           slackapi.Mutation,
+	"conversations.leave":          slackapi.Mutation,
+	"conversations.archive":        slackapi.Mutation,
+	"conversations.unarchive":      slackapi.Mutation,
+	"chat.postMessage":             slackapi.Mutation,
+	"chat.update":                  slackapi.Mutation,
+	"chat.delete":                  slackapi.Mutation,
+	"conversations.rename":         slackapi.Mutation,
+	"reactions.add":                slackapi.Mutation,
+	"reactions.remove":             slackapi.Mutation,
+	"files.delete":                 slackapi.Mutation,
+	"conversations.history":        slackapi.Read,
+	"client.getWebSocketURL":       slackapi.Read,
 }
 
 // SmokeFeed is the smoke side of the logins' live feeds.
@@ -70,8 +82,20 @@ func smokeCall(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
 	for k, v := range req.Params {
 		params.Set(k, v)
 	}
+	if req.Method == "smoke.uploadBytes" {
+		content := req.Params["content"]
+		if err := rt.Client().UploadBytes(r.Context(), req.Params["url"], req.Params["filename"], strings.NewReader(content), int64(len(content))); err != nil {
+			wire.WriteError(w, err)
+			return
+		}
+		wire.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	raw, err := rt.Client().Call(r.Context(), req.Method, mode, params)
 	if err != nil {
+		if se, ok := errors.AsType[*slackapi.SlackError](err); ok {
+			err = failure.New(failure.Remote, "Slack refused "+req.Method+": "+se.Code, "check the smoke fixture parameters and required capability")
+		}
 		wire.WriteError(w, err)
 		return
 	}

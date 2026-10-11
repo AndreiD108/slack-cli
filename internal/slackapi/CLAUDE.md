@@ -19,6 +19,7 @@ client_test.go                request shape, host allowlist, error mapping, rota
 errors.go                     SlackError, SessionInvalidError (ErrSessionInvalid), ErrSessionReplaced, RateLimited, Transport, Ambiguous
 helpers_test.go               fake clock, scripted RoundTripper, test client
 integration_test.go           (integration) wrappers over fakeslack fixtures, shared 429 backoff, resets, mutations
+methods_drafts.go             native drafts, paged list/info, send-once create/update/delete, same-precision version fence
 methods_boot.go               auth.test, client.userBoot, client.counts
 methods_files.go              files.getUploadURLExternal, completeUploadExternal (once), files.info; FileObject shares
 methods_conversations.go      conversations.list/history/replies/members, page iterators, HistoryLimit=999

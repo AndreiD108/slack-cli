@@ -9,6 +9,7 @@ const (
 	ScopeSaved         = "saved"         // the login's Later list, reminders included
 	ScopeReadMarkers   = "read_markers"  // the login's read markers
 	ScopeSections      = "sections"      // the login's sidebar sections
+	ScopeDrafts        = "drafts"        // ordinary and scheduled unpublished drafts
 )
 
 // Freshness states. Only the conversation and thread scopes use gap and

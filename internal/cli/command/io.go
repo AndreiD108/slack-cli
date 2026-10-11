@@ -31,7 +31,7 @@ with class auth and names ` + "`slack-cli auth login <workspace>`" + `.
 
 freshness: one block per scope the reply answers from.
   scope            conversation, thread, conversations, members, saved,
-                   read_markers, or sections
+                   read_markers, sections, or drafts
   state            current: matches Slack and live updates are applied;
                    hydrating: history still being fetched; stale: may have
                    changed since last refreshed (live feed off or down);
@@ -57,6 +57,10 @@ freshness: one block per scope the reply answers from.
                    members) or resource (saved, read_markers, sections) from
                    Slack started; current only when it started while the
                    live feed was up
+Draft freshness: polls every 30 seconds. current means a complete recent
+poll while connected; hydrating means the first poll is in progress; stale
+means incomplete, overdue, failed, or disconnected. A local write does not
+make the whole draft listing current. listed_at is the full poll start.
 "No match" in a scope that is not current can mean "not stored yet".`
 
 // WritesHelp ends every mutation leaf's help; a group adds what
@@ -86,6 +90,11 @@ const WriteTimeout = 2 * time.Minute
 // WriteFlags registers the consent code and --attempt-id on a mutation.
 func WriteFlags(cmd *cobra.Command) *string {
 	RequireConsent(cmd)
+	return AttemptFlag(cmd)
+}
+
+// AttemptFlag registers replay protection without granting a consent exemption.
+func AttemptFlag(cmd *cobra.Command) *string {
 	return cmd.Flags().String("attempt-id", "", "reuse an earlier attempt's id to get its recorded outcome; default a new id")
 }
 

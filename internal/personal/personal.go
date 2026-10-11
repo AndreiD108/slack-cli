@@ -14,10 +14,11 @@ const (
 	Saved    = wire.ScopeSaved
 	Markers  = wire.ScopeReadMarkers
 	Sections = wire.ScopeSections
+	Drafts   = wire.ScopeDrafts
 )
 
 // Resources lists every resource in refresh order.
-var Resources = []string{Saved, Markers, Sections}
+var Resources = []string{Saved, Markers, Sections, Drafts}
 
 // Event kinds Slack sends for the resources.
 const (
@@ -36,6 +37,7 @@ const (
 )
 
 var resourceOf = map[string]string{
+	"draft_create": Drafts, "draft_update": Drafts, "draft_delete": Drafts, "draft_send": Drafts,
 	KindSavedAdded: Saved, KindSavedUpdated: Saved, KindSavedDeleted: Saved,
 	KindChannelMarked: Markers, KindGroupMarked: Markers, KindIMMarked: Markers, KindMPIMMarked: Markers,
 	KindThreadMarked:    Markers,
@@ -49,6 +51,10 @@ func ResourceOf(kind string) string { return resourceOf[kind] }
 // Register adds a handler for every resource event kind. The handlers
 // publish nothing: these resources are not watchable.
 func Register(r *apply.Registry) {
+	r.Register(KindDraftObserved, draftObserved)
+	for _, kind := range []string{"draft_create", "draft_update", "draft_delete", "draft_send"} {
+		r.Register(kind, draftChanged)
+	}
 	for _, k := range []string{KindSavedAdded, KindSavedUpdated, KindSavedDeleted} {
 		r.Register(k, savedEvent)
 	}

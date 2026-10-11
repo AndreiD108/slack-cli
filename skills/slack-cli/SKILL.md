@@ -1,6 +1,6 @@
 ---
 name: slack-cli
-description: Read, search, and act in Slack through the `slack-cli` command — find messages, read channels, DMs, and threads, reply, send, react, edit or delete with the human's consent code, download or upload attachments, watch a channel or thread live, and manage saved items, reminders, read state, and sidebar sections. Use when the user asks about Slack content or wants something done in Slack ("what did Ana say about the release in Slack", "reply in that thread", "watch #deploys for replies"). Not for writing Slack apps, bots, or Slack API code.
+description: Read, search, and act in Slack through the `slack-cli` command — find messages, read channels, DMs, and threads, reply, send, react, edit or delete with the human's consent code, download or upload attachments, watch a channel or thread live, manage unpublished drafts without consent, and manage saved items, reminders, read state, and sidebar sections. Use when the user asks about Slack content or wants something done in Slack ("what did Ana say about the release in Slack", "reply in that thread", "watch #deploys for replies"). Not for writing Slack apps, bots, or Slack API code.
 ---
 
 # slack-cli
@@ -15,7 +15,7 @@ daemon. This skill is the map and the rules.
 ## Ground rules
 
 - **Reads are local.** `search`, `messages`, `threads`, `conversations`, `members`, `saved`,
-  `reminders list`, and `sections list` answer from the archive, never from Slack, and never wait for
+  `reminders list`, `sections list`, and `drafts list|get` answer from the archive, never from Slack, and never wait for
   sync. There is no "fetch live" flag and no "sync now" command; sync runs on its own.
 - **The archive grows toward full history but is never guaranteed complete.** Every read reply
   carries `freshness`; read it before you tell the user something does not exist (see Trusting a
@@ -105,8 +105,9 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
 
 ## Writes and the consent code
 
-Every command that changes Slack needs `--consent-code <code>`. Only the human knows the code; each
-login has its own.
+Commands that change Slack need `--consent-code <code>`, except ordinary `drafts create|edit|delete`.
+That exception never permits publication, scheduling, or file sharing. Only the human knows the code;
+each login has its own.
 
 - Ask the human for the code when you first need to write. Use it only for the writes the human
   asked for. Never write it to a file, a note, or memory, and never guess one.
@@ -114,13 +115,14 @@ login has its own.
 - Each write is recorded as an attempt before it is sent, sent once, then read back from Slack.
   A success reply carries `attempt_id`.
 - A failure carries `details.attempt_id` and `details.attempt_state`:
-  - `failed`: Slack did not apply it. Fix the cause that `next_step` names, then you may run it again.
+  - `failed`: the requested write did not complete. Fix the cause that `next_step` names before a new
+    attempt. Draft failures can retain private uploads; inspect their IDs first.
   - `uncertain` or `unknown`: Slack may have applied it. **Do not run the write again.** Do the check
     `next_step` names (a read, or `slack-cli attempts get <attempt_id>`) first.
 - `--attempt-id <id>` with an earlier attempt's id returns that attempt's recorded outcome and never
   sends again. Rerunning without it is a new write: a second message, a second reply.
-- Class `conflict` on a write: Slack accepted it, but the read-back disagrees; `details.observed`
-  holds what Slack has.
+- Class `conflict` on a write: a revision or destination changed, or the read-back disagrees.
+  `details.observed`, when present, holds what Slack has. Review before a new attempt.
 - A reply with `local_pending: true`: Slack has the change, the archive does not yet. Reads catch up
   through sync; do not repeat the write.
 
@@ -210,6 +212,26 @@ and read its stdout line by line; it never exits on its own while the feed is he
   caption; `--file-title` sets titles by position. Not with `--blocks` or `--broadcast`. The upload is
   a write, so it needs the consent code. The reply's `files` holds the new file ids.
 
+## Drafts
+
+- `drafts list` and `drafts get <id>` read ordinary and scheduled drafts locally. Carry `id` and the
+  exact `version` into edits and deletes. `state` distinguishes ordinary from scheduled;
+  `scheduled_at` is the publication time. Scheduled edit/delete is refused here.
+- `drafts create <conversation>` uses an empty composer. An existing human or CLI draft makes it
+  conflict; inspect that draft instead. `--thread-ts` selects a reply, with optional `--broadcast`.
+- `drafts edit <id> --version <version>` replaces text with `--text` (Slack mrkdwn) or native rich text
+  with `--blocks` (JSON file or `-` stdin). Omitted content, formatting, destination, and files stay
+  unchanged. A concurrent human change causes conflict, not an overwrite.
+- `--file` adds private attachments; `--file-title` sets titles by position. `--remove-file <id>`
+  detaches a reference. `drafts delete <id> --version <version>` removes the ordinary draft. Neither
+  operation deletes Slack files. Draft management never posts or shares a file.
+- The `drafts` freshness scope uses 30-second polls: `current` is a recent complete poll while
+  connected, `hydrating` is the first poll in progress, and `stale` is incomplete, overdue, failed,
+  or disconnected. Draft text is absent from message search and watch events.
+- Ordinary draft writes need no consent code but still use durable attempts. Reuse the same
+  `--attempt-id` to replay without uploading again; `attempts get` retains private upload IDs and
+  their stages after failures. A `local_pending` draft reply can be replayed to retry local storage.
+
 ## Saved items, reminders, read state, sections
 
 Each group's `--help` describes its ids and fields. What surprises agents:
@@ -242,9 +264,9 @@ Every failure has `next_step`; do it. By class:
 
 These do not exist in this version; do not search the help for them:
 
-- Canvases, Lists, pins, bookmarks, tabs, drafts, followed threads, favorites, custom emoji lists.
+- Canvases, Lists, pins, bookmarks, tabs, followed threads, favorites, custom emoji lists.
 - File listing, sharing, or deleting beyond send and reply attachments; clips.
-- Scheduled messages, forwarding or sharing messages, mentions or activity inbox queries.
+- Publishing or changing scheduled drafts; forwarding or sharing messages; mentions or activity inbox queries.
 - Your own profile, status, presence, or do-not-disturb; user groups.
 - Workflows, slash commands, shortcuts, message actions, huddles and calls, Slack AI features.
 - Workspace administration, app installation, OAuth, and raw Slack API calls.

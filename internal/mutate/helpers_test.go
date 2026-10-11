@@ -77,6 +77,7 @@ func newFixture(t *testing.T) *fixture {
 	srv.ServeWrites(ws)
 	srv.ServeFiles(ws)
 	srv.ServePersonal(ws)
+	srv.ServeDrafts(ws)
 
 	f := &fixture{t: t, st: st, ws: ws, srv: srv}
 	f.gen.Store(1)

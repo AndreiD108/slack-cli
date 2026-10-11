@@ -82,6 +82,19 @@ func (c *Client) CompleteUpload(ctx context.Context, p CompleteParams) ([]FileOb
 	return out.Files, err
 }
 
+// CompletePrivateUpload completes uploaded files without sharing them.
+func (c *Client) CompletePrivateUpload(ctx context.Context, files []UploadedFile) ([]FileObject, error) {
+	raw, err := json.Marshal(files)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Files []FileObject `json:"files"`
+	}
+	_, err = c.mutateInto(ctx, "files.completeUploadExternal", url.Values{"files": {string(raw)}}, &out)
+	return out.Files, err
+}
+
 // FileInfo reads one file's metadata with files.info.
 func (c *Client) FileInfo(ctx context.Context, id string) (FileObject, error) {
 	var out struct {

@@ -39,7 +39,7 @@ func (u *personalUnit) Step(ctx context.Context) (bool, error) {
 	done, err := u.r.Step(ctx, c.login.Client(), func(ctx context.Context, fn func(*store.TeamTx) error) error {
 		return c.write(ctx, fn)
 	})
-	if _, refused := errors.AsType[*slackapi.SlackError](err); refused && !errors.Is(err, slackapi.ErrSessionInvalid) {
+	if se, refused := errors.AsType[*slackapi.SlackError](err); refused && (u.resource != personal.Drafts || se.Code == "unknown_method" || se.Code == "not_allowed_token_type") && !errors.Is(err, slackapi.ErrSessionInvalid) {
 		c.log.Warn("organization resource unavailable; not refreshed again this run", "resource", u.resource, "error", err)
 		c.mu.Lock()
 		c.unavailable[u.resource] = true
@@ -52,6 +52,9 @@ func (u *personalUnit) Step(ctx context.Context) (bool, error) {
 	if err == nil {
 		c.mu.Lock()
 		c.refreshedAt[u.resource] = u.started
+		if u.resource == personal.Drafts {
+			c.refreshedAt[u.resource] = c.now()
+		}
 		if mark, ok := c.dirty[u.resource]; ok && mark.Before(u.started) {
 			delete(c.dirty, u.resource)
 		}
@@ -73,7 +76,11 @@ func (c *crawl) planPersonal() ([]Unit, time.Time) {
 			continue
 		}
 		at, ok := c.refreshedAt[res]
-		due := at.Add(PersonalRefresh)
+		period := PersonalRefresh
+		if res == personal.Drafts {
+			period = personal.DraftRefreshInterval
+		}
+		due := at.Add(period)
 		refreshedLive := !c.live || !at.Before(c.liveSince)
 		if ok && !c.stale[res] && refreshedLive && c.now().Before(due) {
 			if wake.IsZero() || due.Before(wake) {
@@ -82,10 +89,10 @@ func (c *crawl) planPersonal() ([]Unit, time.Time) {
 			continue
 		}
 		class := ClassRefresh
-		if !ok {
+		if !ok || res == personal.Drafts {
 			class = ClassBootstrap
 		}
-		units = append(units, &personalUnit{c: c, resource: res, class: class, r: personal.NewRefresher(res)})
+		units = append(units, &personalUnit{c: c, resource: res, class: class, r: personal.NewRefresher(res, c.login.UserID())})
 	}
 	return units, wake
 }

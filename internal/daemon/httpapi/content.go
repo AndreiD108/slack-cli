@@ -97,6 +97,7 @@ func (c *Content) Routes(mux *http.ServeMux) {
 		return c.Search.Search(ctx, s, q)
 	}))
 	c.personalRoutes(mux)
+	c.draftRoutes(mux)
 }
 
 // setMonitoring stores the login's monitoring override for one conversation

@@ -159,6 +159,14 @@ type Attempt struct {
 	Result    json.RawMessage `json:"result,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	Uploads   []AttemptUpload `json:"uploads,omitempty"`
+}
+
+// AttemptUpload reports the last confirmed stage of a private file upload.
+type AttemptUpload struct {
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	Stage string `json:"stage"` // allocated, uploaded, completed; later steps may be uncertain
 }
 
 // AttemptReply is the reply to attempts get.

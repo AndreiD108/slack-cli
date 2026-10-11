@@ -96,6 +96,12 @@ func fill(t *testing.T, s *Store, team string) {
 		if err := tx.AddSectionChannels("S1", []string{"C1"}); err != nil {
 			return err
 		}
+		if err := tx.UpsertDraft(Draft{ID: "Dr1", UserID: "U1", Version: "1.000001", ObservedAt: tx.now, Present: true}); err != nil {
+			return err
+		}
+		if err := tx.BeginDraftRefresh("U1", tx.now); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			"INSERT INTO gaps (team_id, scope, reason, opened_at) VALUES (?, 'feed', 'test', 0)",
 			`INSERT INTO chunks (team_id, conversation_id, container, container_key, ordinal, conversation_kind, tier,

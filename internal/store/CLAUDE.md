@@ -29,6 +29,11 @@ migrations/                 numbered schema steps, embedded; append only
   0011_drop_message_raw.sql after the Go backfill: drop backfill_progress, DROP COLUMN raw and blocks
   0012_gap_repaired.sql   gaps.repaired_at (null on a closed disconnect gap: repair owed) + partial index
   0013_message_enumeration.sql  partial indexes for live messages ordered by team/timestamp and team/author/timestamp
+  0014_drafts.sql           draft content and absence fences, polling status, attempt upload progress
+drafts_repo.go              native draft snapshots, active paging, terminal/absence observation fences
+drafts_repo_test.go         complete-snapshot fence rejects delayed unseen-ID replay, user scope and later observations
+drafts_refresh.go           durable draft polling state: start, stale, complete-list timestamp
+attempt_uploads.go          private file IDs and confirmed upload stages retained on each attempt
 enumerate_repo.go           ListMessages: cross-conversation filters, ts/conversation keyset, replies included
 enumerate_repo_test.go      all-scope defaults, intersections, timestamp ties, tombstones, reply timestamps
 attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt

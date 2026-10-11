@@ -150,8 +150,10 @@ func (w *Workspace) completeUpload(r Request) any {
 	if n := w.files.shareOnly; n > 0 && len(files) > n {
 		files = files[:n]
 	}
+	private := !r.Form.Has("channel_id")
 	c := w.find(r.Form.Get("channel_id"))
 	switch {
+	case private:
 	case c == nil || !c.visible():
 		return map[string]any{"ok": false, "error": "channel_not_found"}
 	case !c.member():
@@ -173,7 +175,9 @@ func (w *Workspace) completeUpload(r Request) any {
 		m.Files = append(m.Files, *f)
 	}
 	thread := r.Form.Get("thread_ts")
-	if thread == "" {
+	if private {
+		// Completion without a destination leaves the file unpublished.
+	} else if thread == "" {
 		c.messages = append(c.messages, &simMsg{SimMessage: m})
 	} else {
 		i := slices.IndexFunc(c.messages, func(p *simMsg) bool { return p.TS == thread })
@@ -185,7 +189,11 @@ func (w *Workspace) completeUpload(r Request) any {
 	out := make([]any, len(m.Files))
 	for i, f := range m.Files {
 		delete(w.files.pending, f.ID)
-		w.files.shared[f.ID] = &sharedFile{SimFile: f, channel: c.ID, ts: m.TS, threadTS: thread, public: c.Kind == "channel"}
+		stored := &sharedFile{SimFile: f}
+		if !private {
+			stored.channel, stored.ts, stored.threadTS, stored.public = c.ID, m.TS, thread, c.Kind == "channel"
+		}
+		w.files.shared[f.ID] = stored
 		o := f.object()
 		o["shares"] = map[string]any{}
 		out[i] = o
@@ -201,7 +209,7 @@ func (w *Workspace) fileInfo(r Request) any {
 	f.infoCalls++
 	o := f.object()
 	o["shares"] = map[string]any{}
-	if f.infoCalls > w.files.shareDelay {
+	if f.channel != "" && f.infoCalls > w.files.shareDelay {
 		share := map[string]any{"ts": f.ts}
 		if f.threadTS != "" {
 			share["thread_ts"] = f.threadTS

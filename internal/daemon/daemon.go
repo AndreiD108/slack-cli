@@ -160,7 +160,7 @@ func Run(ctx context.Context, opts Options) error {
 	scope := func(rt *session.Runtime) reads.Scope {
 		st := syncer.ReadState(rt)
 		return reads.Scope{
-			TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
+			Login: rt.Name(), UserID: rt.UserID(), TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
 			HistoryFloor: rt.HistoryFloor(),
 		}
@@ -178,6 +178,8 @@ func Run(ctx context.Context, opts Options) error {
 		Mutator: &mutate.Mutator{Store: db, Reads: reader, Applier: applier, Log: opts.Log, UploadLimit: uploadLimit},
 	}
 	mutations.Routes(mux)
+	drafts := &httpapi.Drafts{Route: sessions.Route, Scope: scope, Mutator: mutations.Mutator}
+	drafts.Routes(mux)
 	files := &httpapi.Files{Route: sessions.Route, Store: db}
 	files.Routes(mux)
 	if smoke {

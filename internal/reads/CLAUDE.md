@@ -15,6 +15,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members, monitoring
 directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
+drafts.go            local draft list/get, native content rendering, identity-bound cursors, 30-second polling freshness
+drafts_test.go       poll freshness, scheduled rendering, unopened DM destination, identity-bound paging
 enumerate.go         messages list: author resolution, identity/filter cursor, ordered enrichment, all-scope freshness
 enumerate_test.go    paging, cursor fences, unknown authors, rendering, freshness, concurrent conversation creation/join
 fold.go              SummarizeFreshness: conservative shared fold of no-result conversation blocks

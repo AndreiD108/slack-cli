@@ -40,6 +40,7 @@ internal/                application packages
     download.go          Save: temp file beside target, link into place (never replaces), sign-in HTML detection, safe names
     fetch.go             Fetch: file id → stored shares → download URL; failure mapping, auth.test probe on sign-in page
     upload.go            Prepare (abs, regular, non-empty, size cap, titles), Share: upload URL + bytes per file, one completion
+    private.go           private uploads: record ID before bytes, stage ledger, complete without sharing; never delete files
   auth/                  encrypted login registry and `auth login` ceremony — see internal/auth/CLAUDE.md
   bus/                   in-daemon event bus for watchers
     bus.go               Event (kind, login, team, user, conversation, thread, ts, payload), Subscribe, Publish, Len
@@ -71,6 +72,8 @@ internal/                application packages
     attachments_test.go  one fixture attachment per kind (fakeslack testdata/attachments.json), edge cases
     blocks.go            FlattenBlocks: header/section/context/rich text → mrkdwn lines; users, channels, links as tokens
     blocks_test.go       every block and rich text element renders; non-text elements leave nothing
+    draft_blocks.go      Slack mrkdwn to native editable rich text: styles, references, links, code, quotes, lists
+    draft_blocks_test.go native styles, references, lists, quotes, code, literal markers
     measure_test.go      (build tag measure) references equal before/after the fold over a sample of the archive copy; decode cost per row
     message.go           Content, Message(raw), BotName (profile name, else username), AttachmentsJSON/DecodeAttachments
     message_test.go      content from a bot message, username fallback, junk JSON, attachments column round trip
@@ -82,6 +85,9 @@ internal/                application packages
     output_test.go       byte-exact document/stream shapes, flush per line
     stream.go            StreamWriter: flushed NDJSON {"kind",...} records; Forward passes a daemon record through
   personal/              the login's organization resources: Later (saved + reminders), read markers, sidebar sections
+    drafts.go            owned native draft conversion, ordered local observations, native events mark polls stale; no bus events
+    drafts_refresh.go    bounded draft pagination, atomic complete replacement, incomplete/error freshness, raced restart
+    drafts_refresh_test.go incomplete lists retain rows, complete absence, raced restart, identity refusal
     convert.go           Slack Later item → row (reminder text flattened from rich text), section → row (truncated by page cursor)
     handlers.go          apply handlers: saved_*, *_marked, thread_marked, section upsert/delete, section channels (unknown → Refresh)
     personal.go          resource names (= freshness scopes), event kinds, ResourceOf, Register
@@ -155,7 +161,7 @@ tools.go                 build-tag import pins for vendored deps
 - Failure: stdout empty (a stream keeps its records so far), one `{"error":{"class","message","next_step","details"?}}` line on stderr. `failure.New` panics on an empty next step; next_step names the command or action that resolves it.
 - Reads answer from the local store only, never Slack, and never wait for sync. Every reply that relies on local state
   carries `freshness`: an array with one `wire.Freshness` block per scope (`conversation`, `thread`, `conversations`,
-  `members`, `saved`, `read_markers`, `sections`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
+  `members`, `saved`, `read_markers`, `sections`, `drafts`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
   (current|hydrating|stale|gap|partial), `reason` (partial: left_private|not_member|plan_limit), `oldest_ts`,
   `older_remaining`, `newest_ts`, `reconciled_at`, `gap_pending`, `partial_by_design`,
   `rescanned_at`, `replies_pending`, `listed_at`, `count` (search and messages list: a block summarizing `count` conversations without a result). Build blocks in `internal/reads`; agent-facing meanings live in
@@ -165,7 +171,8 @@ tools.go                 build-tag import pins for vendored deps
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
 - `--format json|prose` is global, default json; a command opts into prose with `output.ProseAnnotation`, others reject it as usage.
 - Mutations and `auth remove` register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
-  The daemon checks the code (a missing one included) before it reads the body.
+  Only ordinary `drafts create/edit/delete` are exempt: no publication, scheduling, or file sharing. They still use durable attempts.
+  Consented routes check the code (a missing one included) before reading the body.
 - Mutations go through `internal/mutate` and carry an attempt id (`--attempt-id`, default fresh); a reused id replays the
   recorded outcome. Failures carry `details.attempt_id` and `attempt_state` (failed|uncertain|unknown); uncertain and
   unknown name `attempts get <id>` and forbid a blind rerun. A read-back that contradicts the write is `conflict` with
@@ -179,9 +186,9 @@ tools.go                 build-tag import pins for vendored deps
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 25 (messages list route with identity/filter-bound enumeration cursors).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 26 (draft reads, consent-free ordinary draft writes, draft freshness and private upload attempt records).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
-- New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`.
+- New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.
 
 ## Slack HTTP contract

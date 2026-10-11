@@ -37,7 +37,7 @@ func IsMutation(cmd *cobra.Command) bool {
 func FlagError(cmd *cobra.Command, err error) error {
 	if !IsMutation(cmd) && strings.Contains(err.Error(), "--"+ConsentFlag) {
 		return failure.New(failure.Usage,
-			fmt.Sprintf("%s does not change Slack; only commands that do take --%s", cmd.CommandPath(), ConsentFlag),
+			fmt.Sprintf("%s does not accept --%s", cmd.CommandPath(), ConsentFlag),
 			fmt.Sprintf("rerun without --%s", ConsentFlag))
 	}
 	if !AcceptsFull(cmd) && strings.Contains(err.Error(), "--"+FullFlag) {

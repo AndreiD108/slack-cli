@@ -35,8 +35,8 @@ live_integration_test.go      (integration) fake socket: live events, drop, Slac
 repair_integration_test.go    (integration) fake socket: old edits/deletes/reactions/replies and a followed-thread reply while down, repaired after reconnect
 membership.go                 conversations listing (start time); refresh: hourly, unknown id, feed live after listing; group DM members
 membership_test.go            relist after the feed goes live, group DM members read once
-personal.go                   personal/<resource> units: bootstrap first, refresh when stale/after live/hourly; refused → skipped
-personal_test.go              first run refreshes all, stale/live/age plans refresh class, refused resource not retried
+personal.go                   personal units: hourly refresh; drafts every 30 s at bootstrap priority, transient errors retry
+personal_test.go              first/stale/live/age refreshes; draft poll timing, history priority and transient retries
 progress.go                   `sync progress` log lines per login: on a settled phase change and every 5 min while pending; statusAttrs (ETA, msg rate)
 progress_integration_test.go  (integration) first crawl over fakeslack: a line per phase, idle last; window ETA and message rate while pending
 progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs

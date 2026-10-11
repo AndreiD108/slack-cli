@@ -37,6 +37,7 @@ type Attempt struct {
 	Slack     json.RawMessage // summary of Slack's reply; nil before one arrived
 	Outcome   json.RawMessage // the reply or error served for a final state
 	Local     json.RawMessage // confirmed: local-store events not applied yet; nil when none
+	Uploads   []AttemptUpload
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -125,18 +126,21 @@ func (s *Store) Attempt(ctx context.Context, id string) (Attempt, error) {
 	return a, err
 }
 
-const attemptSelect = `SELECT id, team_id, login, operation, target, state, slack, outcome, local, created_at, updated_at FROM attempts`
+const attemptSelect = `SELECT id, team_id, login, operation, target, state, slack, outcome, local, created_at, updated_at, uploads FROM attempts`
 
 func scanAttempt(row *sql.Row) (Attempt, error) {
 	var a Attempt
-	var target string
+	var target, uploads string
 	var slack, outcome, local sql.NullString
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.TeamID, &a.Login, &a.Operation, &target, &a.State, &slack, &outcome, &local, &created, &updated); err != nil {
+	if err := row.Scan(&a.ID, &a.TeamID, &a.Login, &a.Operation, &target, &a.State, &slack, &outcome, &local, &created, &updated, &uploads); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Attempt{}, err
 		}
 		return Attempt{}, fmt.Errorf("read attempt: %w", err)
+	}
+	if err := json.Unmarshal([]byte(uploads), &a.Uploads); err != nil {
+		return Attempt{}, fmt.Errorf("read attempt uploads: %w", err)
 	}
 	a.Target = json.RawMessage(target)
 	if slack.Valid {

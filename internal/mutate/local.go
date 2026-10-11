@@ -6,6 +6,7 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
@@ -30,6 +31,7 @@ func (m *Mutator) applyLocal(ctx context.Context, l Login, events []apply.Event)
 var retryable = map[string]bool{
 	apply.KindMessage: true, apply.KindMessageChanged: true, apply.KindMessageDeleted: true,
 	"im_open": true, "mpim_open": true,
+	personal.KindDraftObserved: true,
 }
 
 // confirm records a checked write as confirmed with the outcome it serves,

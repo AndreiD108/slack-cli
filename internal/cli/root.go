@@ -15,6 +15,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/cli/auth"
 	"github.com/AndreiD108/slack-cli/internal/cli/command"
 	"github.com/AndreiD108/slack-cli/internal/cli/content"
+	"github.com/AndreiD108/slack-cli/internal/cli/drafts"
 	"github.com/AndreiD108/slack-cli/internal/cli/files"
 	"github.com/AndreiD108/slack-cli/internal/cli/personal"
 	"github.com/AndreiD108/slack-cli/internal/cli/search"
@@ -82,6 +83,8 @@ Output contract:
 Commands act for the active login; --login <name> picks another
 (` + "`slack-cli auth list`" + ` shows the names). Commands that change Slack, and
 ` + "`auth remove`" + `, require that login's --consent-code; ask the human for it.
+Ordinary drafts create/edit/delete are exempt: they never publish or share
+files. Scheduled changes and publication are not part of that exception.
 Help never authenticates, starts the daemon, creates files, or uses the network.`
 
 // NewRoot builds the command tree.
@@ -124,6 +127,7 @@ func NewRoot(opts Options) *cobra.Command {
 	)
 	root.AddCommand(content.NewGroups(content.Deps{Daemon: opts.Deps.Daemon})...)
 	root.AddCommand(files.NewGroup(files.Deps{Daemon: opts.Deps.Daemon}))
+	root.AddCommand(drafts.NewGroup(drafts.Deps{Daemon: opts.Deps.Daemon}))
 	root.AddCommand(personal.NewGroups(personal.Deps{Daemon: opts.Deps.Daemon})...)
 	root.AddCommand(watch.NewCommand(watch.Deps{Daemon: opts.Deps.Daemon}))
 	root.AddCommand(search.NewCommand(search.Deps{Daemon: opts.Deps.Daemon}))

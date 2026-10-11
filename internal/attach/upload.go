@@ -86,7 +86,7 @@ func Share(ctx context.Context, c *slackapi.Client, files []File, dest Destinati
 	uploaded := make([]slackapi.UploadedFile, len(files))
 	ids = make([]string, len(files))
 	for i, f := range files {
-		id, err := upload(ctx, c, f)
+		id, err := upload(ctx, c, f, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -99,7 +99,7 @@ func Share(ctx context.Context, c *slackapi.Client, files []File, dest Destinati
 	return ids, completed, err
 }
 
-func upload(ctx context.Context, c *slackapi.Client, f File) (string, error) {
+func upload(ctx context.Context, c *slackapi.Client, f File, allocated func(string) error) (string, error) {
 	r, err := os.Open(f.Path)
 	if err != nil {
 		return "", failure.New(failure.Usage, fmt.Sprintf("cannot read --file %s: %v", f.Path, pathError(err)), "pass a readable file")
@@ -113,6 +113,11 @@ func upload(ctx context.Context, c *slackapi.Client, f File) (string, error) {
 	ticket, err := c.UploadURL(ctx, f.Name(), f.Size)
 	if err != nil {
 		return "", err
+	}
+	if allocated != nil {
+		if err := allocated(ticket.FileID); err != nil {
+			return "", err
+		}
 	}
 	if err := c.UploadBytes(ctx, ticket.URL, f.Name(), r, f.Size); err != nil {
 		return "", err

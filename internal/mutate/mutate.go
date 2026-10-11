@@ -189,6 +189,7 @@ func (m *Mutator) sendFailed(ctx context.Context, l Login, id string, op operati
 
 // fail records f as the attempt's outcome in state and returns it.
 func (m *Mutator) fail(ctx context.Context, l Login, id string, state store.AttemptState, slack json.RawMessage, f *failure.Error) error {
+	f = m.withUploadProgress(ctx, id, f)
 	body, err := json.Marshal(wire.ErrorBody{Class: f.Class, Message: f.Message, NextStep: f.NextStep, Details: f.Details})
 	if err != nil {
 		return err

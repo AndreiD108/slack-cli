@@ -21,6 +21,7 @@ client/              CLI side: Do (30 s or Call.Timeout), Stream (NDJSON, no tim
   errors.go          transport/reply failures → daemon class with start/restart next step; ErrUnanswered (maybe delivered)
 wire/                every type that crosses the socket; one file per endpoint group
   daemon.go          health and reload paths and replies (health vector block), login header
+  drafts.go          local draft reads, ordinary version-bound writes, native blocks/files and scheduled-state replies
   error.go           error envelope, class → HTTP status, WriteJSON/WriteError
   files.go           files download path, FileDownloaded reply, UploadAllowance (CLI and daemon wait for uploads)
   content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections

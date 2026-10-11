@@ -25,6 +25,10 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   runid.go          RunID per run; Name prefixes fixture names
   stream.go         Lane.Stream: stream command as a process; Next record, Interrupt (SIGINT → exit code, stderr)
   team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
+drafts_test.go       ordinary draft CLI lifecycle, private attachment, local reads, occupied composer and stale conflicts
+drafts_probe_test.go native version fence and scheduled transition regression
+drafts_files_probe_test.go private attachment and native schedule regression, no file sharing
+drafts_pages_probe_test.go draft pagination regression: next_ts and active-id listing
 auth_test.go        login lane: smoke-cookie login, auth status/list, daemon health
 feed_events_test.go event-shape lane: run-id channel events vs testdata/events fixture keys; frames dump env var
 feed_test.go        shared feed/watch post and reaction; client drop, offline edit, gap closed by reconcile
@@ -66,6 +70,7 @@ Vector dimensions are detected from service replies (supported range 64–4000).
 - Wait for the fixture/resources a lane needs. Reserve workspace-idle/reconciled waits for crawl, index, and recovery assertions.
 - Changes to Slack go only through `Mutate`/`ExecMutation`, or `SlackCall` for fixtures no command makes yet (smoke
   route allow-list in `internal/daemon/httpapi/smoke.go`): they re-check the pinned team and hold the consent code.
+  Ordinary `drafts create/edit/delete` instead call `RequireTeam` before `Doc`/`Run`/`Exec`: no consent flag is permitted.
 - Name fixtures with `RunID.Name`; call `Cleanup` right after creating one, before asserting on it. Cleanup
   steps run after the test context ends, so they use `Exec`/`ExecMutation` with the context they receive.
 - Remove a channel fixture with `ArchiveChannel` (leave, then archive). Archiving as a member leaves a member

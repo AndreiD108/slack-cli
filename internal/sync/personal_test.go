@@ -22,6 +22,7 @@ func planned(units []Unit) map[string]Class {
 func TestFirstRunRefreshesEveryOrganizationResource(t *testing.T) {
 	e := newEnv(t)
 	e.srv.ServePersonal(e.ws)
+	e.srv.ServeDrafts(e.ws)
 	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true})
 	_, err := e.login.client.CreateSection(t.Context(), "work", "")
 	require.NoError(t, err)
@@ -31,7 +32,7 @@ func TestFirstRunRefreshesEveryOrganizationResource(t *testing.T) {
 	units, _ := c.planPersonal()
 	c.mu.Unlock()
 	assert.Equal(t, map[string]Class{
-		"personal/saved": ClassBootstrap, "personal/read_markers": ClassBootstrap, "personal/sections": ClassBootstrap,
+		"personal/saved": ClassBootstrap, "personal/read_markers": ClassBootstrap, "personal/sections": ClassBootstrap, "personal/drafts": ClassBootstrap,
 	}, planned(units), "the first refresh of a run is bootstrap class")
 
 	runSched(t, c.sched, idle(c.sched))
@@ -45,7 +46,7 @@ func TestFirstRunRefreshesEveryOrganizationResource(t *testing.T) {
 	units, wake := c.planPersonal()
 	c.mu.Unlock()
 	assert.Empty(t, units)
-	assert.WithinDuration(t, time.Now().Add(PersonalRefresh), wake, time.Minute)
+	assert.WithinDuration(t, time.Now().Add(personal.DraftRefreshInterval), wake, time.Second)
 }
 
 func TestStaleOrLiveAfterRefreshPlansARefreshClassUnit(t *testing.T) {
@@ -90,7 +91,7 @@ func TestUnappliedEventHidesTheRefreshUntilALaterOneCompletes(t *testing.T) {
 		return c.confirmedRefreshes()
 	}
 	refresh := func() {
-		u := &personalUnit{c: c, resource: personal.Markers, class: ClassRefresh, r: personal.NewRefresher(personal.Markers)}
+		u := &personalUnit{c: c, resource: personal.Markers, class: ClassRefresh, r: personal.NewRefresher(personal.Markers, c.login.UserID())}
 		for done := false; !done; {
 			var err error
 			done, err = u.Step(t.Context())
@@ -121,6 +122,41 @@ func TestRefusedResourceIsNotRetriedThisRun(t *testing.T) {
 	units, _ := c.planPersonal()
 	assert.Empty(t, units)
 	assert.Len(t, e.srv.RequestsFor("saved.list"), 1)
+}
+
+func TestDraftPollPreemptsHistoryBacklog(t *testing.T) {
+	e := newEnv(t)
+	c := e.crawl(1)
+	now := time.Now()
+	for _, resource := range personal.Resources {
+		c.refreshedAt[resource] = now
+	}
+	c.refreshedAt[personal.Drafts] = now.Add(-personal.DraftRefreshInterval - time.Second)
+	c.mu.Lock()
+	units, _ := c.planPersonal()
+	c.mu.Unlock()
+	require.Len(t, units, 1)
+	assert.Equal(t, "personal/drafts", units[0].Key())
+	assert.Equal(t, ClassBootstrap, units[0].Class())
+	assert.Less(t, units[0].Class(), ClassWindow)
+	assert.Less(t, units[0].Class(), ClassFull)
+	assert.Less(t, units[0].Class(), ClassUnjoined)
+}
+
+func TestDraftTransientRefusalRemainsRetryable(t *testing.T) {
+	e := newEnv(t)
+	e.srv.ServeDrafts(e.ws)
+	e.srv.Inject("drafts.list", fakeslack.SlackError("temporarily_unavailable"))
+	c := e.crawl(1)
+	u := &personalUnit{c: c, resource: personal.Drafts, class: ClassBootstrap, r: personal.NewRefresher(personal.Drafts, c.login.UserID())}
+	done, err := u.Step(t.Context())
+	require.Error(t, err)
+	assert.False(t, done)
+	assert.False(t, c.unavailable[personal.Drafts])
+	done, err = u.Step(t.Context())
+	require.NoError(t, err)
+	assert.True(t, done)
+	assert.Contains(t, c.refreshedAt, personal.Drafts)
 }
 
 func (e *env) marker(conv string) string {

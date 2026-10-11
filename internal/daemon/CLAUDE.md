@@ -21,12 +21,13 @@ server.go                     Serve: http.Server on the listener; streams end at
 httpapi/                      routes and middleware; route types live in ipc/wire
   content.go                  Content: read routes (conversations, members, messages, threads), search, conversations/monitoring override (no consent)
   daemon.go                   Lifecycle: GET /v1/health (+ vector addon state), POST /v1/reload
+  drafts.go                   local draft reads; isolated consent-free ordinary create/edit/delete wrapper with pinned session
   files.go                    GET /v1/files/download: attach.Fetch for the request's login (Streaming, no consent)
   httpapi_test.go             protocol 426, health, reload, JSON 404, panic, streaming stop, NDJSON flush
   mutations.go                Mutations: consented POST write routes → mutate.Mutator; GET /v1/attempts/get
   middleware.go               Handler: panic recovery, protocol check, JSON 404 for unknown endpoints
   personal.go                 saved/reminders/sections GET reads on Content; consented saved/reminders/read/sections writes on Mutations
-  smoke.go                    SmokeRoutes: call allow-listed method (Consented); POST feed/drop; GET feed/frames
+  smoke.go                    SmokeRoutes: consented allow-list and upload probe, Slack error codes; feed/drop and feed/frames
   smoke_integration_test.go   (integration) call needs consent, refuses unlisted methods
   stream.go                   Streaming wrapper (ends on shutdown; ShuttingDown tells it from a client leaving), NDJSON writer
   sync.go                     GET /v1/sync/status: every login or ?login=

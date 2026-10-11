@@ -61,7 +61,7 @@ func TestSavedRefreshRestartsWhenAnEventLandsMidway(t *testing.T) {
 	it, err := f.client.SavedAdd(t.Context(), ref, 0)
 	require.NoError(t, err)
 
-	r := NewRefresher(Saved)
+	r := NewRefresher(Saved, self)
 	write := func(ctx context.Context, fn func(*store.TeamTx) error) error { return st.WriteTeam(ctx, scope, fn) }
 	done, err := r.Step(t.Context(), f.client, write)
 	require.NoError(t, err)

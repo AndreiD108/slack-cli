@@ -206,7 +206,7 @@ func newFake(t *testing.T) *fake {
 func (f *fake) refresh(t *testing.T, st *store.Store, resource string) int {
 	t.Helper()
 	time.Sleep(2 * time.Millisecond) // a seed in the refresh's first millisecond counts as a race
-	r := NewRefresher(resource)
+	r := NewRefresher(resource, self)
 	write := func(ctx context.Context, fn func(*store.TeamTx) error) error { return st.WriteTeam(ctx, scope, fn) }
 	for steps := 1; ; steps++ {
 		done, err := r.Step(t.Context(), f.client, write)

@@ -57,6 +57,14 @@ command/                      helpers shared by root and group packages
   time.go                     ParseTime: --since/--until as Slack ts, unix seconds, RFC 3339, or date → 6-digit ts
   time_test.go                ParseTime accepted forms (end of day for --until) and rejected values
 daemon.go                     `daemon` command: foreground service loop
+drafts/                       local draft reads and version-bound ordinary writes without consent
+  drafts.go                   list/get/create/edit/delete, expected version, private files and scheduled refusal help
+  input.go                    native blocks file/stdin, text replacement, private file paths and upload wait
+  drafts_test.go              usage before daemon, native blocks, files with broadcast
+  helpers_test.go             isolated registry and CLI fixtures
+  daemon_integration_test.go  real daemon on isolated paths over fake Slack
+  drafts_integration_test.go  no-consent lifecycle, private files, replay, local reads, scheduled refusal, expiry
+drafts_help_test.go           narrow consent exception and attempt flags
 files/                        `files` group: download a stored message's file to a path (no consent)
   files.go                    NewGroup, files download <id> --out (absolute path sent; 30 min wait), reply fields
   files_integration_test.go   (integration) send --file then download through a real daemon: consent, cap, conflict, bytes

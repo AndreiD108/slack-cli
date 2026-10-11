@@ -21,6 +21,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/consent"
 	"github.com/AndreiD108/slack-cli/internal/daemon/httpapi"
+	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/session"
@@ -108,4 +109,18 @@ func TestSmokeCallForwardsAllowedMethodsWithConsent(t *testing.T) {
 	reqs := srv.RequestsFor("conversations.join")
 	require.Len(t, reqs, 1)
 	assert.Equal(t, "C1", reqs[0].Form.Get("channel"))
+
+	for _, method := range []string{"drafts.list", "drafts.info", "drafts.create", "drafts.update", "drafts.delete"} {
+		srv.Reply(method, []byte(`{"ok":false,"error":"draft_has_conflict"}`))
+		body := wire.SmokeCall{Method: method, Params: map[string]string{"client_last_updated_ts": "1700000000.123456"}}
+		assert.Equal(t, http.StatusForbidden, call("", body).Code)
+		assert.Empty(t, srv.RequestsFor(method))
+		response := call("ok", body)
+		var envelope wire.ErrorEnvelope
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+		assert.Equal(t, failure.Remote, envelope.Error.Class)
+		requests := srv.RequestsFor(method)
+		require.Len(t, requests, 1)
+		assert.Equal(t, "1700000000.123456", requests[0].Form.Get("client_last_updated_ts"))
+	}
 }

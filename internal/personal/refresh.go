@@ -33,8 +33,10 @@ func commit(ctx context.Context, write Writer, fn func(*store.TeamTx) error) (bo
 }
 
 // NewRefresher returns the refresher of resource; nil for an unknown one.
-func NewRefresher(resource string) Refresher {
+func NewRefresher(resource, user string) Refresher {
 	switch resource {
+	case Drafts:
+		return &draftsRefresh{user: user}
 	case Saved:
 		return &savedRefresh{}
 	case Markers:
