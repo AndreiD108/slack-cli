@@ -52,8 +52,7 @@ func TestJoinedUnjoinedChannelKeepsItsCoverage(t *testing.T) {
 	assert.True(t, e.conversation("C2").Joined, "the next listing observes the join")
 	assert.Equal(t, 1, e.tierChanges("C2"))
 	after := e.historyCalls("C2")[calls:]
-	require.Len(t, after, 1, "one window page; the stored history is not fetched again")
-	assert.Equal(t, slackTS(e.now.Add(-ThreadLookback))[:7], after[0].Get("oldest")[:7], "the window re-reads the thread lookback")
+	require.Len(t, after, 1, "one hydration page reaching the kept range; the rest is not fetched again")
 	row := e.coverage("C2")
 	assert.Equal(t, coverage.Stale, row.State)
 	assert.True(t, row.HistoryExhausted)
@@ -224,7 +223,7 @@ func TestMembershipFlipDropsAStepsWrites(t *testing.T) {
 		done, err = b.Step(t.Context())
 		require.NoError(t, err)
 	}
-	h := &history{c: c, conversation: "C1", class: ClassWindow}
+	h := &history{c: c, conversation: "C1"}
 	_, err := h.Step(t.Context())
 	require.NoError(t, err)
 
@@ -258,7 +257,7 @@ func TestFlipFencesStepsWithoutAHistoryCheckpoint(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok, "no pass has started")
 
-	h := &history{c: c, conversation: "G1", class: ClassWindow}
+	h := &history{c: c, conversation: "G1"}
 	require.NoError(t, c.write(t.Context(), func(tx *store.TeamTx) error {
 		_, err := tx.SetMembership("G1", false)
 		return err

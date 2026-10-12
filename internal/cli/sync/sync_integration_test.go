@@ -107,13 +107,16 @@ func TestSyncStatusThroughDaemon(t *testing.T) {
 		return sim.State == wire.SyncIdle
 	}, 10*time.Second, 20*time.Millisecond)
 	assert.Equal(t, "T0SYNC", sim.TeamID)
-	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Window)
-	assert.Equal(t, wire.SyncProgress{Done: 1, Exhausted: 1}, sim.Tiers.Full)
+	assert.Equal(t, []wire.SyncSegment{
+		{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 1}},
+		{UntilDays: 30, SyncProgress: wire.SyncProgress{Done: 1}},
+		{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 1, Exhausted: 1}},
+	}, sim.Tiers.Segments)
 	assert.Equal(t, wire.SyncProgress{Done: 1, Exhausted: 1}, sim.Tiers.Unjoined.History)
 	assert.Equal(t, "24h", sim.Tiers.Unjoined.RescanEvery)
 	assert.NotEmpty(t, sim.Tiers.Unjoined.OldestRescanAt)
 	assert.Equal(t, int64(5), sim.Messages)
-	assert.InDelta(t, float64(now.Add(-30*24*time.Hour).Unix()), parseTS(t, sim.OldestTS), 5, "coverage reaches the window's bottom")
+	assert.InDelta(t, float64(now.Add(-time.Hour).Unix()), parseTS(t, sim.OldestTS), 5, "exhausted coverage reaches the oldest message")
 	assert.Equal(t, int64(1), sim.PaceIntervalMS)
 	assert.Nil(t, sim.LastError)
 
@@ -171,7 +174,8 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	assert.Equal(t, int64(60), sim.HistoryDays)
 	assert.InDelta(t, float64(now.Add(-60*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
 	assert.Equal(t, sim.HistoryFloorTS, sim.OldestTS, "coverage reaches the floor")
-	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "a capped conversation counts as done")
+	assert.Equal(t, wire.SyncSegment{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 1, Capped: 1}}, lastSegment(sim),
+		"a capped conversation counts as done")
 
 	assert.NotContains(t, e.run("messages", "history", "C1", "--limit", "1").doc(t), "freshness",
 		"a conversation capped at the floor is not hydrating")
@@ -184,7 +188,8 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	sim = idle()
 	assert.Equal(t, int64(120), sim.HistoryDays)
 	assert.InDelta(t, float64(now.Add(-120*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
-	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "capped again at the new floor")
+	assert.Equal(t, wire.SyncSegment{UntilDays: 120, SyncProgress: wire.SyncProgress{Done: 1, Capped: 1}}, lastSegment(sim),
+		"capped again at the new floor")
 	assert.NotContains(t, e.run("messages", "history", "C1", "--limit", "1").doc(t), "freshness",
 		"capped again at the raised floor")
 
@@ -192,5 +197,10 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	sim = idle()
 	assert.Equal(t, int64(105), sim.Messages, "lowering deletes nothing")
 	assert.Equal(t, int64(60), sim.HistoryDays)
-	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "coverage below a lowered floor stays done")
+	assert.Equal(t, wire.SyncSegment{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 1, Capped: 1}}, lastSegment(sim),
+		"coverage below a lowered floor stays done")
+}
+
+func lastSegment(l wire.SyncLogin) wire.SyncSegment {
+	return l.Tiers.Segments[len(l.Tiers.Segments)-1]
 }

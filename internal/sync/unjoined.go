@@ -1,10 +1,8 @@
 package sync
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
@@ -96,19 +94,16 @@ func (c *crawl) rescanDue(last time.Time, archived bool) (time.Time, bool) {
 }
 
 // planUnjoined gives every readable unjoined public channel with work left a
-// history unit in the unjoined class, the most recently active first, and
-// returns when the earliest idle channel's rescan comes due (zero if none).
-// Unjoined history days of 0 plan nothing.
+// history unit in the ring after every segment, and returns when the
+// earliest idle channel's rescan comes due (zero if none). Unjoined history
+// days of 0 plan nothing.
 func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
-	type planned struct {
-		unit     *history
-		activity string
-	}
 	if c.login.History().UnjoinedOff() {
 		return nil, time.Time{}
 	}
-	var out []planned
+	var out []ringed
 	var wake time.Time
+	ring := unjoinedRing(c.segments())
 	floor := c.historyFloor(store.KindChannel, false)
 	for i := range rows {
 		r := &rows[i]
@@ -127,15 +122,11 @@ func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
 				continue
 			}
 		}
-		out = append(out, planned{
-			unit:     &history{c: c, conversation: r.ConversationID, created: r.Created, class: ClassUnjoined},
+		out = append(out, ringed{
+			unit:     &history{c: c, conversation: r.ConversationID, created: r.Created, ring: ring},
+			stepped:  r.SteppedAt,
 			activity: max(r.LatestTS, r.NewestTS),
 		})
 	}
-	slices.SortStableFunc(out, func(a, b planned) int { return cmp.Compare(b.activity, a.activity) })
-	units := make([]Unit, len(out))
-	for i, p := range out {
-		units[i] = p.unit
-	}
-	return units, wake
+	return ringOrder(out), wake
 }

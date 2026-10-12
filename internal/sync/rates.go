@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"math"
 	stdsync "sync"
 	"time"
@@ -62,8 +63,9 @@ func (r *rates) perMinute(now time.Time) int64 {
 func (r *rates) fill(now time.Time, l *wire.SyncLogin) {
 	t := &l.Tiers
 	r.mu.Lock()
-	r.observe(now, "window", &t.Window)
-	r.observe(now, "full", &t.Full)
+	for i := range t.Segments {
+		r.observe(now, segmentTier(t.Segments[i]), &t.Segments[i].SyncProgress)
+	}
 	if t.Repair != nil {
 		r.observe(now, "repair", t.Repair)
 	} else {
@@ -78,22 +80,29 @@ func (r *rates) fill(now time.Time, l *wire.SyncLogin) {
 }
 
 // planned drops the anchor of every tier the planner's coverage read finds
-// with nothing remaining; repairOwed false drops the repair tier's. Every
-// coverage change re-plans, so a tier that finishes and reopens between two
-// status reads anchors again.
+// with nothing remaining, or no longer finds; repairOwed false drops the
+// repair tier's. Every coverage change re-plans, so a tier that finishes and
+// reopens between two status reads anchors again.
 func (r *rates) planned(t wire.SyncTiers, repairOwed bool) {
+	remaining := map[string]int{"unjoined": t.Unjoined.History.Remaining}
+	for _, s := range t.Segments {
+		remaining[segmentTier(s)] = s.Remaining
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for tier, remaining := range map[string]int{
-		"window": t.Window.Remaining, "full": t.Full.Remaining, "unjoined": t.Unjoined.History.Remaining,
-	} {
-		if remaining == 0 {
+	for tier := range r.anchors {
+		if tier != "repair" && remaining[tier] == 0 {
 			delete(r.anchors, tier)
 		}
 	}
 	if !repairOwed {
 		delete(r.anchors, "repair")
 	}
+}
+
+// segmentTier is a segment's anchor key.
+func segmentTier(s wire.SyncSegment) string {
+	return fmt.Sprintf("segment/%d", s.UntilDays)
 }
 
 func (r *rates) observe(now time.Time, tier string, p *wire.SyncProgress) {

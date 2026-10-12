@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	stdsync "sync"
 	"time"
 
@@ -22,16 +21,14 @@ type Class int
 // work adds units in a class through a Planner, never by editing the
 // scheduler.
 const (
-	ClassBootstrap Class = iota // identity, conversations, users
+	ClassBootstrap Class = iota // identity, conversations, users, group DM members
 	ClassReconcile              // close gaps after the feed was down; fetch changed threads
 	ClassRepair                 // catch up what an outage hid from the reconciliation
-	ClassWindow                 // the latest 30 days of member conversations
-	ClassFull                   // the rest of member conversations' history
-	ClassUnjoined               // unjoined public channels
+	ClassHistory                // history segments, then unjoined public channels
 	ClassRefresh                // organization resources
 )
 
-var classNames = [...]string{"bootstrap", "reconcile", "repair", "window", "full", "unjoined", "refresh"}
+var classNames = [...]string{"bootstrap", "reconcile", "repair", "history", "refresh"}
 
 func (c Class) String() string { return classNames[c] }
 
@@ -45,6 +42,22 @@ type Unit interface {
 	Key() string
 	Class() Class
 	Step(ctx context.Context) (done bool, err error)
+}
+
+// Rotating is a unit that takes turns in a ring: the units of one class and
+// rank step one page each in plan order, a stepped unit moving behind the
+// others. A class starts a rank only when no lower one is left, except
+// units backing off. A re-plan updates the ring.
+type Rotating interface {
+	Unit
+	Ring() Ring
+}
+
+// Ring is a rotating unit's place: Rank orders the rings of a class, lowest
+// first; Name labels it in the scheduler's snapshot.
+type Ring struct {
+	Rank int
+	Name string
 }
 
 // Planner derives units from durable state. Units come in priority order
@@ -64,8 +77,8 @@ type Options struct {
 	Now     func() time.Time
 	// Backoff is the wait after a unit's nth consecutive failure.
 	Backoff func(failures int) time.Duration
-	// OnPhase runs on the scheduler's goroutine when the published phase
-	// changes; "" is idle.
+	// OnPhase runs on the scheduler's goroutine when the published phase or
+	// ring changes; "" is idle.
 	OnPhase func(phase string)
 }
 
@@ -73,6 +86,7 @@ type Options struct {
 type Scheduler struct {
 	opts Options
 	poke chan struct{}
+	tail int // next order behind every planned unit; Run's goroutine only
 
 	mu   stdsync.Mutex
 	snap Snapshot
@@ -82,6 +96,7 @@ type Scheduler struct {
 type Snapshot struct {
 	Running   bool   // the first plan is published and Run has not returned
 	Phase     string // class of the best pending unit; "" when idle
+	Ring      string // ring name of the best pending unit when it rotates
 	Pending   int    // units planned and not finished
 	LastError *UnitError
 }
@@ -141,6 +156,7 @@ func (s *Scheduler) Snapshot() Snapshot {
 type entry struct {
 	unit     Unit
 	class    Class
+	ring     *Ring // nil for a unit that does not rotate
 	order    int
 	running  bool
 	dropped  bool // gone from the latest plan; removed when its step returns
@@ -250,6 +266,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
 func (s *Scheduler) finish(ctx context.Context, entries map[string]*entry, r result) bool {
 	e := entries[r.key]
 	e.running = false
+	if e.ring != nil {
+		e.order = s.tail
+		s.tail++
+	}
 	switch {
 	case r.err != nil:
 		if ctx.Err() != nil {
@@ -280,7 +300,8 @@ func (s *Scheduler) finish(ctx context.Context, entries map[string]*entry, r res
 }
 
 // plan merges every planner's units into entries. A unit already known by
-// key keeps its object, failures, and backoff; its class follows the plan.
+// key keeps its object, failures, and backoff; its class, ring, and order
+// follow the plan.
 func (s *Scheduler) plan(ctx context.Context, entries map[string]*entry) error {
 	var units []Unit
 	for _, p := range s.opts.Planners {
@@ -297,12 +318,17 @@ func (s *Scheduler) plan(ctx context.Context, entries map[string]*entry) error {
 			continue
 		}
 		seen[key] = true
+		var ring *Ring
+		if r, ok := u.(Rotating); ok {
+			ring = new(r.Ring())
+		}
 		if e, ok := entries[key]; ok {
-			e.class, e.order, e.dropped = u.Class(), i, false
+			e.class, e.ring, e.order, e.dropped = u.Class(), ring, i, false
 			continue
 		}
-		entries[key] = &entry{unit: u, class: u.Class(), order: i}
+		entries[key] = &entry{unit: u, class: u.Class(), ring: ring, order: i}
 	}
+	s.tail = len(units)
 	for key, e := range entries {
 		if seen[key] {
 			continue
@@ -316,11 +342,22 @@ func (s *Scheduler) plan(ctx context.Context, entries map[string]*entry) error {
 	return nil
 }
 
-// best is the ready unit of the highest class, first in plan order.
+// best is the ready unit of the highest class, first in plan order. A
+// rotating unit is ready only in its class's lowest ring, counting running
+// units and not those backing off.
 func best(entries map[string]*entry, now time.Time) *entry {
+	lowest := map[Class]int{}
+	for _, e := range entries {
+		if e.ring == nil || e.dropped || e.retryAt.After(now) {
+			continue
+		}
+		if r, ok := lowest[e.class]; !ok || e.ring.Rank < r {
+			lowest[e.class] = e.ring.Rank
+		}
+	}
 	var out *entry
 	for _, e := range entries {
-		if e.running || e.dropped || e.retryAt.After(now) {
+		if e.running || e.dropped || e.retryAt.After(now) || e.ring != nil && e.ring.Rank > lowest[e.class] {
 			continue
 		}
 		if out == nil || e.class < out.class || (e.class == out.class && e.order < out.order) {
@@ -328,6 +365,15 @@ func best(entries map[string]*entry, now time.Time) *entry {
 		}
 	}
 	return out
+}
+
+// before reports whether a is worked before b: a higher class, or a lower
+// ring of the same class.
+func before(a, b *entry) bool {
+	if a.class != b.class {
+		return a.class < b.class
+	}
+	return a.ring != nil && (b.ring == nil || a.ring.Rank < b.ring.Rank)
 }
 
 // nextRetry is the wait until the earliest backed-off unit is ready; 0 when
@@ -346,20 +392,28 @@ func nextRetry(entries map[string]*entry, now time.Time) time.Duration {
 }
 
 func (s *Scheduler) publish(entries map[string]*entry) {
-	classes := make([]Class, 0, len(entries))
+	pending := 0
+	var first *entry
 	for _, e := range entries {
-		if !e.dropped {
-			classes = append(classes, e.class)
+		if e.dropped {
+			continue
+		}
+		pending++
+		if first == nil || before(e, first) {
+			first = e
 		}
 	}
-	phase := ""
-	if len(classes) > 0 {
-		phase = slices.Min(classes).String()
+	phase, ring := "", ""
+	if first != nil {
+		phase = first.class.String()
+		if first.ring != nil {
+			ring = first.ring.Name
+		}
 	}
 	s.mu.Lock()
-	changed := s.snap.Phase != phase || !s.snap.Running
+	changed := s.snap.Phase != phase || s.snap.Ring != ring || !s.snap.Running
 	s.snap.Running = true
-	s.snap.Pending, s.snap.Phase = len(classes), phase
+	s.snap.Pending, s.snap.Phase, s.snap.Ring = pending, phase, ring
 	s.mu.Unlock()
 	if changed && s.opts.OnPhase != nil {
 		s.opts.OnPhase(phase)
@@ -369,7 +423,7 @@ func (s *Scheduler) publish(entries map[string]*entry) {
 func (s *Scheduler) stopped() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.snap.Running, s.snap.Phase, s.snap.Pending = false, "", 0
+	s.snap.Running, s.snap.Phase, s.snap.Ring, s.snap.Pending = false, "", "", 0
 }
 
 // recordError keeps err as the last error and returns its redacted message.

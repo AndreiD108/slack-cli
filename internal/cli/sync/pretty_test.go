@@ -16,10 +16,12 @@ func TestRenderPretty(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, zone)
 	s := wire.SyncStatus{Logins: []wire.SyncLogin{
 		{
-			Login: "example-workspace", State: wire.SyncSyncing, Phase: "full",
+			Login: "example-workspace", State: wire.SyncSyncing, Phase: "history",
 			Tiers: wire.SyncTiers{
-				Window:   wire.SyncProgress{Done: 30},
-				Full:     wire.SyncProgress{Done: 10, Remaining: 20, RatePerHour: 55.4, ETASeconds: 7800},
+				Segments: []wire.SyncSegment{
+					{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 30}},
+					{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 10, Remaining: 20, RatePerHour: 55.4, ETASeconds: 7800}},
+				},
 				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 40}, RescanEvery: "24h"},
 			},
 			Feed:     wire.SyncFeed{State: wire.FeedLive, Since: "2026-10-10T06:53:00Z"},
@@ -28,9 +30,12 @@ func TestRenderPretty(t *testing.T) {
 		{
 			Login: "acme", State: wire.SyncSyncing, Phase: "repair",
 			Tiers: wire.SyncTiers{
-				Window:   wire.SyncProgress{Done: 23, Remaining: 7, RatePerHour: 300, ETASeconds: 40},
+				Segments: []wire.SyncSegment{
+					{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 23, Remaining: 7, RatePerHour: 300, ETASeconds: 40}},
+					{UntilDays: 30, SyncProgress: wire.SyncProgress{Done: 20, Remaining: 10}},
+					{UntilDays: 365, SyncProgress: wire.SyncProgress{Done: 30, Exhausted: 18, Capped: 12}},
+				},
 				Repair:   &wire.SyncProgress{Done: 12, Remaining: 18, RatePerHour: 380, ETASeconds: 2700},
-				Full:     wire.SyncProgress{Done: 30, Exhausted: 18, Capped: 12},
 				Partial:  map[string]int{"left_private": 3},
 				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Exhausted: 35, Capped: 5, Remaining: 2}, RescanEvery: "24h"},
 			},
@@ -40,8 +45,8 @@ func TestRenderPretty(t *testing.T) {
 		{
 			Login: "quiet", State: wire.SyncIdle,
 			Tiers: wire.SyncTiers{
-				Window: wire.SyncProgress{Done: 12}, Full: wire.SyncProgress{Done: 12, Exhausted: 12},
-				Partial: map[string]int{"plan_limit": 2, "left_private": 1},
+				Segments: []wire.SyncSegment{{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 12}}, {UntilDays: 0, SyncProgress: wire.SyncProgress{Done: 12, Exhausted: 12}}},
+				Partial:  map[string]int{"plan_limit": 2, "left_private": 1},
 				Unjoined: wire.SyncUnjoined{
 					History: wire.SyncProgress{Done: 30}, RescanEvery: "24h", OldestRescanAt: "2026-10-09T11:40:00Z",
 				},
@@ -61,28 +66,27 @@ func TestRenderPretty(t *testing.T) {
 	}}
 	var b strings.Builder
 	require.NoError(t, renderPretty(&b, s, now))
-	assert.Equal(t, `example-workspace  syncing, phase full, feed live since 09:53
-  window    30 done
-  full      10 done, 20 left, ~2h10m
+	assert.Equal(t, `example-workspace  syncing, phase history, feed live since 09:53
+  7d        30 done
+  60d       10 done, 20 left, ~2h10m
   unjoined  40 left
   messages  5000 (oldest 2025-01-01), ~1200/min
 
 acme  syncing, phase repair, feed live since 11:05, reconciling 4
-  window    23 done, 7 left, under a minute
   repair    12 done, 18 left, ~45m
-  full      30 done (12 at floor; 3 frozen: left_private)
+  7d        23 done, 7 left, under a minute
+  30d       20 done, 10 left
+  365d      30 done (12 at floor; 3 frozen: left_private)
   unjoined  40 done (5 at floor), 2 left
   messages  52000, ~0/min
 
 quiet  idle, feed down since 11:59
-  window    12 done
-  full      12 done (3 frozen: 1 left_private, 2 plan_limit)
+  7d        12 done
+  all       12 done (3 frozen: 1 left_private, 2 plan_limit)
   unjoined  30 done, next rescan in 2h40m
   messages  900 (oldest 2025-08-10)
 
 due  idle, feed live
-  window    0 done
-  full      0 done
   unjoined  0 done, rescan due
   messages  0
 

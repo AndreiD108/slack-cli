@@ -63,9 +63,13 @@ func dropTime(_ []string, a slog.Attr) slog.Attr {
 }
 
 func (e *progressEnv) set(phase string, pending int) {
+	e.setRing(phase, "", pending)
+}
+
+func (e *progressEnv) setRing(phase, ring string, pending int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.snap = Snapshot{Running: true, Phase: phase, Pending: pending}
+	e.snap = Snapshot{Running: true, Phase: phase, Ring: ring, Pending: pending}
 	e.stat.State, e.stat.Phase = stateOf(e.snap)
 }
 
@@ -96,16 +100,21 @@ func TestProgressPhaseLines(t *testing.T) {
 	e.p.phase("bootstrap")
 	e.p.phase("bootstrap")
 	require.Equal(t, 1, e.count(), "a repeated phase writes no second line")
-	e.set("window", 3)
-	e.p.phase("window")
+	e.setRing("history", "7d dms", 3)
+	e.p.phase("history")
+	e.setRing("history", "7d channels", 2)
+	e.p.phase("history")
+	e.setRing("history", "7d channels", 2)
+	e.p.phase("history")
 	e.set("", 0)
 	e.p.phase("")
 	lines := e.lines()
-	require.Len(t, lines, 3)
-	assert.Contains(t, lines[0], `msg="sync progress" state=syncing phase=bootstrap`)
-	assert.Contains(t, lines[1], "state=syncing phase=window")
-	assert.Contains(t, lines[2], "state=idle window.done=0")
-	assert.NotContains(t, lines[2], "phase=")
+	require.Len(t, lines, 4, "a line per ring transition, none for a repeated ring")
+	assert.Contains(t, lines[0], `msg="sync progress" state=syncing phase=bootstrap unjoined`)
+	assert.Contains(t, lines[1], `state=syncing phase=history ring="7d dms"`)
+	assert.Contains(t, lines[2], `state=syncing phase=history ring="7d channels"`)
+	assert.Contains(t, lines[3], "state=idle unjoined.done=0")
+	assert.NotContains(t, lines[3], "phase=")
 }
 
 func TestProgressSettleCollapsesShortPhases(t *testing.T) {
@@ -115,14 +124,14 @@ func TestProgressSettleCollapsesShortPhases(t *testing.T) {
 	defer wait()
 	defer cancel()
 
-	e.set("full", 5)
-	e.p.phase("full")
+	e.set("history", 5)
+	e.p.phase("history")
 	require.Eventually(t, func() bool { return e.count() == 1 }, time.Second, 5*time.Millisecond)
 	e.set("reconcile", 6)
 	e.p.phase("reconcile")
 	time.Sleep(10 * time.Millisecond)
-	e.set("full", 5)
-	e.p.phase("full")
+	e.set("history", 5)
+	e.p.phase("history")
 	time.Sleep(120 * time.Millisecond)
 	assert.Equal(t, 1, e.count(), "a phase shorter than the settle writes nothing, and the return to the logged phase neither")
 	e.set("reconcile", 6)
@@ -141,13 +150,13 @@ func TestProgressTimerWhilePending(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond)
 	assert.Equal(t, 0, e.count(), "nothing pending, no timer line")
-	e.set("full", 2)
-	e.p.phase("full")
+	e.set("history", 2)
+	e.p.phase("history")
 	require.Equal(t, 1, e.count())
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, 1, e.count(), "no timer line within the period after the phase line")
 	require.Eventually(t, func() bool { return e.count() == 2 }, time.Second, 10*time.Millisecond)
-	assert.Contains(t, e.lines()[1], "phase=full")
+	assert.Contains(t, e.lines()[1], "phase=history")
 }
 
 func TestStatusAttrs(t *testing.T) {
@@ -156,16 +165,19 @@ func TestStatusAttrs(t *testing.T) {
 	l := wire.SyncLogin{
 		State: wire.SyncSyncing, Phase: "repair", Messages: 250000, MessagesPerMinute: new(int64(1200)),
 		Tiers: wire.SyncTiers{
-			Window: wire.SyncProgress{Done: 64}, Full: wire.SyncProgress{Done: 40, Exhausted: 25, Capped: 15, Remaining: 24, RatePerHour: 81.7, ETASeconds: 7800},
+			Segments: []wire.SyncSegment{
+				{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 64}},
+				{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 40, Exhausted: 25, Capped: 15, Remaining: 24, RatePerHour: 81.7, ETASeconds: 7800}},
+			},
 			Repair:   &wire.SyncProgress{Done: 6, Remaining: 58},
 			Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Exhausted: 40, Remaining: 2}, NotMember: 5, RescanEvery: "24h"},
 		},
 		Feed:      wire.SyncFeed{State: wire.FeedLive, Current: 60, Reconciling: 4},
 		LastError: &wire.SyncLastError{Unit: "history/C0123", At: "2026-10-10T01:00:00Z", Message: "slackapi: conversations.history: slack error ratelimited"},
 	}
-	log.Info("sync progress", statusAttrs(l)...)
-	assert.Equal(t, `level=INFO msg="sync progress" state=syncing phase=repair window.done=64 window.remaining=0 `+
-		`full.done=40 full.exhausted=25 full.capped=15 full.remaining=24 full.eta=2h10m0s repair.done=6 repair.remaining=58 unjoined.done=40 unjoined.remaining=2 `+
+	log.Info("sync progress", statusAttrs(l, "")...)
+	assert.Equal(t, `level=INFO msg="sync progress" state=syncing phase=repair 7d.done=64 7d.remaining=0 `+
+		`60d.done=40 60d.exhausted=25 60d.capped=15 60d.remaining=24 60d.eta=2h10m0s repair.done=6 repair.remaining=58 unjoined.done=40 unjoined.remaining=2 `+
 		`unjoined.not_member=5 feed.state=live feed.current=60 feed.reconciling=4 messages=250000 messages_per_minute=1200 `+
 		`last_error.unit=history/C0123 last_error.at=2026-10-10T01:00:00Z `+
 		`last_error.message="slackapi: conversations.history: slack error ratelimited"`+"\n", buf.String())
@@ -184,12 +196,12 @@ func TestProgressOverlappingEmissionsWriteOnce(t *testing.T) {
 		return e.stat, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.set("full", 2)
+	e.set("history", 2)
 	wait := e.p.start(ctx)
 	defer wait()
 	defer cancel()
 
-	go e.p.phase("full")
+	go e.p.phase("history")
 	require.Eventually(t, func() bool { return reads.Load() == 1 }, time.Second, time.Millisecond, "the phase read is in flight")
 	time.Sleep(120 * time.Millisecond)
 	close(release)
@@ -206,7 +218,7 @@ func TestProgressTimerIdleCadence(t *testing.T) {
 		return wire.SyncLogin{}, errors.New("db closed")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.set("full", 1)
+	e.set("history", 1)
 	wait := e.p.start(ctx)
 	defer wait()
 	defer cancel()

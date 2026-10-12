@@ -31,10 +31,11 @@ wait for it. Reads and searches answer from what the archive holds now, so
 check ` + "`sync status`" + ` (or a reply's freshness) before treating "no match" as
 "does not exist".
 
-Order: conversations and users first; then the latest 30 days of every
-conversation the login is in, with threads; then their full history; last,
-public channels the login is not in, which get no live updates and are
-read again every 24h by default. Membership changes are picked up within
+Order: conversations and users first; then history in layers back from
+now (7 days, 30 days, then deeper layers down to the history floor), with
+threads. Each layer finishes DMs and group DMs before channels, one page per
+conversation in turn. Last, public channels the login is not in, which get
+no live updates and are read again every 24h by default. Membership changes are picked up within
 the hour: a joined channel is fetched like any member conversation, and a
 left private channel keeps what is stored.`
 
@@ -153,11 +154,14 @@ func newStatusCmd(deps Deps) *cobra.Command {
 		Long: `Show synchronization progress for every login, or only --login. Per login:
   state       syncing, idle (caught up until live updates arrive), starting,
               disabled, expired, or blocked; the last three carry next_step
-  phase       class being worked: bootstrap, reconcile, repair, window, full,
-              unjoined, refresh
-  tiers       member conversations with their latest 30 days stored (window)
-              and stored back to the oldest message Slack returns (full),
-              each as done/remaining; partial counts frozen conversations by
+  phase       class being worked: bootstrap, reconcile, repair, history,
+              refresh
+  tiers       segments: member history layers, newest first; each has
+              until_days and done/remaining member conversations stored back
+              that far; the last ends at the history floor (its until_days
+              is history_days) and counts conversations stored back to the
+              oldest message Slack returns or to the floor; partial counts
+              frozen conversations by
               reason (plan_limit: the workspace plan may hide older history;
               left_private: a private channel the login left);
               repair appears while a feed outage is owed its repair pass
@@ -179,9 +183,9 @@ func newStatusCmd(deps Deps) *cobra.Command {
   oldest_ts   oldest Slack timestamp member coverage reaches
   history_days, history_floor_ts
               how far back history is fetched, counted from the first login;
-              conversations stopped at the floor count as full done and
-              their replies carry history_floor_ts (raise with sync enable
-              --history-days)
+              conversations stopped at the floor count as done in the last
+              segment, and their replies carry history_floor_ts (raise with
+              sync enable --history-days)
   unjoined_history_days
               history days of unjoined public channels, absent while they
               follow history_days; at 0 they are not read and the unjoined

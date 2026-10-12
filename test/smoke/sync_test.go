@@ -17,34 +17,43 @@ import (
 )
 
 // testCrawlHydratesMemberConversations waits for the daemon's crawl of the
-// live login to finish, then reads the archive read-only: the general
-// channel and every DM have their window stored.
+// live login to finish, then reads the archive read-only: every history
+// segment is done, and the general channel and every DM are hydrated.
 func testCrawlHydratesMemberConversations(t *testing.T) {
 	l := harness.NewLane(t)
 	status := waitSyncIdle(t, l)
 	assert.Equal(t, harness.TeamID, status.TeamID)
-	assert.Zero(t, status.Tiers.Window.Remaining)
-	assert.Positive(t, status.Tiers.Window.Done)
+	require.NotEmpty(t, status.Tiers.Segments)
+	recent := status.Tiers.Segments[0]
+	assert.Equal(t, int64(7), recent.UntilDays, "the first segment is the latest week")
+	assert.Equal(t, int64(9999), status.Tiers.Segments[len(status.Tiers.Segments)-1].UntilDays, "the last segment ends at the floor")
+	for _, seg := range status.Tiers.Segments {
+		assert.Zero(t, seg.Remaining, "segment %dd", seg.UntilDays)
+		assert.Positive(t, seg.Done, "segment %dd", seg.UntilDays)
+		assert.Zero(t, seg.ETASeconds, "segment %dd", seg.UntilDays)
+	}
 	assert.Positive(t, status.Messages)
 	assert.NotEmpty(t, status.OldestTS)
 	assert.Nil(t, status.LastError, "a clean crawl of the smoke workspace")
 
 	prose := string(l.Run("sync", "status", "--login", status.Login, "--format", "prose").Stdout)
 	assert.Contains(t, prose, fmt.Sprintf("%s (%s, %s): idle.\n", status.Login, status.Workspace, status.TeamID))
-	assert.Contains(t, prose, fmt.Sprintf("Window (latest 30 days): %d done, 0 remaining.\n", status.Tiers.Window.Done))
+	assert.Contains(t, prose, fmt.Sprintf("History back 7 days: %d done, 0 remaining.\n", recent.Done))
+	assert.Contains(t, prose, "History back to the floor: ")
 	assert.Contains(t, prose, fmt.Sprintf("%d messages stored, oldest ", status.Messages))
 	assert.Contains(t, l.DaemonLog(), `msg="sync progress"`, "the daemon logged the crawl's progress")
 	assert.Nil(t, status.MessagesPerMinute, "no message rate while idle")
-	assert.Zero(t, status.Tiers.Window.ETASeconds)
 
 	pretty := strings.Split(strings.TrimSuffix(string(l.Run("sync", "status", "--login", status.Login, "--pretty").Stdout), "\n"), "\n")
-	require.Len(t, pretty, 5, "a header and four rows (no repair owed): %q", pretty)
+	segs := len(status.Tiers.Segments)
+	require.Len(t, pretty, segs+3, "a header, a row per segment, unjoined, and messages (no repair owed): %q", pretty)
 	assert.True(t, strings.HasPrefix(pretty[0], status.Login+"  idle, feed "), pretty[0])
-	for i, label := range []string{"window", "full", "unjoined", "messages"} {
-		assert.True(t, strings.HasPrefix(pretty[i+1], fmt.Sprintf("  %-10s", label)), pretty[i+1])
+	for i, seg := range status.Tiers.Segments {
+		assert.True(t, strings.HasPrefix(pretty[i+1], fmt.Sprintf("  %-10s", fmt.Sprintf("%dd", seg.UntilDays))), pretty[i+1])
 	}
-	assert.Equal(t, fmt.Sprintf("  window    %d done", status.Tiers.Window.Done), pretty[1])
-	assert.True(t, strings.HasPrefix(pretty[4], fmt.Sprintf("  messages  %d (oldest ", status.Messages)), pretty[4])
+	assert.Equal(t, fmt.Sprintf("  7d        %d done", recent.Done), pretty[1])
+	assert.True(t, strings.HasPrefix(pretty[segs+1], "  unjoined  "), pretty[segs+1])
+	assert.True(t, strings.HasPrefix(pretty[segs+2], fmt.Sprintf("  messages  %d (oldest ", status.Messages)), pretty[segs+2])
 
 	db := openArchive(t, l)
 
@@ -71,7 +80,7 @@ func testCrawlHydratesMemberConversations(t *testing.T) {
 	require.NoError(t, rows.Close())
 
 	require.Len(t, general, 1, "the archive holds the general channel")
-	assert.Contains(t, []string{"stale", "current"}, general[0].state, "the general channel's window is stored")
+	assert.Contains(t, []string{"stale", "current"}, general[0].state, "the general channel is hydrated")
 	assert.NotEmpty(t, general[0].oldest)
 	assert.Positive(t, general[0].messages, "the general channel holds at least its join message")
 	require.NotEmpty(t, dms, "the smoke workspace has a DM")

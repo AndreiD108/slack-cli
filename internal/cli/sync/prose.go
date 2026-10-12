@@ -46,21 +46,13 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 	}
 	fmt.Fprintf(b, ": %d conversations current, %d reconciling.\n", l.Feed.Current, l.Feed.Reconciling)
 	t := l.Tiers
-	fmt.Fprintf(b, "Window (latest 30 days): %s.\n", progress(t.Window))
-	fmt.Fprintf(b, "Full history: %s", progress(t.Full))
-	if len(t.Partial) > 0 {
-		reasons := make([]string, 0, len(t.Partial))
-		for r := range t.Partial {
-			reasons = append(reasons, r)
+	for i, s := range t.Segments {
+		if i < len(t.Segments)-1 {
+			fmt.Fprintf(b, "History back %d days: %s.\n", s.UntilDays, progress(s.SyncProgress))
+			continue
 		}
-		sort.Strings(reasons)
-		parts := make([]string, len(reasons))
-		for i, r := range reasons {
-			parts[i] = fmt.Sprintf("%d %s", t.Partial[r], r)
-		}
-		fmt.Fprintf(b, "; frozen: %s", strings.Join(parts, ", "))
+		fmt.Fprintf(b, "History back to the floor: %s%s.\n", progress(s.SyncProgress), frozenNote(t.Partial))
 	}
-	b.WriteString(".\n")
 	if r := t.Repair; r != nil {
 		fmt.Fprintf(b, "Repair after a feed outage: %d of %d conversations re-read.\n", r.Done, r.Done+r.Remaining)
 	}
@@ -90,6 +82,23 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 	if e := l.LastError; e != nil {
 		fmt.Fprintf(b, "Last error at %s in %s: %s.\n", e.At, e.Unit, e.Message)
 	}
+}
+
+// frozenNote lists frozen member conversations by reason; "" for none.
+func frozenNote(partial map[string]int) string {
+	if len(partial) == 0 {
+		return ""
+	}
+	reasons := make([]string, 0, len(partial))
+	for r := range partial {
+		reasons = append(reasons, r)
+	}
+	sort.Strings(reasons)
+	parts := make([]string, len(reasons))
+	for i, r := range reasons {
+		parts[i] = fmt.Sprintf("%d %s", partial[r], r)
+	}
+	return "; frozen: " + strings.Join(parts, ", ")
 }
 
 // progress is a stage's done and remaining; a history stage with

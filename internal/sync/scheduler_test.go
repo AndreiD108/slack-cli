@@ -92,9 +92,9 @@ func TestSchedulerRunsClassesInOrder(t *testing.T) {
 	tr := &trace{}
 	units := []Unit{
 		traced(tr, &fakeUnit{key: "refresh", class: ClassRefresh, steps: 1}),
-		traced(tr, &fakeUnit{key: "full", class: ClassFull, steps: 2}),
-		traced(tr, &fakeUnit{key: "window-b", class: ClassWindow, steps: 1}),
-		traced(tr, &fakeUnit{key: "window-a", class: ClassWindow, steps: 1}),
+		traced(tr, &fakeUnit{key: "full", class: ClassHistory, steps: 2}),
+		traced(tr, &fakeUnit{key: "window-b", class: ClassRepair, steps: 1}),
+		traced(tr, &fakeUnit{key: "window-a", class: ClassRepair, steps: 1}),
 		traced(tr, &fakeUnit{key: "boot", class: ClassBootstrap, steps: 2}),
 	}
 	var finished stdsync.Map
@@ -126,14 +126,14 @@ func TestSchedulerPreemptsBetweenPages(t *testing.T) {
 	tr := &trace{}
 	var urgent atomic.Bool
 	var s *Scheduler
-	full := traced(tr, &fakeUnit{key: "full", class: ClassFull, steps: 4, onStep: func(_ context.Context, n int) error {
+	full := traced(tr, &fakeUnit{key: "full", class: ClassHistory, steps: 4, onStep: func(_ context.Context, n int) error {
 		if n == 2 {
 			urgent.Store(true)
 			s.Replan()
 		}
 		return nil
 	}})
-	window := traced(tr, &fakeUnit{key: "window", class: ClassWindow, steps: 2})
+	window := traced(tr, &fakeUnit{key: "window", class: ClassRepair, steps: 2})
 	plan := func(context.Context) ([]Unit, error) {
 		var out []Unit
 		if urgent.Load() && window.taken.Load() < 2 {
@@ -165,7 +165,7 @@ func TestSchedulerReplansOnChange(t *testing.T) {
 	}
 	var planned atomic.Int32
 	var extra atomic.Bool
-	u := &fakeUnit{key: "late", class: ClassWindow, steps: 1}
+	u := &fakeUnit{key: "late", class: ClassRepair, steps: 1}
 	plan := func(context.Context) ([]Unit, error) {
 		planned.Add(1)
 		if extra.Load() && u.taken.Load() == 0 {
@@ -203,7 +203,7 @@ func TestSchedulerBoundsWorkers(t *testing.T) {
 	}
 	var units []Unit
 	for i := range 5 {
-		units = append(units, &fakeUnit{key: fmt.Sprint(i), class: ClassFull, steps: 1, onStep: block})
+		units = append(units, &fakeUnit{key: fmt.Sprint(i), class: ClassHistory, steps: 1, onStep: block})
 	}
 	s := NewScheduler(Options{Planners: []Planner{func(context.Context) ([]Unit, error) { return units, nil }}})
 	runSched(t, s, func() bool { return inFlight.Load() == 2 })
@@ -213,13 +213,13 @@ func TestSchedulerBoundsWorkers(t *testing.T) {
 
 func TestSchedulerBacksOffFailingUnit(t *testing.T) {
 	tr := &trace{}
-	flaky := traced(tr, &fakeUnit{key: "flaky", class: ClassWindow, steps: 2, onStep: func(_ context.Context, n int) error {
+	flaky := traced(tr, &fakeUnit{key: "flaky", class: ClassRepair, steps: 2, onStep: func(_ context.Context, n int) error {
 		if n == 1 {
 			return errors.New("boom")
 		}
 		return nil
 	}})
-	other := traced(tr, &fakeUnit{key: "other", class: ClassFull, steps: 1})
+	other := traced(tr, &fakeUnit{key: "other", class: ClassHistory, steps: 1})
 	plan := func(context.Context) ([]Unit, error) {
 		var out []Unit
 		for _, u := range []*fakeUnit{flaky, other} {
@@ -243,7 +243,7 @@ func TestSchedulerBacksOffFailingUnit(t *testing.T) {
 
 func TestSchedulerRetriesFailedPlan(t *testing.T) {
 	var calls atomic.Int32
-	u := &fakeUnit{key: "u", class: ClassFull, steps: 1}
+	u := &fakeUnit{key: "u", class: ClassHistory, steps: 1}
 	plan := func(context.Context) ([]Unit, error) {
 		if calls.Add(1) == 1 {
 			return nil, errors.New("db busy")
@@ -262,7 +262,7 @@ func TestSchedulerRetriesFailedPlan(t *testing.T) {
 func TestSchedulerKeepsRunningUnitAcrossReplan(t *testing.T) {
 	release := make(chan struct{})
 	var s *Scheduler
-	first := &fakeUnit{key: "k", class: ClassWindow, steps: 2}
+	first := &fakeUnit{key: "k", class: ClassRepair, steps: 2}
 	first.onStep = func(ctx context.Context, n int) error {
 		if n == 1 {
 			s.Replan()
@@ -278,13 +278,13 @@ func TestSchedulerKeepsRunningUnitAcrossReplan(t *testing.T) {
 		case first.taken.Load() == 0:
 			return []Unit{first}, nil
 		case first.taken.Load() < 2:
-			return []Unit{&fakeUnit{key: "k", class: ClassFull, steps: 1}}, nil
+			return []Unit{&fakeUnit{key: "k", class: ClassHistory, steps: 1}}, nil
 		}
 		return nil, nil
 	}
 	s = NewScheduler(Options{Planners: []Planner{plan}})
 	runSched(t, s, func() bool {
-		if s.Snapshot().Phase == "full" {
+		if s.Snapshot().Phase == "history" {
 			select {
 			case <-release:
 			default:
@@ -299,7 +299,7 @@ func TestSchedulerDropsUnitGoneFromPlan(t *testing.T) {
 	release := make(chan struct{})
 	var gone atomic.Bool
 	var s *Scheduler
-	u := &fakeUnit{key: "u", class: ClassFull, steps: 10}
+	u := &fakeUnit{key: "u", class: ClassHistory, steps: 10}
 	u.onStep = func(ctx context.Context, _ int) error {
 		gone.Store(true)
 		s.Replan()
@@ -345,7 +345,7 @@ func TestSchedulerLogsFailureOncePerStreak(t *testing.T) {
 		errors.New("dial tcp: token xoxc-secret-1234 refused"),
 		nil,
 	}
-	unit := &fakeUnit{key: "history/C1", class: ClassWindow, steps: len(errs), onStep: func(_ context.Context, n int) error {
+	unit := &fakeUnit{key: "history/C1", class: ClassRepair, steps: len(errs), onStep: func(_ context.Context, n int) error {
 		return errs[n-1]
 	}}
 	plan := func(context.Context) ([]Unit, error) {
@@ -371,7 +371,7 @@ func TestSchedulerLogsFailureOncePerStreak(t *testing.T) {
 	assert.Contains(t, lines[2], `error="dial tcp: token xox?-[redacted] refused"`)
 	assert.Equal(t, "dial tcp: token xox?-[redacted] refused", s.Snapshot().LastError.Message)
 	assert.Equal(t, "token xox?-[redacted]", s.recordError("u", errors.New("token xoxc-secret-1234")), "the snapshot keeps the redacted message")
-	assert.Equal(t, []string{"window", ""}, phases, "the phase hook fires on change only")
+	assert.Equal(t, []string{"repair", ""}, phases, "the phase hook fires on change only")
 }
 
 type lockedBuf struct {

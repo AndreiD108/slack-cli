@@ -12,9 +12,11 @@ import (
 )
 
 func fullAt(r *rates, now time.Time, done, remaining int) wire.SyncProgress {
-	l := wire.SyncLogin{State: wire.SyncSyncing, Tiers: wire.SyncTiers{Full: wire.SyncProgress{Done: done, Remaining: remaining}}}
+	l := wire.SyncLogin{State: wire.SyncSyncing, Tiers: wire.SyncTiers{Segments: []wire.SyncSegment{
+		{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: done, Remaining: remaining}},
+	}}}
 	r.fill(now, &l)
-	return l.Tiers.Full
+	return lastSegment(l.Tiers)
 }
 
 func TestRatesETAFromTheFirstPendingObservation(t *testing.T) {
@@ -66,9 +68,9 @@ func TestRatesRaisedFloorAnchorsTheFullTierAgain(t *testing.T) {
 	}
 	observe := func(now time.Time, floor string) wire.SyncProgress {
 		l := wire.SyncLogin{State: wire.SyncSyncing}
-		l.Tiers, _ = tiers(rows, floorAt(floor))
+		l.Tiers, _ = tiers(rows, floorAt(floor), now)
 		r.fill(now, &l)
-		return l.Tiers.Full
+		return lastSegment(l.Tiers)
 	}
 	capAt(0, floor)
 	observe(t0, floor)
@@ -135,33 +137,39 @@ func TestRatesPlannerResetsFinishedTiers(t *testing.T) {
 	var r rates
 	t0 := time.Unix(1_800_000_000, 0)
 	l := wire.SyncLogin{State: wire.SyncSyncing, Tiers: wire.SyncTiers{
-		Window: wire.SyncProgress{Done: 10, Remaining: 5}, Full: wire.SyncProgress{Done: 3, Remaining: 12},
+		Segments: []wire.SyncSegment{
+			{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 10, Remaining: 5}},
+			{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 3, Remaining: 12}},
+		},
 		Repair:   &wire.SyncProgress{Done: 1, Remaining: 20},
 		Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 2, Remaining: 9}},
 	}}
 	r.fill(t0, &l)
 	require.Len(t, r.anchors, 4)
 
-	// Window work preempts unjoined: no unjoined unit runs, but its history
+	// Segment work preempts unjoined: no unjoined unit runs, but its history
 	// remains, so its anchor and cumulative rate stay.
 	r.planned(l.Tiers, true)
 	assert.Len(t, r.anchors, 4, "a tier with work remaining keeps its anchor")
 
-	// Full finishes and reopens with no status read in between.
+	// The last segment finishes and reopens with no status read in between.
 	done := l.Tiers
-	done.Full = wire.SyncProgress{Done: 15}
+	done.Segments = []wire.SyncSegment{l.Tiers.Segments[0], {UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 15}}}
 	r.planned(done, true)
-	assert.NotContains(t, r.anchors, "full")
-	assert.Contains(t, r.anchors, "window")
-	l.Tiers.Full = wire.SyncProgress{Done: 15, Remaining: 1}
+	assert.NotContains(t, r.anchors, "segment/60")
+	assert.Contains(t, r.anchors, "segment/7")
+	l.Tiers.Segments[1].SyncProgress = wire.SyncProgress{Done: 15, Remaining: 1}
 	l.Tiers.Unjoined.History = wire.SyncProgress{Done: 4, Remaining: 7}
 	r.fill(t0.Add(48*time.Hour), &l)
-	assert.Zero(t, l.Tiers.Full.ETASeconds, "the reopened tier anchors again")
+	assert.Zero(t, l.Tiers.Segments[1].ETASeconds, "the reopened tier anchors again")
 	assert.Equal(t, int64(7*24*3600), l.Tiers.Unjoined.History.ETASeconds, "unjoined rates since its first anchor: 2 in 48h")
-	l.Tiers.Full = wire.SyncProgress{Done: 16, Remaining: 1}
+	l.Tiers.Segments[1].SyncProgress = wire.SyncProgress{Done: 16, Remaining: 1}
 	r.fill(t0.Add(49*time.Hour), &l)
-	assert.Equal(t, int64(3600), l.Tiers.Full.ETASeconds, "rated from the new anchor, not the first cycle")
+	assert.Equal(t, int64(3600), l.Tiers.Segments[1].ETASeconds, "rated from the new anchor, not the first cycle")
 
 	r.planned(l.Tiers, false)
 	assert.NotContains(t, r.anchors, "repair", "a repair no longer owed drops its anchor")
+
+	r.planned(wire.SyncTiers{Segments: []wire.SyncSegment{{UntilDays: 120, SyncProgress: wire.SyncProgress{Remaining: 3}}}}, true)
+	assert.NotContains(t, r.anchors, "segment/7", "a segment the floor no longer has drops its anchor")
 }

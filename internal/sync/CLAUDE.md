@@ -15,13 +15,13 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 bootstrap.go                  auth.test, userBoot plan, client.counts, conversations listing (membership), users listing
-crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, planners, live flag, rates
-crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
-crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
+crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, floors, live flag, rates
+crawl_integration_test.go     (integration) synthetic workspace stopped mid-hydration, reopened, finished; no re-fetch
+crawl_test.go                 membership via coverage, unbounded segment paging, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
-history.go                    one unit per conversation: window/full passes, per-kind floor cap + reopen, kept range merge on join, revision fence
+history.go                    one unit per conversation: segment pass (hydration first), legacy cursor mapping, floor cap + reopen, kept range, fence
 historycap_test.go            floor caps, raise/lower, threads below floor, rejoin; unjoined override: per kind, 0, raise, leaving
-integrity_test.go             write fence by generation, older replay, rejoin restarts window, identity gate, cursors, authors
+integrity_test.go             write fence by generation, older replay, rejoin restarts hydration, identity gate, cursors, authors
 live/                         per-login feed: websocket connection, frames applied through internal/apply, disconnect gaps
   decode.go                   frame → apply.Event kind (message subtypes), conversation and ts a frame touches
   feed.go                     Feed: Run, Status (state, since, unhandled types), Drop, Frames (smoke); apply failure opens a gap, feed goes on
@@ -37,25 +37,28 @@ membership.go                 conversations listing (start time); refresh: hourl
 membership_test.go            relist after the feed goes live, group DM members read once
 personal.go                   personal units: hourly refresh; drafts every 30 s at bootstrap priority, transient errors retry
 personal_test.go              first/stale/live/age refreshes; draft poll timing, history priority and transient retries
-progress.go                   `sync progress` log lines per login: on a settled phase change and every 5 min while pending; statusAttrs (ETA, msg rate)
-progress_integration_test.go  (integration) first crawl: a line per phase, idle last; window ETA and msg rate; full pending after a floor raise
+progress.go                   `sync progress` log lines per login: on a settled phase or ring change, every 5 min while pending; statusAttrs
+progress_integration_test.go  (integration) first crawl: a line per phase and ring, idle last; 7d ETA and msg rate; last segment after a raise
 progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs
 rates.go                      per-login rates for this run: tier ETA from the first pending observation, 60 s message ring (wrote, fill, planned)
 rates_test.go                 anchor, no ETA until done moves, cumulative rate, floor raise re-anchors, planner resets finished tiers, ring window
 reconcile.go                  reconcile unit: history from gap start, writePage/absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
+rings_test.go                 scheduler rings: rotation a page at a time, next rank held, slow page skipped, backoff skip, snapshot
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
 repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
 repair_test.go                older changes, owed repair, unjoined-gap gating, cursor resume, outage extension, refused legs
 priority_test.go              paused schedulers process completions, resume planning and stop on cancellation
-scheduler.go                  priority classes, bounded steps, foreground pause, backoff, re-plan and phase updates
+scheduler.go                  priority classes, rings (rotation, rank gate), bounded steps, foreground pause, backoff, re-plan, phase/ring
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
+segments.go                   history segments (7d, 30d, minimum, 2x minimum, floor), segment of a row, kind groups, ring order, planHistory
+segments_test.go              segment ends, ring/group/unjoined order, rotation across crawls, legacy cursors, thread turn and hold
 service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames
-status.go                     Status: per-login wire.SyncLogin; running, stateOf, counts (tiers vs per-kind floors, repair, freshness), rates
-status_test.go                tier counts, capped rows judged against the current floor, raise → pending → re-capped, planner agreement
+status.go                     Status: per-login wire.SyncLogin; running, stateOf, counts (segment tiers vs per-kind floors, repair), rates
+status_test.go                segment counts, hydration ends the first, capped rows vs the current floor, raise → re-capped, planner agreement
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
-unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner (none at override 0)
+unjoined.go                   unjoined passes: first read back to the floor, rescans when due, not_member freeze, planner (last ring; none at 0)
 unjoined_integration_test.go  (integration) join, public leave, private leave observed by later runs; nothing refetched
 unjoined_test.go              join keeps coverage, leave→rescans, private freeze, rescan period, gating, preemption, flip fence, thread refusal
 users.go                      users.info for message authors missing locally, one per step; users.list listing (start time)
@@ -68,6 +71,14 @@ users.go                      users.info for message authors missing locally, on
 - Planners derive units from durable rows (coverage, checkpoints, messages), never from in-memory events, so a restart or a membership flip re-plans correctly. One unit per key; `history/<conversation>` is the history unit.
 - A write that changes coverage state calls `tx.MarkCoverage()` (`SetMembership` does it itself) so the scheduler re-plans.
 - History paging steps `latest` down to the stored floor, not Slack's cursor; the floor and coverage commit with each page.
+- Member history is one segment pass per conversation from now to its floor. Segments (`segments.go`) order the work, not
+  the pages: pages have no lower bound, and a page that crosses a segment end marks coverage so the unit re-plans into
+  its next ring. Hydration is the first segment.
+- History units rotate in rings: rank = segment × groups + group (DMs and group DMs, then channels); unjoined public
+  channels are one ring after every segment. The scheduler starts a ring only when every lower ring is empty, running
+  units included. Ring order comes from `coverage.stepped_at`, so a re-plan or restart continues the rotation.
+  Pending thread targets hold a conversation in the ring of their newest parent's segment until they drain.
+  With two workers the rotation is work-conserving: a slow page does not stop the rest of its ring.
 - A history unit reads the membership revision (`store.MembershipCheckpoint`) before anything else and commits every write,
   thread pages included, through `history.commit`, which drops the write when a flip bumped the revision.
 - Reconcile units run only while the feed is live, in the first planning group. A feed down transition (start included)

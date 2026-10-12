@@ -97,7 +97,10 @@ Sync keeps the login's history days (default 60 days before the login); older me
 stored. `slack-cli sync status` shows progress and `history_days` per login (`--format prose` when
 the user wants to read it; `--pretty` is a snapshot for a human). A human fetches more with
 `slack-cli sync enable --history-days <N>`, or `--unjoined-history-days <N>` for public channels
-the login is not in.
+the login is not in. Sync fetches history newest first in layers (7 days, 30 days, then older down to
+the floor). In each layer it finishes DMs and group DMs before channels. Public channels the login is
+not in come last. While sync runs, recent DMs are stored before older channel history; the
+`tiers.segments` field of `sync status` counts progress per layer.
 
 ## Writes and the consent code
 

@@ -62,7 +62,7 @@ func TestRejoinStartsNewWindowPass(t *testing.T) {
 		done, err = b.Step(t.Context())
 		require.NoError(t, err)
 	}
-	done, err := (&history{c: first, conversation: "C1", created: created, class: ClassWindow}).Step(t.Context())
+	done, err := (&history{c: first, conversation: "C1", created: created}).Step(t.Context())
 	require.NoError(t, err)
 	require.False(t, done, "left mid-window")
 

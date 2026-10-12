@@ -57,7 +57,7 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 	}
 	h := rt.History()
 	l.HistoryDays, l.HistoryFloorTS, l.UnjoinedHistoryDays = h.Days, floorTS(h.Floor(false)), h.UnjoinedDays
-	if err := s.counts(ctx, rt.TeamID(), h, &l); err != nil {
+	if err := s.counts(ctx, rt.TeamID(), h, s.opts.Now(), &l); err != nil {
 		return l, err
 	}
 	if syncing {
@@ -104,12 +104,12 @@ func stateOf(snap Snapshot) (state, phase string) {
 // counts fills l's tiers against the history floors, oldest timestamp, feed
 // coverage, and message count from the store. Shared by `sync status` and
 // the progress log.
-func (s *Syncer) counts(ctx context.Context, team string, h authreg.History, l *wire.SyncLogin) error {
+func (s *Syncer) counts(ctx context.Context, team string, h authreg.History, now time.Time, l *wire.SyncLogin) error {
 	rows, err := coverage.List(ctx, s.opts.Store.Reader(), team)
 	if err != nil {
 		return err
 	}
-	l.Tiers, l.OldestTS = tiers(rows, h)
+	l.Tiers, l.OldestTS = tiers(rows, h, now)
 	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, team, rows); err != nil {
 		return err
 	}
@@ -118,12 +118,16 @@ func (s *Syncer) counts(ctx context.Context, team string, h authreg.History, l *
 	return err
 }
 
-// tiers counts conversations per sync stage, history done against each
-// conversation's floor as the planner judges it, and finds the oldest
-// timestamp member coverage reaches. Unjoined history days of 0 count no
-// unjoined history and no rescan.
-func tiers(rows []coverage.Listed, h authreg.History) (wire.SyncTiers, string) {
-	var t wire.SyncTiers
+// tiers counts conversations per sync stage, each segment done as the
+// planner judges it against the segments at now and each conversation's
+// floor, and finds the oldest timestamp member coverage reaches. Unjoined
+// history days of 0 count no unjoined history and no rescan.
+func tiers(rows []coverage.Listed, h authreg.History, now time.Time) (wire.SyncTiers, string) {
+	segs := segments(h, now)
+	t := wire.SyncTiers{Segments: make([]wire.SyncSegment, len(segs))}
+	for i, s := range segs {
+		t.Segments[i].UntilDays = s.days
+	}
 	oldest := ""
 	var rescanned time.Time
 	partial := func(reason string) {
@@ -145,12 +149,7 @@ func tiers(rows []coverage.Listed, h authreg.History) (wire.SyncTiers, string) {
 			}
 			continue
 		}
-		if r.State == coverage.Hydrating {
-			t.Window.Remaining++
-		} else {
-			t.Window.Done++
-		}
-		countHistory(&t.Full, &r.Row, !coverage.HistoryPending(&r.Row, true, effectiveFloor(h, store.Kind(r.Kind), true)))
+		countSegments(t.Segments, segs, &r.Row, !coverage.HistoryPending(&r.Row, true, effectiveFloor(h, store.Kind(r.Kind), true)))
 		if r.State == coverage.Partial {
 			partial(r.Reason)
 		}
@@ -192,6 +191,24 @@ func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, h authreg.History, resca
 	countHistory(&u.History, &r.Row, !coverage.HistoryPending(&r.Row, false, effectiveFloor(h, store.KindChannel, false)))
 	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
 		*rescanned = at
+	}
+}
+
+// countSegments counts one member conversation in every segment: done
+// before the one it still has history in, or everywhere once its history
+// is done.
+func countSegments(t []wire.SyncSegment, segs []segment, r *coverage.Row, done bool) {
+	at := segmentOf(segs, r)
+	last := len(t) - 1
+	for i := range t {
+		switch p := &t[i].SyncProgress; {
+		case i == last:
+			countHistory(p, r, done)
+		case done || i < at:
+			p.Done++
+		default:
+			p.Remaining++
+		}
 	}
 }
 

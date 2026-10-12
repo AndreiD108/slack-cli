@@ -91,7 +91,9 @@ func TestMembershipFlipsAcrossRuns(t *testing.T) {
 	pages := map[string]int{}
 	for _, f := range e.historyCalls("")[before:] {
 		pages[f.Get("channel")]++
-		assert.NotEmpty(t, f.Get("oldest"), "after the flips every page is bounded below: %v", f)
+		if f.Get("channel") == "C1" {
+			assert.NotEmpty(t, f.Get("oldest"), "a rescan is bounded below: %v", f)
+		}
 	}
-	assert.Equal(t, map[string]int{"C1": 1, "C2": 1}, pages, "one page each; no history is fetched again")
+	assert.Equal(t, map[string]int{"C1": 1, "C2": 1}, pages, "one page each: the rescan, and the join's first segment before it jumps to the kept coverage")
 }

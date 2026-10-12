@@ -16,7 +16,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 )
 
-func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
+func TestCrawlSurvivesRestartMidHydration(t *testing.T) {
 	e := newEnv(t)
 	e.ws.Plan = "free"
 	e.ws.AddUser("U2")
@@ -31,11 +31,11 @@ func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
 	} {
 		e.ws.AddConversation(c)
 	}
-	window := e.postSpread("C1", "U2", 1500, days(29), 0)
+	recent7 := e.postSpread("C1", "U2", 1500, days(6), 0)
 	e.postSpread("C1", "U3", 300, days(89), days(31))
 	e.postSpread("C1", "U3", 200, days(200), days(91)) // hidden by the plan
 	for i := range 3 {
-		e.ws.Reply("C1", window[1400], fakeslack.SimMessage{TS: e.ago(days(1), 9000+i), User: "U2"})
+		e.ws.Reply("C1", recent7[1400], fakeslack.SimMessage{TS: e.ago(time.Hour, 9000+i), User: "U2"})
 	}
 	e.postSpread("C2", "U2", 30, days(5), 0)
 	e.postSpread("G1", testUser, 50, days(9), 0)
@@ -56,7 +56,7 @@ func TestCrawlSurvivesRestartMidWindow(t *testing.T) {
 	}, 10*time.Second, time.Millisecond)
 	row, _, err := coverage.Get(t.Context(), first.Reader(), testTeam, "C1")
 	require.NoError(t, err)
-	require.Equal(t, coverage.Hydrating, row.State, "stopped inside the window pass")
+	require.Equal(t, coverage.Hydrating, row.State, "stopped inside the first segment")
 	cancel()
 	require.ErrorIs(t, <-done, context.Canceled)
 	require.NoError(t, first.Close())

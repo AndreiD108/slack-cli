@@ -293,25 +293,27 @@ func (s *Store) ThreadTargets(ctx context.Context, team, conversation, floor str
 	return out, rows.Err()
 }
 
-// ThreadTargetConversations lists the team's conversations holding at least
-// one thread target at or after floor ("" for all).
-func (s *Store) ThreadTargetConversations(ctx context.Context, team, floor string) (map[string]bool, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT p.conversation_id
+// ThreadTargetConversations maps each of the team's conversations holding
+// a thread target at or after floor ("" for all) to its newest target's
+// parent ts.
+func (s *Store) ThreadTargetConversations(ctx context.Context, team, floor string) (map[string]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.conversation_id, MAX(p.ts)
 		FROM messages p LEFT JOIN checkpoints k ON k.team_id = p.team_id AND k.conversation_id = p.conversation_id
 			AND k.kind = 'replies:' || p.ts
 		WHERE p.team_id = ? AND p.thread_ts = p.ts AND p.reply_count > 0 AND p.deleted = 0
-			AND p.latest_reply > COALESCE(k.cursor, '') AND p.ts >= ?`, team, floor)
+			AND p.latest_reply > COALESCE(k.cursor, '') AND p.ts >= ?
+		GROUP BY p.conversation_id`, team, floor)
 	if err != nil {
 		return nil, fmt.Errorf("read thread targets: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]bool{}
+	out := map[string]string{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, newest string
+		if err := rows.Scan(&id, &newest); err != nil {
 			return nil, fmt.Errorf("read thread targets: %w", err)
 		}
-		out[id] = true
+		out[id] = newest
 	}
 	return out, rows.Err()
 }

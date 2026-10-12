@@ -140,9 +140,7 @@ func TestDraftPollPreemptsHistoryBacklog(t *testing.T) {
 	require.Len(t, units, 1)
 	assert.Equal(t, "personal/drafts", units[0].Key())
 	assert.Equal(t, ClassBootstrap, units[0].Class())
-	assert.Less(t, units[0].Class(), ClassWindow)
-	assert.Less(t, units[0].Class(), ClassFull)
-	assert.Less(t, units[0].Class(), ClassUnjoined)
+	assert.Less(t, units[0].Class(), ClassHistory)
 }
 
 func TestDraftTransientRefusalRemainsRetryable(t *testing.T) {

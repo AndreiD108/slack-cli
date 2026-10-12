@@ -42,16 +42,16 @@ func TestFullPassStopsAtTheHistoryFloor(t *testing.T) {
 	assert.Greater(t, row.OldestTS, below[len(below)-1])
 
 	calls := e.historyCalls("C1")
-	require.Len(t, calls, 2, "window page, then the one full page that crossed the floor")
+	require.Len(t, calls, 1, "the one page that crossed the floor")
 	raw, ok, err := e.store.Checkpoint(t.Context(), testTeam, "C1", store.HistoryCheckpoint)
 	require.NoError(t, err)
 	require.True(t, ok)
 	var cur cursor
 	require.NoError(t, json.Unmarshal([]byte(raw), &cur))
-	assert.Equal(t, cursor{Pass: passFull, Floor: slackTS(e.login.floor())}, cur, "the cursor waits at the floor, not past it")
+	assert.Equal(t, cursor{Pass: passSegment, Floor: slackTS(e.login.floor())}, cur, "the cursor waits at the floor, not past it")
 
 	e.run(2)
-	assert.Len(t, e.historyCalls("C1"), 2, "a capped conversation is not planned again while the floor holds")
+	assert.Len(t, e.historyCalls("C1"), 1, "a capped conversation is not planned again while the floor holds")
 }
 
 func TestRaisedFloorResumesTheCappedPassOnly(t *testing.T) {
@@ -77,7 +77,7 @@ func TestRaisedFloorResumesTheCappedPassOnly(t *testing.T) {
 	assert.True(t, row.HistoryCapped)
 	assert.Equal(t, slackTS(e.login.floor()), row.OldestTS)
 	assert.Len(t, e.historyCalls(""), calls+1, "one page, from the old floor down; C2 is left alone")
-	assert.Equal(t, slackTS(e.now.Add(-days(60))), e.historyCalls("C1")[2].Get("latest"), "the resumed page starts at the old floor")
+	assert.Equal(t, slackTS(e.now.Add(-days(60))), e.historyCalls("C1")[1].Get("latest"), "the resumed page starts at the old floor")
 
 	e.login.setFloor(e.now.Add(-days(500)))
 	e.run(2)
@@ -119,16 +119,16 @@ func TestCrawlPastTheFloorStopsAtItsNextPage(t *testing.T) {
 		done, err = b.Step(t.Context())
 		require.NoError(t, err)
 	}
-	h := &history{c: c, conversation: "C1", created: e.now.Add(-days(400)).Unix(), class: ClassWindow}
-	for range 3 { // window page, finish window, first full page
+	h := &history{c: c, conversation: "C1", created: e.now.Add(-days(400)).Unix()}
+	for range 2 { // first page, finish hydration
 		_, err := h.Step(t.Context())
 		require.NoError(t, err)
 	}
-	require.Equal(t, 1009, e.messages("C1"), "the full pass is 200 days back before any floor exists")
+	require.Equal(t, 999, e.messages("C1"), "the full pass is 200 days back before any floor exists")
 
 	e.login.setFloor(e.now.Add(-days(60)))
 	e.run(2)
-	assert.Equal(t, 1009, e.messages("C1"), "the next page is below the floor: dropped, older rows kept")
+	assert.Equal(t, 999, e.messages("C1"), "the next page is below the floor: dropped, older rows kept")
 	row := e.coverage("C1")
 	assert.True(t, row.HistoryCapped)
 	assert.Less(t, row.OldestTS, slackTS(e.login.floor()), "coverage stays where it reached")
@@ -170,7 +170,7 @@ func TestThreadsBelowTheFloorAreNotFetched(t *testing.T) {
 	require.Len(t, targets, 1, "without a floor the parent is a target")
 	convs, err := e.store.ThreadTargetConversations(t.Context(), testTeam, "")
 	require.NoError(t, err)
-	require.True(t, convs["C1"])
+	require.Equal(t, parent, convs["C1"])
 
 	floor := slackTS(e.now.Add(-days(60)))
 	targets, err = e.store.ThreadTargets(t.Context(), testTeam, "C1", floor, 10)
@@ -240,8 +240,8 @@ func TestUnjoinedOverrideCapsOnlyUnjoinedChannels(t *testing.T) {
 	assert.True(t, c2.HistoryCapped)
 	assert.Equal(t, slackTS(e.now.Add(-days(30))), c2.OldestTS)
 
-	got, _ := tiers(listCoverage(t, e), e.login.History())
-	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, got.Full, "the joined channel is done at its own floor")
+	got, _ := tiers(listCoverage(t, e), e.login.History(), e.now)
+	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, lastSegment(got), "the joined channel is done at its own floor")
 	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, got.Unjoined.History, "the unjoined channel is done at the override")
 }
 
@@ -263,7 +263,7 @@ func TestUnjoinedOverrideZeroReadsNothingAndKeepsRows(t *testing.T) {
 	assert.Len(t, e.historyCalls(""), calls, "no first read of C3, no rescan of C2")
 	assert.Equal(t, 10, e.messages("C2"), "stored rows stay")
 
-	got, _ := tiers(listCoverage(t, e), e.login.History())
+	got, _ := tiers(listCoverage(t, e), e.login.History(), e.now)
 	assert.Equal(t, wire.SyncProgress{}, got.Unjoined.History, "no unjoined history is owed")
 	assert.Empty(t, got.Unjoined.OldestRescanAt)
 }
@@ -306,12 +306,12 @@ func TestLeavingStopsTheDeeperCrawlWithoutDeleting(t *testing.T) {
 		done, err = b.Step(t.Context())
 		require.NoError(t, err)
 	}
-	h := &history{c: c, conversation: "C1", created: created, class: ClassWindow}
-	for range 3 { // window page, finish window, first full page
+	h := &history{c: c, conversation: "C1", created: created}
+	for range 2 { // first page, finish hydration
 		_, err := h.Step(t.Context())
 		require.NoError(t, err)
 	}
-	require.Equal(t, 1009, e.messages("C1"), "joined, the full pass is 200 days back")
+	require.Equal(t, 999, e.messages("C1"), "joined, the full pass is 200 days back")
 
 	e.ws.SetMember("C1", false)
 	require.NoError(t, e.store.WriteTeam(t.Context(), e.login.Scope(), func(tx *store.TeamTx) error {
@@ -319,12 +319,12 @@ func TestLeavingStopsTheDeeperCrawlWithoutDeleting(t *testing.T) {
 		return err
 	}))
 	e.run(2)
-	assert.Equal(t, 1009, e.messages("C1"), "unjoined, nothing below the override is fetched and nothing is deleted")
+	assert.Equal(t, 999, e.messages("C1"), "unjoined, nothing below the override is fetched and nothing is deleted")
 	row := e.coverage("C1")
 	assert.True(t, row.HistoryCapped)
 	assert.Less(t, row.OldestTS, slackTS(e.now.Add(-days(30))), "coverage keeps what the joined pass reached")
 
-	got, _ := tiers(listCoverage(t, e), e.login.History())
+	got, _ := tiers(listCoverage(t, e), e.login.History(), e.now)
 	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, got.Unjoined.History)
 }
 

@@ -96,6 +96,13 @@ func Rescanned(ctx context.Context, db DB, team, conversation, newest string, at
 		WHERE team_id = ? AND conversation_id = ?`, newest, at.UnixMilli(), now.UnixMilli(), team, conversation)
 }
 
+// Stepped records a history step's commit at now; the history planner
+// orders its rings by it.
+func Stepped(ctx context.Context, db DB, team, conversation string, now time.Time) error {
+	return update(ctx, db, `UPDATE coverage SET stepped_at = ? WHERE team_id = ? AND conversation_id = ?`,
+		now.UnixNano(), team, conversation)
+}
+
 // Freeze marks the conversation partial for reason; a membership flip
 // unfreezes it.
 func Freeze(ctx context.Context, db DB, team, conversation, reason string, now time.Time) error {

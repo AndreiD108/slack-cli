@@ -2,6 +2,7 @@ package sync
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 			Kind: kind, Joined: joined,
 		}
 	}
+	now := time.Unix(1700000300, 0).Add(10 * day)
 	tiers, oldest := tiers([]coverage.Listed{
 		row("channel", true, coverage.Hydrating, false, "", ""),
 		row("dm", true, coverage.Stale, false, "1700000300.000000", ""),
@@ -27,12 +29,25 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 		row("channel", false, coverage.Stale, false, "", ""),
 		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotMember),
 		row("private", false, coverage.Partial, false, "", "left_private"),
-	}, authreg.History{})
-	assert.Equal(t, wire.SyncProgress{Done: 3, Remaining: 1}, tiers.Window)
-	assert.Equal(t, wire.SyncProgress{Done: 2, Exhausted: 2, Remaining: 2}, tiers.Full)
+	}, authreg.History{}, now)
+	assert.Equal(t, []wire.SyncSegment{
+		{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 3, Remaining: 1}},
+		{UntilDays: 30, SyncProgress: wire.SyncProgress{Done: 2, Remaining: 2}},
+		{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 2, Remaining: 2}},
+		{UntilDays: 0, SyncProgress: wire.SyncProgress{Done: 2, Exhausted: 2, Remaining: 2}},
+	}, tiers.Segments, "the DM read 10 days back is past 7 days only; the hydrating channel is in none")
 	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1}, tiers.Unjoined)
 	assert.Equal(t, map[string]int{coverage.ReasonPlanLimit: 1, "left_private": 1}, tiers.Partial)
 	assert.Equal(t, "1700000100.000000", oldest)
+}
+
+func TestTiersCountHydrationAsTheFirstSegmentDone(t *testing.T) {
+	now := time.Unix(1700000300, 0)
+	row := coverage.Listed{Row: coverage.Row{State: coverage.Stale, OldestTS: slackTS(now.Add(-day))}, Kind: "dm", Joined: true}
+	got, _ := tiers([]coverage.Listed{row}, authreg.History{}, now)
+	assert.Equal(t, wire.SyncProgress{Done: 1}, got.Segments[0].SyncProgress,
+		"hydrated with nothing older inside the week: the first segment is done")
+	assert.Equal(t, wire.SyncProgress{Remaining: 1}, got.Segments[1].SyncProgress)
 }
 
 func TestTiersJudgeCappedRowsAgainstTheCurrentFloor(t *testing.T) {
@@ -64,8 +79,8 @@ func TestTiersJudgeCappedRowsAgainstTheCurrentFloor(t *testing.T) {
 		{"no floor", "", wire.SyncProgress{Done: 2, Exhausted: 1, Capped: 1}, wire.SyncProgress{Done: 1, Capped: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _ := tiers(rows, floorAt(tc.floor))
-			assert.Equal(t, tc.full, got.Full)
+			got, _ := tiers(rows, floorAt(tc.floor), time.Now())
+			assert.Equal(t, tc.full, lastSegment(got))
 			assert.Equal(t, tc.unjoined, got.Unjoined.History)
 		})
 	}
@@ -85,8 +100,8 @@ func TestTiersFollowARaisedFloorThroughReopenAndRecap(t *testing.T) {
 		rows, err := coverage.List(t.Context(), e.store.Reader(), testTeam)
 		require.NoError(t, err)
 		c := e.crawl(1)
-		got, _ := tiers(rows, c.login.History())
-		return got.Full, len(c.planHistory(rows))
+		got, _ := tiers(rows, c.login.History(), c.now())
+		return lastSegment(got), len(c.planHistory(rows, nil))
 	}
 	got, planned := full()
 	assert.Equal(t, wire.SyncProgress{Done: 2, Exhausted: 1, Capped: 1}, got)
@@ -102,4 +117,8 @@ func TestTiersFollowARaisedFloorThroughReopenAndRecap(t *testing.T) {
 	got, planned = full()
 	assert.Equal(t, wire.SyncProgress{Done: 2, Exhausted: 1, Capped: 1}, got, "re-capped at the new floor: done again")
 	assert.Zero(t, planned)
+}
+
+func lastSegment(t wire.SyncTiers) wire.SyncProgress {
+	return t.Segments[len(t.Segments)-1].SyncProgress
 }

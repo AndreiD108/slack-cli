@@ -51,11 +51,16 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 	}
 	b.WriteString("\n")
 	t := l.Tiers
-	row(b, "window", tier(t.Window))
 	if t.Repair != nil {
 		row(b, "repair", tier(*t.Repair))
 	}
-	row(b, "full", tier(t.Full, frozen(t.Partial)))
+	for i, s := range t.Segments {
+		note := ""
+		if i == len(t.Segments)-1 {
+			note = frozen(t.Partial)
+		}
+		row(b, segmentLabel(s.UntilDays), tier(s.SyncProgress, note))
+	}
 	unjoined := tier(t.Unjoined.History)
 	if t.Unjoined.History.Remaining == 0 {
 		if next, ok := nextRescan(t.Unjoined, now); ok {
@@ -71,6 +76,15 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 		messages += fmt.Sprintf(", ~%d/min", *n)
 	}
 	row(b, "messages", messages)
+}
+
+// segmentLabel names a history segment row by its age; "all" for a last
+// segment without a floor.
+func segmentLabel(days int64) string {
+	if days == 0 {
+		return "all"
+	}
+	return fmt.Sprintf("%dd", days)
 }
 
 func row(b *strings.Builder, label, text string) {
@@ -100,7 +114,7 @@ func tier(p wire.SyncProgress, notes ...string) string {
 	return strings.Join(parts, ", ")
 }
 
-// frozen is the full row's note: frozen conversations by reason.
+// frozen is the last segment row's note: frozen conversations by reason.
 func frozen(partial map[string]int) string {
 	if len(partial) == 0 {
 		return ""

@@ -34,7 +34,7 @@ type progress struct {
 	// emit serializes one line's eligibility check, read, and bookkeeping,
 	// so the timer and a settled phase never write the same line twice.
 	emit      stdsync.Mutex
-	lastPhase string    // phase of the last line
+	lastPhase string    // phase and ring of the last line
 	logged    time.Time // when the last line was written; zero before one
 }
 
@@ -76,7 +76,7 @@ func (p *progress) run(ctx context.Context) {
 }
 
 // phase is the scheduler's OnPhase hook: a line after the settle, unless the
-// phase moved on or equals the last line's.
+// phase and ring moved on or equal the last line's.
 func (p *progress) phase(string) {
 	p.mu.Lock()
 	if p.timer != nil {
@@ -99,7 +99,7 @@ func (p *progress) settled() {
 		return
 	}
 	p.write(ctx, func(snap Snapshot, logged time.Time) bool {
-		return logged.IsZero() || snap.Phase != p.lastPhase
+		return logged.IsZero() || stage(snap.Phase, snap.Ring) != p.lastPhase
 	})
 }
 
@@ -117,7 +117,8 @@ func (p *progress) stop() {
 func (p *progress) write(ctx context.Context, due func(snap Snapshot, logged time.Time) bool) time.Time {
 	p.emit.Lock()
 	defer p.emit.Unlock()
-	if !due(p.snapshot(), p.logged) {
+	snap := p.snapshot()
+	if !due(snap, p.logged) {
 		return p.logged
 	}
 	l, err := p.read(ctx)
@@ -128,19 +129,37 @@ func (p *progress) write(ctx context.Context, due func(snap Snapshot, logged tim
 		p.log.Warn("sync progress not read", "error", err)
 		return p.logged
 	}
-	p.log.Info("sync progress", statusAttrs(l)...)
-	p.lastPhase, p.logged = l.Phase, time.Now()
+	ring := ""
+	if l.Phase == snap.Phase {
+		ring = snap.Ring
+	}
+	p.log.Info("sync progress", statusAttrs(l, ring)...)
+	p.lastPhase, p.logged = stage(l.Phase, ring), time.Now()
 	return p.logged
 }
 
-// statusAttrs renders a login's status as log attributes: state and phase,
-// done, remaining, and ETA per tier, the feed, and the message count and rate.
-func statusAttrs(l wire.SyncLogin) []any {
+// stage is a phase and the ring it works, as the last line compares them.
+func stage(phase, ring string) string {
+	if ring == "" {
+		return phase
+	}
+	return phase + "/" + ring
+}
+
+// statusAttrs renders a login's status as log attributes: state, phase and
+// ring, done, remaining, and ETA per tier, the feed, and the message count
+// and rate. Each history segment is a group named by segmentName, e.g. "30d".
+func statusAttrs(l wire.SyncLogin, ring string) []any {
 	attrs := []any{"state", l.State}
 	if l.Phase != "" {
 		attrs = append(attrs, "phase", l.Phase)
 	}
-	attrs = append(attrs, tierGroup("window", l.Tiers.Window), tierGroup("full", l.Tiers.Full))
+	if ring != "" {
+		attrs = append(attrs, "ring", ring)
+	}
+	for _, s := range l.Tiers.Segments {
+		attrs = append(attrs, tierGroup(segmentName(s.UntilDays), s.SyncProgress))
+	}
 	if r := l.Tiers.Repair; r != nil {
 		attrs = append(attrs, tierGroup("repair", *r))
 	}

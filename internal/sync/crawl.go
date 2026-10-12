@@ -1,10 +1,8 @@
 package sync
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
-	"slices"
 	stdsync "sync"
 	"time"
 
@@ -30,9 +28,6 @@ type Login interface {
 	// applies at once.
 	History() authreg.History
 }
-
-// Window is how far back the window class reaches.
-const Window = 30 * 24 * time.Hour
 
 // limitedPlanVisible is how much history a free workspace shows.
 const limitedPlanVisible = 90 * 24 * time.Hour
@@ -123,8 +118,12 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, _ := tiers(rows, c.login.History())
-	units = append(units, c.planHistory(rows)...)
+	t, _ := tiers(rows, c.login.History(), c.now())
+	threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID(), c.memberFloor())
+	if err != nil {
+		return nil, err
+	}
+	units = append(units, c.planHistory(rows, threads)...)
 	if group, err := c.nextGroup(ctx); err != nil {
 		return nil, err
 	} else if group != "" {
@@ -132,10 +131,6 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	}
 	if c.isLive() {
 		gaps, err := coverage.OpenGaps(ctx, c.store.Reader(), c.login.TeamID())
-		if err != nil {
-			return nil, err
-		}
-		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID(), c.memberFloor())
 		if err != nil {
 			return nil, err
 		}
@@ -183,58 +178,18 @@ func (c *crawl) arm(at time.Time) {
 	}
 }
 
-// planHistory gives every member conversation that is not frozen and not
-// exhausted a history unit: window while hydrating, full afterwards. A
-// conversation capped at a floor since raised counts as not exhausted.
-// Within a class, the most recently active conversation comes first.
-func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
-	c.mu.Lock()
-	type planned struct {
-		unit     *history
-		activity string
-	}
-	var out []planned
-	floor := c.memberFloor()
-	for i := range rows {
-		r := &rows[i]
-		if !r.Joined || r.State == coverage.Partial {
-			continue
-		}
-		if !coverage.HistoryPending(&r.Row, true, floor) {
-			continue
-		}
-		class := ClassWindow
-		if r.State != coverage.Hydrating {
-			class = ClassFull
-		}
-		out = append(out, planned{
-			unit:     &history{c: c, conversation: r.ConversationID, created: r.Created, class: class},
-			activity: max(c.activity[r.ConversationID], r.LatestTS),
-		})
-	}
-	c.mu.Unlock()
-	slices.SortStableFunc(out, func(a, b planned) int {
-		return cmp.Or(cmp.Compare(a.unit.class, b.unit.class), cmp.Compare(b.activity, a.activity))
-	})
-	units := make([]Unit, len(out))
-	for i, p := range out {
-		units[i] = p.unit
-	}
-	return units
-}
-
-// planReconcile gives every member conversation past its window that is
+// planReconcile gives every member conversation past its first segment that is
 // stale, has an open gap, or holds a thread with unfetched replies a
 // reconcile unit. It runs only while the feed is live: a reconciliation then
 // leaves nothing between its end and the feed.
-func (c *crawl) planReconcile(rows []coverage.Listed, gaps map[string][]coverage.KnownGap, threads map[string]bool) []Unit {
+func (c *crawl) planReconcile(rows []coverage.Listed, gaps map[string][]coverage.KnownGap, threads map[string]string) []Unit {
 	var units []Unit
 	for i := range rows {
 		r := &rows[i]
 		if !r.Joined || r.State == coverage.Hydrating {
 			continue
 		}
-		if r.State == coverage.Stale || r.State == coverage.Gap || len(gaps[r.ConversationID]) > 0 || threads[r.ConversationID] {
+		if r.State == coverage.Stale || r.State == coverage.Gap || len(gaps[r.ConversationID]) > 0 || threads[r.ConversationID] != "" {
 			units = append(units, &reconcile{c: c, conversation: r.ConversationID})
 		}
 	}

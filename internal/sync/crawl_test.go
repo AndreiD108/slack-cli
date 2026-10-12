@@ -57,7 +57,7 @@ func TestBootstrapRefusesAnotherIdentity(t *testing.T) {
 	assert.Empty(t, e.srv.RequestsFor("conversations.list"))
 }
 
-func TestHistoryPagesWindowThenFull(t *testing.T) {
+func TestHistoryPagesSegmentsWithoutALowerBound(t *testing.T) {
 	e := newEnv(t)
 	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Kind: "channel", Member: true, Created: e.now.Add(-days(200)).Unix()})
 	recent := e.postSpread("C1", testUser, 1100, days(29), 0)
@@ -72,38 +72,14 @@ func TestHistoryPagesWindowThenFull(t *testing.T) {
 	assert.Equal(t, old[0], row.OldestTS)
 
 	calls := e.historyCalls("C1")
-	require.Len(t, calls, 3)
-	bottom := calls[0].Get("oldest")
-	assert.NotEmpty(t, bottom, "the window pass is bounded below")
-	assert.Empty(t, calls[0].Get("latest"), "the window starts at now")
+	require.Len(t, calls, 2, "the page that ends a segment starts the next; no empty page per segment")
+	assert.Empty(t, calls[0].Get("latest"), "the pass starts at now")
 	assert.Equal(t, "999", calls[0].Get("limit"))
-	assert.Equal(t, bottom, calls[1].Get("oldest"))
 	assert.Equal(t, recent[1100-999], calls[1].Get("latest"), "the second page continues below the first page's oldest")
-	assert.Equal(t, bottom, calls[2].Get("latest"), "the full pass starts at the window's bottom")
-	assert.Equal(t, "true", calls[2].Get("inclusive"))
-	assert.Empty(t, calls[2].Get("oldest"))
-}
-
-func TestWindowsRunBeforeFullHistoryMostRecentFirst(t *testing.T) {
-	e := newEnv(t)
-	created := e.now.Add(-days(200)).Unix()
-	for _, id := range []string{"CA", "CB"} {
-		e.ws.AddConversation(fakeslack.SimConversation{ID: id, Kind: "channel", Member: true, Created: created})
-		e.ws.Post(id, fakeslack.SimMessage{TS: e.ago(days(60), 1), User: testUser})
+	assert.Equal(t, "true", calls[1].Get("inclusive"))
+	for _, c := range calls {
+		assert.Empty(t, c.Get("oldest"), "segments bound the order, not the pages")
 	}
-	e.ws.Post("CB", fakeslack.SimMessage{TS: e.ago(days(5), 2), User: testUser})
-	e.ws.Post("CA", fakeslack.SimMessage{TS: e.ago(time.Hour, 3), User: testUser})
-	e.run(1)
-
-	var order []string
-	for _, f := range e.historyCalls("") {
-		pass := "full"
-		if f.Get("oldest") != "" {
-			pass = "window"
-		}
-		order = append(order, f.Get("channel")+"/"+pass)
-	}
-	assert.Equal(t, []string{"CA/window", "CB/window", "CA/full", "CB/full"}, order)
 }
 
 func TestHistoryResumesFromCheckpoint(t *testing.T) {
@@ -119,7 +95,7 @@ func TestHistoryResumesFromCheckpoint(t *testing.T) {
 		done, err = b.Step(t.Context())
 		require.NoError(t, err)
 	}
-	h := &history{c: first, conversation: "C1", created: created, class: ClassWindow}
+	h := &history{c: first, conversation: "C1", created: created}
 	done, err := h.Step(t.Context())
 	require.NoError(t, err)
 	require.False(t, done)
@@ -135,7 +111,7 @@ func TestHistoryResumesFromCheckpoint(t *testing.T) {
 	calls := e.historyCalls("C1")
 	require.GreaterOrEqual(t, len(calls), 2)
 	assert.Equal(t, saved.Floor, calls[1].Get("latest"), "the restart continues below the committed page")
-	assert.Equal(t, saved.Bottom, calls[1].Get("oldest"), "the window keeps its original bottom")
+	assert.Empty(t, calls[1].Get("oldest"), "segment pages have no lower bound")
 	assert.Equal(t, 1500, e.messages("C1"))
 	assert.Equal(t, coverage.Stale, e.coverage("C1").State)
 }

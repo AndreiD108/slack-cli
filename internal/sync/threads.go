@@ -14,6 +14,7 @@ import (
 type threadFetch struct {
 	target store.ThreadTarget
 	cursor string
+	held   bool // holds its conversation in an earlier ring than its history's; done re-plans
 }
 
 // threadPage fetches one replies page. The last page records the parent's
@@ -29,7 +30,7 @@ func (h *history) threadPage(ctx context.Context) error {
 		case serr.Code == "thread_not_found":
 			h.thread = nil
 			return h.commit(ctx, nil, func(tx *store.TeamTx) error {
-				return tx.SetCheckpoint(h.conversation, store.RepliesCheckpoint(t.target.TS), t.target.LatestReply)
+				return t.fetched(tx, h.conversation)
 			})
 		case serr.Code == codeNotInChannel && !h.joined:
 			h.thread = nil
@@ -54,7 +55,7 @@ func (h *history) threadPage(ctx context.Context) error {
 		if !last {
 			return nil
 		}
-		return tx.SetCheckpoint(h.conversation, store.RepliesCheckpoint(t.target.TS), t.target.LatestReply)
+		return t.fetched(tx, h.conversation)
 	}); err != nil {
 		h.thread = nil
 		return err
@@ -66,4 +67,12 @@ func (h *history) threadPage(ctx context.Context) error {
 		t.cursor = page.Metadata.NextCursor
 	}
 	return h.c.noteAuthors(ctx, authors(page.Messages))
+}
+
+// fetched records the thread's replies as fetched up to its latest reply.
+func (t *threadFetch) fetched(tx *store.TeamTx, conversation string) error {
+	if t.held {
+		tx.MarkCoverage()
+	}
+	return tx.SetCheckpoint(conversation, store.RepliesCheckpoint(t.target.TS), t.target.LatestReply)
 }

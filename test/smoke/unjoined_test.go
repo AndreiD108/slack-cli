@@ -100,7 +100,7 @@ func testUnjoinedChannelReadAndRejoin(t *testing.T) {
 	require.Eventually(t, func() bool {
 		joined = read()
 		return joined.joined && (joined.state == "stale" || joined.state == "current")
-	}, 5*time.Minute, 2*time.Second, "the rejoined channel's window never finished: %+v", &joined)
+	}, 5*time.Minute, 2*time.Second, "the rejoined channel never finished hydrating: %+v", &joined)
 	assert.Equal(t, store.TierJoined, store.TierOf(store.Kind(joined.kind), joined.joined, false))
 	assert.True(t, joined.probe, "message rows stay through the join")
 	assert.NotEmpty(t, joined.oldest)

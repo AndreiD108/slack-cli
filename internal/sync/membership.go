@@ -168,7 +168,7 @@ func (c *crawl) planListing() ([]Unit, time.Time) {
 type groupMembers struct{ c *crawl }
 
 func (g *groupMembers) Key() string  { return "group_members" }
-func (g *groupMembers) Class() Class { return ClassWindow }
+func (g *groupMembers) Class() Class { return ClassBootstrap }
 
 func (g *groupMembers) Step(ctx context.Context) (bool, error) {
 	c := g.c

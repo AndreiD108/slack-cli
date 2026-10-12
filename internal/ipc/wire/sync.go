@@ -27,7 +27,7 @@ type SyncLogin struct {
 	State     string `json:"state"`
 	NextStep  string `json:"next_step,omitempty"`
 	// Phase is the priority class being worked: bootstrap, reconcile, repair,
-	// window, full, unjoined, refresh.
+	// history, refresh.
 	Phase    string    `json:"phase,omitempty"`
 	Tiers    SyncTiers `json:"tiers"`
 	Feed     SyncFeed  `json:"feed"`
@@ -53,13 +53,11 @@ type SyncLogin struct {
 
 // SyncTiers counts conversations per stage of the sync priority.
 type SyncTiers struct {
-	// Window: member conversations with their latest 30 days stored, and
-	// those still hydrating.
-	Window SyncProgress `json:"window"`
-	// Full: member conversations stored back to the oldest message Slack
-	// returns or to the history floor (partial ones included), and those
-	// still going back.
-	Full SyncProgress `json:"full"`
+	// Segments: member history in layers, newest first. Sync finishes each
+	// layer for every member conversation, DMs and group DMs before
+	// channels, before it starts the next. The first is hydration; the last
+	// reaches the history floor.
+	Segments []SyncSegment `json:"segments"`
 	// Partial: member conversations whose coverage is frozen, by reason.
 	Partial map[string]int `json:"partial,omitempty"`
 	// Repair: present while a feed outage is owed a repair pass (the
@@ -68,6 +66,14 @@ type SyncTiers struct {
 	Repair *SyncProgress `json:"repair,omitempty"`
 	// Unjoined: public channels the login is not in, read last.
 	Unjoined SyncUnjoined `json:"unjoined"`
+}
+
+// SyncSegment is one history layer: member conversations stored back to
+// UntilDays ago (the last: to the oldest message Slack returns or to the
+// history floor, partial ones included), and those still going back.
+type SyncSegment struct {
+	UntilDays int64 `json:"until_days"`
+	SyncProgress
 }
 
 // SyncUnjoined is the progress of unjoined public channels, which get no
@@ -102,7 +108,7 @@ type SyncFeed struct {
 	// Current: member conversations whose stored history matches Slack up to
 	// the feed.
 	Current int `json:"current"`
-	// Reconciling: member conversations past their window that wait for a
+	// Reconciling: member conversations past their first segment that wait for a
 	// reconciliation with Slack (after hydration or a feed outage); their
 	// recent changes may be missing until it runs.
 	Reconciling int `json:"reconciling"`
@@ -113,9 +119,9 @@ type SyncFeed struct {
 // SyncProgress is done and remaining conversations of one stage.
 type SyncProgress struct {
 	Done int `json:"done"`
-	// Exhausted and Capped split Done for a history stage: stored back to
-	// the oldest message Slack returns, and stopped at the history floor
-	// with older messages left on Slack. Zero elsewhere.
+	// Exhausted and Capped split Done for the last segment and unjoined
+	// history: stored back to the oldest message Slack returns, and stopped
+	// at the history floor with older messages left on Slack. Zero elsewhere.
 	Exhausted int `json:"exhausted,omitempty"`
 	Capped    int `json:"capped,omitempty"`
 	Remaining int `json:"remaining"`
