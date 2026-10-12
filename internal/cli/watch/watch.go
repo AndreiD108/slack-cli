@@ -54,7 +54,8 @@ Records, by "kind":
                  the daemon refetches the range after it reconnects
   login_expired  last line; the command then fails with class auth
   closed         last line; reason daemon_stopped, sync_disabled,
-                 login_removed, login_replaced, or login_blocked; the
+                 login_removed, login_replaced, login_blocked, or
+                 archive_purge (sync enable --purge is running); the
                  command then fails with that class and next_step`
 
 // Deps are the services the command uses; called only inside its body.
@@ -142,6 +143,7 @@ var closedClass = map[string]failure.Class{
 	wire.ClosedLoginRemoved:  failure.NotFound,
 	wire.ClosedLoginReplaced: failure.Conflict,
 	wire.ClosedLoginBlocked:  failure.Auth,
+	wire.ClosedArchivePurge:  failure.Daemon,
 }
 
 func ended(class failure.Class, rec wire.WatchEndRecord) error {

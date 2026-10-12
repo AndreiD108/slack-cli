@@ -15,6 +15,8 @@ type Health struct {
 	StartedAt     time.Time    `json:"started_at"`
 	UptimeSeconds int64        `json:"uptime_seconds"`
 	Vector        VectorHealth `json:"vector"`
+	// Purging: an archive purge runs; other routes refuse until it ends.
+	Purging bool `json:"purging,omitempty"`
 }
 
 // Reload is the POST /v1/reload reply: the login registry revision now loaded.

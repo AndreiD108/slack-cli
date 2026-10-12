@@ -175,7 +175,8 @@ application does not need.
   refused as usage by any other command or scope.
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
 - `--format json|prose` is global, default json; a command opts into prose with `output.ProseAnnotation`, others reject it as usage.
-- Mutations, `auth remove`, and `inbox webhook set` register `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
+- Mutations, `auth remove`, `inbox webhook set`, and `sync enable` (code only with `--purge`, checked before settings change) register
+  `--consent-code` via `command.RequireConsent`; every other command rejects the flag.
   Ordinary `drafts create/edit/delete` need no consent: no publication, scheduling, or file sharing. They still use durable attempts.
   Draft edit/delete accept an optional code through separate consented routes; scheduled targets require it. Send/schedule always require it.
   Consented routes check the code (a missing one included) before reading the body.
@@ -191,7 +192,8 @@ application does not need.
 
 ## Local change journal
 
-- Message/reaction transitions commit with archive writes and remain until explicit team/archive purge. The journal is separate from search work, watch delivery, and unsent drafts.
+- Message/reaction transitions commit with archive writes and remain until a workspace purge, or an age purge
+  (`sync enable --purge`) deletes their message; `journal_scopes` keeps positions and recording times monotonic past it. The journal is separate from search work, watch delivery, and unsent drafts.
 - Creation means first observed in this archive, including hydration. Recorded time is local observation time, not Slack creation time. References resolve to current stored content; outages and unobserved intermediate edits are not reconstructed.
 
 - `internal/inbox` owns subscription table SQL; `internal/store` owns journal SQL. Both use the same `TeamTx` snapshot.
@@ -206,7 +208,7 @@ application does not need.
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 37 (sync status tiers: history `segments` replace `window` and `full`; phase `history`).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 38 (`POST /v1/sync/purge`; sync status state `purging` and `purge`; health `purging`; watch closed reason `archive_purge`).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

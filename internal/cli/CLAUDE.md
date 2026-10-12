@@ -115,9 +115,12 @@ search/                       `search`: keyword (+ semantic, with the vector add
   search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, --mode/--sort/--all, sync off
   status_integration_test.go  (integration) degraded only while history is held; ok with no freshness during an open reconcile
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
-sync/                         `sync` group: enable (--unjoined-rescan, history days, unjoined override), disable, status (--format prose, --pretty)
+sync/                         `sync` group: enable (--unjoined-rescan, history days, unjoined override, --purge), disable, status (--format prose, --pretty)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
   pretty.go                   --pretty: a block per login for `watch`, a row per tier with ETA, messages per minute; local clock
+  purge.go                    enable --purge: consent checked before settings change, reload required, POST purge (40 s)
+  purge_integration_test.go   (integration) age purge: counts, thread kept, watch closed, repeat; mid-crawl window, inbox, feed, resume
+  purge_test.go               consent/usage refusals change nothing, no daemon keeps settings, running reply names sync status
   pretty_test.go              byte-exact block: mid-crawl, repair owed, frozen, idle with next rescan, due, expired, starting; span
   prose.go                    prose rendering of sync status: a paragraph per login, a sentence per line (state, feed, tiers, messages, error)
   prose_test.go               byte-exact prose for a syncing, a disabled, and a blocked login; no login

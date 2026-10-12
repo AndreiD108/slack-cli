@@ -36,6 +36,7 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 			fmt.Fprintf(b, ": %s", l.NextStep)
 		}
 		b.WriteString("\n")
+		writePurge(b, l.Purge)
 		return
 	}
 	fmt.Fprintf(b, "%s  %s", l.Login, l.State)
@@ -50,6 +51,7 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 		fmt.Fprintf(b, ", reconciling %d", l.Feed.Reconciling)
 	}
 	b.WriteString("\n")
+	writePurge(b, l.Purge)
 	t := l.Tiers
 	if t.Repair != nil {
 		row(b, "repair", tier(*t.Repair))

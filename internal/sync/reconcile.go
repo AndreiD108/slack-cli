@@ -114,6 +114,7 @@ func (r *reconcile) begin(ctx context.Context) (bool, error) {
 	if from == "" && row.State != coverage.Current {
 		from = cmp.Or(row.NewestTS, row.OldestTS)
 	}
+	from = aboveFloor(from, r.c.memberFloor())
 	r.run = &reconcileRun{
 		revision: rev, from: from, top: slackTS(started), started: started, fence: fence,
 		returned: map[string]bool{}, paged: from == "",
@@ -130,6 +131,15 @@ func oldestFrom(gaps []coverage.KnownGap) string {
 		}
 	}
 	return from
+}
+
+// aboveFloor raises a recovery's oldest ts to the history floor, so a gap
+// or checkpoint older than the floor never stores messages below it.
+func aboveFloor(ts, floor string) string {
+	if ts != "" && floor != "" && store.CompareTS(ts, floor) < 0 {
+		return floor
+	}
+	return ts
 }
 
 // page fetches one history page between from and the floor, stores it, and

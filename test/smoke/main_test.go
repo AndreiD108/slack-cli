@@ -43,6 +43,7 @@ func TestSmoke(t *testing.T) {
 		{"Recovery", testDowntimeRepair},
 		{"HistoryDays", testHistoryDaysRoundTrip},
 		{"UnjoinedHistoryDays", testUnjoinedHistoryDaysRoundTrip},
+		{"AgePurge", testAgePurge},
 		// Purging discards the archive; no later lane must wait for it to refill.
 		{"ArchivePurge", testArchiveFileAndPurge},
 	} {

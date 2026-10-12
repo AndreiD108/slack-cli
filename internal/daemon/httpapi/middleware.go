@@ -13,11 +13,16 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
-// Handler wraps routes with panic recovery and the protocol check, and
-// answers unknown endpoints with a structured error.
-func Handler(routes *http.ServeMux, version string) http.Handler {
+// Handler wraps routes with panic recovery, the protocol check, and the
+// maintenance window (nil admits every request), and answers unknown
+// endpoints with a structured error.
+func Handler(routes *http.ServeMux, version string, window *Window) http.Handler {
 	routes.HandleFunc("/", notFound)
-	return recoverPanics(protocol(version, routes))
+	var next http.Handler = routes
+	if window != nil {
+		next = window.Admit(routes)
+	}
+	return recoverPanics(protocol(version, next))
 }
 
 func protocol(version string, next http.Handler) http.Handler {

@@ -38,6 +38,29 @@ func (m *Manager) bind(ctx context.Context, l *auth.Login) error {
 	}
 }
 
+// Maintain stops every login's services and waits for them, runs fn, then
+// reloads so they start again, also when fn fails. The run outlives a
+// dropped client.
+func (m *Manager) Maintain(ctx context.Context, fn func(context.Context) error) error {
+	ctx = context.WithoutCancel(ctx)
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+	m.mu.Lock()
+	halting := make([]<-chan struct{}, 0, len(m.runtimes))
+	for _, rt := range m.runtimes {
+		halting = append(halting, rt.halt())
+	}
+	m.mu.Unlock()
+	for _, done := range halting {
+		<-done
+	}
+	err := fn(ctx)
+	if _, rerr := m.reloadLocked(ctx); rerr != nil && err == nil {
+		err = rerr
+	}
+	return err
+}
+
 // Purged reports a workspace purge.
 type Purged struct {
 	Login     string

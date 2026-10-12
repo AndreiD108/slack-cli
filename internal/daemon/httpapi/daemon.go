@@ -18,6 +18,8 @@ type Lifecycle struct {
 	Reload func(context.Context) (uint64, error)
 	// Vector reports the vector addon; nil reports it off.
 	Vector func(context.Context) wire.VectorHealth
+	// Purging reports an archive purge in progress; nil reports none.
+	Purging func() bool
 }
 
 // Routes registers the lifecycle endpoints on mux.
@@ -37,6 +39,7 @@ func (l *Lifecycle) health(w http.ResponseWriter, r *http.Request) {
 		StartedAt:     l.Started.UTC(),
 		UptimeSeconds: int64(time.Since(l.Started).Seconds()),
 		Vector:        vector,
+		Purging:       l.Purging != nil && l.Purging(),
 	})
 }
 

@@ -67,7 +67,7 @@ func startServer(t *testing.T, routes func(*http.ServeMux)) *testServer {
 	routes(mux)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, httpapi.Handler(mux, "test")) }()
+	go func() { done <- Serve(ctx, ln, httpapi.Handler(mux, "test", nil)) }()
 	s := &testServer{client: client.New(path), stop: cancel, wait: sync.OnceValue(func() error { return <-done })}
 	t.Cleanup(func() {
 		cancel()

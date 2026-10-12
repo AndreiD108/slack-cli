@@ -177,6 +177,7 @@ func (r *repair) next(ctx context.Context) error {
 			top := r.c.now()
 			cur = repairCursor{Fence: run.outage.Fence, Top: slackTS(top), Bottom: slackTS(top.Add(-RepairWindow)), Started: top.UnixMilli()}
 		}
+		cur.Bottom = aboveFloor(cur.Bottom, r.c.memberFloor())
 		run.current = &repairConv{id: id, revision: rev, cursor: cur}
 		return nil
 	}

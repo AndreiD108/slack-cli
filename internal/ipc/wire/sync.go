@@ -4,6 +4,30 @@ package wire
 // parameter login narrows the reply to one login.
 const PathSyncStatus = "/v1/sync/status"
 
+// PathSyncPurge deletes the login's stored messages older than its history
+// cutoffs, then compacts the archive; consented, no body.
+const PathSyncPurge = "/v1/sync/purge"
+
+// Purge states.
+const (
+	PurgeRunning = "running"
+	PurgeDone    = "done"
+)
+
+// SyncPurge is the POST /v1/sync/purge reply and a login's purge in sync
+// status: while it runs, and its result once after.
+type SyncPurge struct {
+	State           string `json:"state"`
+	MessagesDeleted int64  `json:"messages_deleted"`
+	ThreadsKept     int64  `json:"threads_kept"`
+	BytesReclaimed  int64  `json:"bytes_reclaimed"`
+	// NextStep: while running, where its result appears.
+	NextStep string `json:"next_step,omitempty"`
+	// Error: a purge that outlived its request and failed; its deletions,
+	// when MessagesDeleted counts any, are committed.
+	Error *ErrorBody `json:"error,omitempty"`
+}
+
 // SyncStatus is the GET /v1/sync/status reply.
 type SyncStatus struct {
 	Logins []SyncLogin `json:"logins"`
@@ -17,6 +41,7 @@ const (
 	SyncDisabled = "disabled"
 	SyncExpired  = "expired"
 	SyncBlocked  = "blocked"
+	SyncPurging  = "purging" // an archive purge holds the daemon; sync resumes after it
 )
 
 // SyncLogin is one login's synchronization progress.
@@ -49,6 +74,9 @@ type SyncLogin struct {
 	UnjoinedHistoryDays *int64         `json:"unjoined_history_days,omitempty"`
 	PaceIntervalMS      int64          `json:"pace_interval_ms"`
 	LastError           *SyncLastError `json:"last_error,omitempty"`
+	// Purge: the login's archive purge while it runs, then its result in the
+	// next status reply only.
+	Purge *SyncPurge `json:"purge,omitempty"`
 }
 
 // SyncTiers counts conversations per stage of the sync priority.

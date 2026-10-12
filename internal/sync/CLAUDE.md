@@ -42,13 +42,15 @@ progress_integration_test.go  (integration) first crawl: a line per phase and ri
 progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs
 rates.go                      per-login rates for this run: tier ETA from the first pending observation, 60 s message ring (wrote, fill, planned)
 rates_test.go                 anchor, no ETA until done moves, cumulative rate, floor raise re-anchors, planner resets finished tiers, ring window
-reconcile.go                  reconcile unit: history from gap start, writePage/absence tombstones, changed/target threads, Reconciled
+reconcile.go                  reconcile unit: history from gap start (raised to the floor), writePage/absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 rings_test.go                 scheduler rings: rotation a page at a time, next rank held, slow page skipped, backoff skip, snapshot
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
 repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
 repair_test.go                older changes, owed repair, unjoined-gap gating, cursor resume, outage extension, refused legs
 priority_test.go              paused schedulers process completions, resume planning and stop on cancellation
+purge.go                      age purge: PurgeCutoffs from History, ClampCursors raises history cursors to the cutoff
+purge_test.go                 recovery never below the floor, cursor clamp, cutoffs per kind, mid-hydration purge finishes at the cutoff
 scheduler.go                  priority classes, rings (rotation, rank gate), bounded steps, foreground pause, backoff, re-plan, phase/ring
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
 segments.go                   history segments (7d, 30d, minimum, 2x minimum, floor), segment of a row, kind groups, ring order, planHistory

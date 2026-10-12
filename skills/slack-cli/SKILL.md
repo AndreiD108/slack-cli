@@ -100,13 +100,15 @@ the user wants to read it; `--pretty` is a snapshot for a human). A human fetche
 the login is not in. Sync fetches history newest first in layers (7 days, 30 days, then older down to
 the floor). In each layer it finishes DMs and group DMs before channels. Public channels the login is
 not in come last. While sync runs, recent DMs are stored before older channel history; the
-`tiers.segments` field of `sync status` counts progress per layer.
+`tiers.segments` field of `sync status` counts progress per layer. Lowering the days deletes nothing;
+only when the human asks for it, `sync enable --purge --consent-code <code>` deletes stored messages below
+the floors (threads with a newer reply stay whole) and compacts the archive. There is no preview or undo.
 
 ## Writes and the consent code
 
 Commands that change Slack need `--consent-code <code>`, except ordinary `drafts create|edit|delete`.
 That exception never permits publication, scheduling, or file sharing. Only the human knows the code;
-each login has its own.
+each login has its own. `sync enable --purge` needs it too: it deletes local history.
 
 - Ask the human for the code when you first need to write. Use it only for the writes the human
   asked for. Never write it to a file, a note, or memory, and never guess one.
@@ -325,7 +327,7 @@ Every failure has `next_step`; do it. By class:
 | `not_found` (5) | Resolve the name to an id; it may not be stored yet |
 | `conflict` (6) | The target already exists (downloads) or Slack disagrees with the write; read `details` |
 | `remote` (7) | Slack refused. `details.unsupported: true` means this browser session cannot use that Slack feature |
-| `daemon` (8) | The daemon is not running or is out of date. Relay `next_step` (a `systemctl` or `launchctl` command) to the human; never start the daemon yourself |
+| `daemon` (8) | The daemon is not running, is out of date, or is purging the archive. A `retry in 30 seconds` step you may follow yourself; relay any other `next_step` (a `systemctl` or `launchctl` command) to the human; never start the daemon yourself |
 | `internal` (1) | A bug; report the message to the user |
 
 ## Not available

@@ -52,6 +52,7 @@ migrations/                 numbered schema steps, embedded; append only
   0018_inbox_batches.sql     frozen pending batches, selection and acknowledgement generations, durable ack receipts
   0019_inbox_webhooks.sql    approved destination, encrypted bearer, frozen payload and retry state on inbox rows
   0020_coverage_stepped.sql  coverage.stepped_at: last history step, orders the history rings
+  0021_journal_purged_through.sql  journal_scopes.purged_through, purged_recorded_at: positions and recording times survive age purge
 journal.go                  scoped positions, counts, bounded matching collection, retained pages, recording and wakeups
 journal_content.go          semantic message/attachment comparison; excludes derived thread state and file access metadata
 journal_identity_test.go    time ties, restart, scoped counts/cursor fences, purge/rebind and migration without invented history
@@ -59,12 +60,17 @@ journal_test.go             semantic edits, reaction diffs, replay suppression, 
 reactions_repo.go           snapshot reaction differences through individual add/remove transitions
 enumerate_repo.go           ListMessages: cross-conversation filters, ts/conversation keyset, replies included
 enumerate_repo_test.go      all-scope defaults, intersections, timestamp ties, tombstones, reply timestamps
+agepurge.go                 TeamTx.PurgeOlder: delete by cutoff with journal, chunks, rebuilds + vector reset; coverage clamp
+agepurge_select.go          Cutoffs, per-conversation cutoff and victim temp tables, thread-whole rule, threads kept
+agepurge_test.go            thread rule, per-kind cutoffs, unjoined all, FTS gone, rebuilds once, coverage clamp, journal positions and times
 backfill.go                 0011's Go step: text with blocks folded in, bot_name, attachments from raw, batched by rowid, resumable
 backfill_test.go            interrupted backfill resumes from its progress row; columns filled, raw and blocks dropped, tombstone empty
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
 bindings_test.go            generation rejection, second user refused, purge one team only, every table but archive has team_id
-checkpoints_repo.go         SetCheckpoint / Checkpoint (also on TeamTx) / Checkpoints (one kind, by conversation): durable sync cursors ("" = team-wide)
+checkpoints_repo.go         SetCheckpoint / Checkpoint / Checkpoints (one kind, by conversation; both also on TeamTx): durable sync cursors ("" = team-wide)
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
+compact.go                  Size (file + WAL), Compact: VACUUM + WAL truncate (retried while busy) on the open archive under the write slot
+compact_test.go             Compact shrinks the archive after deletes, empties the WAL, keeps rows
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
 history_repo.go             History (top-level or with replies, newest first), Replies (after ts), Around, NewestTS, Reactions, MessageFiles
@@ -115,7 +121,8 @@ writer.go                   Write (single slot, rollback on panic), WriteTeam (b
 - Inbox subscription SQL lives in `internal/inbox`; journal SQL stays here. `TeamTx.CountJournal` shares the subscription transaction.
 - Store message/reaction seams record transitions in the archive transaction, independently of the search queue and watch bus. Never record from search revisions: derived thread state is not a content edit.
 - `message_created` means first observed locally, including old history. The journal holds references and change metadata, not historical bodies. Deletion cleanup emits one message deletion, not user reaction removals.
-- Events remain until explicit team/archive purge. No consumer, acknowledgement, elapsed time, or draft operation removes them. Recording starts at migration for existing bindings, or at first binding for a new team; migration invents no old events.
+- Events remain until a team purge or an age purge (`PurgeOlder`) deletes their message. Age purge raises `journal_scopes.purged_through`
+  and `purged_recorded_at`, so positions at deleted rows stay valid and recording times stay monotonic. No consumer, acknowledgement, elapsed time, or draft operation removes them. Recording starts at migration for existing bindings, or at first binding for a new team; migration invents no old events.
 - Positions include archive ID, team/user and a random scope epoch. Reauthentication preserves the epoch; purge/rebind changes it. Use transaction-level `Journal`/`JournalAt` when storing a consumer start.
 - Recorded milliseconds never decrease, even across clock regression or restart. `JournalAt` returns the last sequence strictly before the requested instant; equal-time events remain included and ordered by sequence.
 - Take `JournalChanged` before querying. Notifications only wake consumers; retained queries are authoritative. The journal preserves observed local transitions, not edits missed during outages or bounded recovery.

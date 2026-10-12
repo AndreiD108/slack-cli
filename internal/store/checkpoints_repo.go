@@ -48,7 +48,19 @@ func (s *Store) Checkpoint(ctx context.Context, team, conversation, kind string)
 // Checkpoints reads every stored cursor of one kind for the team, by
 // conversation id.
 func (s *Store) Checkpoints(ctx context.Context, team, kind string) (map[string]string, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT conversation_id, cursor FROM checkpoints
+	return checkpoints(ctx, s.reader, team, kind)
+}
+
+// Checkpoints is Store.Checkpoints inside the transaction.
+func (t *TeamTx) Checkpoints(kind string) (map[string]string, error) {
+	return checkpoints(t.ctx, t.tx, t.team, kind)
+}
+
+func checkpoints(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, team, kind string,
+) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT conversation_id, cursor FROM checkpoints
 		WHERE team_id = ? AND kind = ?`, team, kind)
 	if err != nil {
 		return nil, fmt.Errorf("read checkpoints %s: %w", kind, err)

@@ -14,8 +14,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-archive.go                  bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace
-archive_test.go             second user blocked until purge, re-login moves the write scope, purge restarts services
+archive.go                  bind each login to its team at reload (another user's archive blocks it), PurgeWorkspace, Maintain
+archive_test.go             second user blocked until purge, re-login moves the write scope, purge restarts services, Maintain halts all
 expiry_integration_test.go  (integration) invalid_auth from fakeslack expires login, Route answers auth, ReadRoute admits it
 http.go                     LoginOf header, consent Verify (1 s failure delay), Consented (verified scope pinned), Route, ReadRoute (expired ok)
 http_test.go                Consented: missing/wrong code or unknown login refused before the body; verified generation passed

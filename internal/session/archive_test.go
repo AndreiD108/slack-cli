@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,4 +118,29 @@ func TestPurgeRestartsTheBoundOwner(t *testing.T) {
 	waitRunning(t, tr, "acme", 1)
 	_, starts := tr.count("acme")
 	assert.Equal(t, 2, starts, "services stop during the purge and start after it")
+}
+
+func TestMaintainRunsWithEveryServiceStoppedAndRestartsOnFailure(t *testing.T) {
+	m, am, tr := setup(t)
+	putUser(t, am, "acme", "T1", "U1")
+	putUser(t, am, "beta", "T2", "U2")
+	reload(t, m)
+	waitRunning(t, tr, "acme", 1)
+	waitRunning(t, tr, "beta", 1)
+
+	boom := failure.New(failure.Internal, "boom", "retry")
+	ctx, cancel := context.WithCancel(t.Context())
+	err := m.Maintain(ctx, func(ctx context.Context) error {
+		cancel()
+		a, _ := tr.count("acme")
+		b, _ := tr.count("beta")
+		assert.Zero(t, a+b, "every login's services are stopped while fn runs")
+		assert.NoError(t, ctx.Err(), "a dropped caller does not cancel the maintenance")
+		return boom
+	})
+	require.ErrorIs(t, err, boom)
+	waitRunning(t, tr, "acme", 1)
+	waitRunning(t, tr, "beta", 1)
+	_, starts := tr.count("acme")
+	assert.Equal(t, 2, starts, "services start again after a failed fn")
 }

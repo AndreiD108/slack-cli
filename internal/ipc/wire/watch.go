@@ -36,6 +36,7 @@ const (
 	ClosedLoginRemoved  = "login_removed"
 	ClosedLoginReplaced = "login_replaced" // the login name now holds another team or user
 	ClosedLoginBlocked  = "login_blocked"  // the archive holds another user's copy of the team
+	ClosedArchivePurge  = "archive_purge"  // an archive purge closed every stream; rerun after it
 )
 
 // WatchThread names a thread: conversation and parent ts.

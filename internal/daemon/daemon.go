@@ -83,13 +83,9 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	priority := new(foreground.Gate)
-	indexCtx, stopIndex := context.WithCancel(priority.Background(ctx))
-	indexDone := make(chan struct{})
-	go func() {
-		defer close(indexDone)
-		index.New(db, opts.Log).Run(indexCtx)
-	}()
-	defer func() { stopIndex(); <-indexDone }()
+	indexer := &worker{base: priority.Background(ctx), run: func(ctx context.Context) { index.New(db, opts.Log).Run(ctx) }}
+	indexer.start()
+	defer indexer.stop()
 	addon := vector.New(config.VectorSettings(), db, opts.Log)
 	addonCtx, stopAddon := context.WithCancel(priority.Background(ctx))
 	addonDone := make(chan struct{})
@@ -120,6 +116,12 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	syncer := slacksync.NewSyncer(syncOpts)
 	sessions.Register("sync", syncer.Service)
+	window := new(httpapi.Window)
+	purges := &purger{
+		db: db, sessions: sessions, window: window, priority: priority, index: indexer, log: opts.Log,
+		wait: purgeReplyWait, results: map[string]wire.SyncPurge{},
+	}
+	defer purges.Wait()
 
 	mux := http.NewServeMux()
 	// A reload re-plans every running crawl: a changed sync setting (the
@@ -132,7 +134,7 @@ func Run(ctx context.Context, opts Options) error {
 		return revision, err
 	}
 	lifecycle := &httpapi.Lifecycle{
-		Version: opts.Version, Started: time.Now(), Reload: reload, Vector: addon.Health,
+		Version: opts.Version, Started: time.Now(), Reload: reload, Vector: addon.Health, Purging: window.Closed,
 	}
 	lifecycle.Routes(mux)
 	workspaces := &httpapi.Workspaces{Purge: func(ctx context.Context, login string) (wire.WorkspacePurge, error) {
@@ -142,7 +144,7 @@ func Run(ctx context.Context, opts Options) error {
 		}, err
 	}}
 	workspaces.Routes(mux)
-	syncRoutes := &httpapi.Sync{Status: func(ctx context.Context, login string) (wire.SyncStatus, error) {
+	syncRoutes := &httpapi.Sync{Consented: sessions.Consented, Purge: purges.Purge, Status: func(ctx context.Context, login string) (wire.SyncStatus, error) {
 		logins := sessions.Logins()
 		if login != "" {
 			logins = slices.DeleteFunc(logins, func(rt *session.Runtime) bool { return rt.Name() != login })
@@ -153,7 +155,11 @@ func Run(ctx context.Context, opts Options) error {
 				return wire.SyncStatus{}, err
 			}
 		}
-		return syncer.Status(ctx, logins)
+		s, err := syncer.Status(ctx, logins)
+		if err == nil {
+			purges.Status(&s)
+		}
+		return s, err
 	}}
 	syncRoutes.Routes(mux)
 	reader := &reads.Reader{Store: db}
@@ -206,7 +212,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	opts.Log.Info("daemon listening", "socket", paths.Socket, "version", opts.Version, "protocol", ipc.Protocol)
-	err = Serve(ctx, ln, httpapi.Handler(mux, opts.Version))
+	err = Serve(ctx, ln, httpapi.Handler(mux, opts.Version, window))
 	opts.Log.Info("daemon stopped")
 	return err
 }

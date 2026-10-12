@@ -37,7 +37,8 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 		fmt.Fprintf(b, "; %s", l.NextStep)
 	}
 	b.WriteString(".\n")
-	if l.State == wire.SyncBlocked {
+	writePurge(b, l.Purge)
+	if l.State == wire.SyncBlocked || l.State == wire.SyncPurging {
 		return
 	}
 	fmt.Fprintf(b, "Feed %s", l.Feed.State)
@@ -81,6 +82,20 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 	b.WriteString(".\n")
 	if e := l.LastError; e != nil {
 		fmt.Fprintf(b, "Last error at %s in %s: %s.\n", e.At, e.Unit, e.Message)
+	}
+}
+
+// writePurge writes a running or finished archive purge's line.
+func writePurge(b *strings.Builder, p *wire.SyncPurge) {
+	switch {
+	case p == nil:
+	case p.State == wire.PurgeRunning:
+		b.WriteString("Archive purge running.\n")
+	case p.Error != nil:
+		fmt.Fprintf(b, "Archive purge failed: %s; %s.\n", p.Error.Message, p.Error.NextStep)
+	default:
+		fmt.Fprintf(b, "Archive purge done: %d messages deleted, %d threads kept whole, %d bytes reclaimed.\n",
+			p.MessagesDeleted, p.ThreadsKept, p.BytesReclaimed)
 	}
 }
 

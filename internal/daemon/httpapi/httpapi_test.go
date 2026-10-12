@@ -23,7 +23,7 @@ func handler(reload func(context.Context) (uint64, error)) http.Handler {
 	mux := http.NewServeMux()
 	(&Lifecycle{Version: "v1.2", Started: time.Now().Add(-90 * time.Second), Reload: reload}).Routes(mux)
 	mux.HandleFunc("GET /panic", func(http.ResponseWriter, *http.Request) { panic("boom") })
-	return Handler(mux, "v1.2")
+	return Handler(mux, "v1.2", nil)
 }
 
 func do(t *testing.T, h http.Handler, method, path, protocol string) *httptest.ResponseRecorder {
@@ -123,7 +123,7 @@ func TestPanicAfterReplyStartedAbortsConnection(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/s", nil)
 	req.Header.Set(ipc.ProtocolHeader, current)
-	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { Handler(mux, "v").ServeHTTP(rec, req) })
+	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { Handler(mux, "v", nil).ServeHTTP(rec, req) })
 	assert.Equal(t, "{\"kind\":\"tick\"}\n", rec.Body.String(), "no error envelope appended to the stream") //nolint:testifylint // byte-exact: nothing may follow the record
 	assert.True(t, rec.Flushed, "flush reaches the writer through the commit tracker")
 }

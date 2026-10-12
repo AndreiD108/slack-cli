@@ -3,6 +3,7 @@ package inbox
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -96,6 +97,76 @@ func (s *Service) Acknowledge(ctx context.Context, scope store.Scope, user, name
 		return nil
 	})
 	return reply, err
+}
+
+// InvalidatePurged clears every pending batch of the team that lost a member
+// to an age purge, with its webhook payload and retry state; progress stays,
+// so the next collection builds a new batch. Run it in the purge's
+// transaction, with the team's workers stopped.
+func InvalidatePurged(t *store.TeamTx) (int, error) {
+	rows, err := t.SQL().QueryContext(t.Context(), `SELECT user_id, name, generation, pending_json, webhook_json
+		FROM inboxes WHERE team_id = ? AND pending_json IS NOT NULL`, t.Team())
+	if err != nil {
+		return 0, err
+	}
+	var stale []Inbox
+	for rows.Next() {
+		var v Inbox
+		var pending string
+		var webhook sql.NullString
+		if err := rows.Scan(&v.Position.UserID, &v.Name, &v.Generation, &pending, &webhook); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		if err := json.Unmarshal([]byte(pending), &v.Pending); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		if webhook.Valid {
+			if err := json.Unmarshal([]byte(webhook.String), &v.Webhook); err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+		}
+		stale = append(stale, v)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, v := range stale {
+		seqs := make([]int64, len(v.Pending.Entries))
+		for i, e := range v.Pending.Entries {
+			seqs[i] = e.Sequence
+		}
+		lost, err := t.JournalMissing(v.Position.UserID, seqs)
+		if err != nil {
+			return n, err
+		}
+		if !lost {
+			continue
+		}
+		n++
+		if v.Webhook == nil {
+			result, err := t.SQL().ExecContext(t.Context(), `UPDATE inboxes SET pending_json = NULL, delivery_state = 'idle'
+				WHERE team_id = ? AND user_id = ? AND name = ? AND generation = ?`, t.Team(), v.Position.UserID, v.Name, v.Generation)
+			if err := inboxChanged(result, err); err != nil {
+				return n, err
+			}
+			continue
+		}
+		if _, err := t.SQL().ExecContext(t.Context(), `UPDATE inboxes SET pending_json = NULL
+			WHERE team_id = ? AND user_id = ? AND name = ? AND generation = ?`, t.Team(), v.Position.UserID, v.Name, v.Generation); err != nil {
+			return n, err
+		}
+		v.Webhook.Generation = rand.Text()
+		v.Webhook.Payload, v.Webhook.AttemptCount, v.Webhook.NextRetryAt, v.Webhook.LastFailure = nil, 0, nil, ""
+		v.Pending = nil
+		if err := saveWebhook(t, v); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 func ackCursor(v Inbox, id string) string {

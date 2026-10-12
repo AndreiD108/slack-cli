@@ -73,10 +73,16 @@ func (h *Watch) serve(w http.ResponseWriter, r *http.Request, rt *session.Runtim
 	for {
 		it, err := q.Next(ctx)
 		if err != nil {
-			if ShuttingDown(ctx) {
+			switch {
+			case ShuttingDown(ctx):
 				_ = sw.Write(wire.WatchClosed, wire.WatchEndRecord{
 					Reason: wire.ClosedDaemonStopped, Login: rt.Name(), Message: "the daemon is stopping",
 					NextStep: "rerun `slack-cli watch` once the daemon runs again; read history for the time between",
+				})
+			case Purged(ctx):
+				_ = sw.Write(wire.WatchClosed, wire.WatchEndRecord{
+					Reason: wire.ClosedArchivePurge, Login: rt.Name(), Message: "archive purge in progress",
+					NextStep: "rerun `slack-cli watch` in 30 seconds; read history for the time between",
 				})
 			}
 			return

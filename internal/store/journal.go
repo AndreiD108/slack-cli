@@ -86,7 +86,7 @@ func journalBounds(ctx context.Context, reader journalReader, team, user string)
 	var b JournalBounds
 	var at int64
 	err := reader.QueryRowContext(ctx, `SELECT a.id, j.team_id, j.user_id, j.epoch, j.started_at,
-		COALESCE((SELECT MAX(sequence) FROM change_journal WHERE team_id = j.team_id AND user_id = j.user_id), 0)
+		MAX(j.purged_through, COALESCE((SELECT MAX(sequence) FROM change_journal WHERE team_id = j.team_id AND user_id = j.user_id), 0))
 		FROM journal_scopes j CROSS JOIN archive a WHERE j.team_id = ? AND j.user_id = ?`, team, user).
 		Scan(&b.Head.ArchiveID, &b.Head.TeamID, &b.Head.UserID, &b.Head.Epoch, &at, &b.Head.Sequence)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -137,7 +137,8 @@ func journalAt(ctx context.Context, reader journalReader, identity JournalIdenti
 	return p, nil
 }
 
-// ValidateJournalPosition rejects positions from another identity or nonexistent sequences.
+// ValidateJournalPosition rejects positions from another identity or sequences
+// never recorded; one an age purge deleted stays valid.
 func (t *TeamTx) ValidateJournalPosition(p JournalPosition) error {
 	if p.TeamID != t.team {
 		return ErrJournalIdentity
@@ -153,7 +154,9 @@ func (t *TeamTx) ValidateJournalPosition(p JournalPosition) error {
 		return nil
 	}
 	var found bool
-	err = t.queryRow("SELECT EXISTS (SELECT 1 FROM change_journal WHERE team_id = ? AND user_id = ? AND sequence = ?)", t.team, p.UserID, p.Sequence).Scan(&found)
+	err = t.queryRow(`SELECT EXISTS (SELECT 1 FROM change_journal WHERE team_id = ? AND user_id = ? AND sequence = ?)
+		OR (? > 0 AND EXISTS (SELECT 1 FROM journal_scopes WHERE team_id = ? AND user_id = ? AND purged_through >= ?))`,
+		t.team, p.UserID, p.Sequence, p.Sequence, t.team, p.UserID, p.Sequence).Scan(&found)
 	if err != nil {
 		return err
 	}
@@ -161,6 +164,18 @@ func (t *TeamTx) ValidateJournalPosition(p JournalPosition) error {
 		return ErrJournalPosition
 	}
 	return nil
+}
+
+// JournalMissing reports whether any of the user's sequences has no journal row.
+func (t *TeamTx) JournalMissing(user string, sequences []int64) (bool, error) {
+	members, err := json.Marshal(sequences)
+	if err != nil {
+		return false, err
+	}
+	var present int
+	err = t.queryRow(`SELECT COUNT(*) FROM change_journal WHERE team_id = ? AND user_id = ?
+		AND sequence IN (SELECT value FROM json_each(?))`, t.team, user, string(members)).Scan(&present)
+	return present < len(sequences), err
 }
 
 // CountJournal counts selected entries after a scoped position in the caller's transaction.
@@ -187,7 +202,7 @@ func (s *Store) JournalEntries(ctx context.Context, after JournalPosition, limit
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT e.sequence, e.recorded_at, e.event_type,
 		e.conversation_id, e.ts, e.thread_ts, e.author_id, e.reaction, e.actor_id,
-		COALESCE((SELECT MAX(sequence) FROM change_journal WHERE team_id = j.team_id AND user_id = j.user_id), 0)
+		MAX(j.purged_through, COALESCE((SELECT MAX(sequence) FROM change_journal WHERE team_id = j.team_id AND user_id = j.user_id), 0))
 		FROM journal_scopes j CROSS JOIN archive a LEFT JOIN change_journal e
 		ON e.team_id = j.team_id AND e.user_id = j.user_id AND e.sequence > ?
 		WHERE a.id = ? AND j.team_id = ? AND j.user_id = ? AND j.epoch = ?
@@ -282,7 +297,8 @@ func (t *TeamTx) recordJournal(kind JournalKind, m Message, reaction, actor stri
 	_, err := t.exec(`INSERT INTO change_journal
 		(team_id, user_id, recorded_at, event_type, conversation_id, ts, thread_ts, author_id, reaction, actor_id)
 		SELECT team_id, user_id, MAX(?, started_at,
-		COALESCE((SELECT recorded_at FROM change_journal ORDER BY sequence DESC LIMIT 1), started_at)),
+		COALESCE((SELECT recorded_at FROM change_journal ORDER BY sequence DESC LIMIT 1), started_at),
+		(SELECT MAX(purged_recorded_at) FROM journal_scopes)),
 		?, ?, ?, ?, ?, ?, ? FROM journal_scopes WHERE team_id = ?`,
 		t.now.UnixMilli(), kind, m.Conversation, m.TS, m.ThreadTS, m.User, reaction, actor, t.team)
 	if err != nil {

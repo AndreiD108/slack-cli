@@ -54,6 +54,7 @@ func NewGroup(deps Deps) *cobra.Command {
 type Setting struct {
 	Login  authreg.Summary      `json:"login"`
 	Daemon command.DaemonReload `json:"daemon"`
+	Purge  *wire.SyncPurge      `json:"purge,omitempty"`
 }
 
 func newSetCmd(deps Deps, enable bool) *cobra.Command {
@@ -71,7 +72,7 @@ keeps what it has, and commands still read it; nothing new arrives until
 		cmd.Long = `Synchronize the login (--login, else the active login): the daemon resumes
 from the archive's checkpoints. Logins sync by default; this undoes
 ` + "`slack-cli sync disable`" + `. Settings are kept until changed. A local setting:
-no --consent-code.
+--consent-code only with --purge.
 
 --unjoined-rescan sets how often unjoined public channels, which get no live
 updates, are read again (default 24h, between 1h and 720h).
@@ -79,15 +80,17 @@ updates, are read again (default 24h, between 1h and 720h).
 --history-days sets how far back history is fetched, counted from the login's
 first login (default 60, between 60 and 9999; the floor is fixed, not
 rolling). Raising it fetches the older messages down to the new floor;
-lowering it only moves the floor, nothing stored is deleted. Replies with
+lowering it only moves the floor; nothing stored is deleted without --purge. Replies with
 older_remaining true and history_floor_ts are below this setting.
 
 --unjoined-history-days overrides --history-days for public channels the
 login is not in (between 0 and 9999); DMs, group DMs, and joined channels
 keep --history-days. Unset, they follow --history-days.
-0 reads no history of unjoined channels; what is stored stays.
+0 reads no history of unjoined channels; what is stored stays without --purge.
 --clear-unjoined-history-days removes the override.
-The reply's login.effective_unjoined_history_days is what applies.`
+The reply's login.effective_unjoined_history_days is what applies.` + purgeHelp
+		command.RequireConsent(cmd)
+		cmd.Flags().Bool(purgeFlag, false, "delete stored messages below the history floors, then compact; needs --consent-code")
 		cmd.Flags().DurationVar(&set.UnjoinedRescan, "unjoined-rescan", 0, "how often to re-read unjoined public channels, e.g. 12h")
 		cmd.Flags().Int64Var(&set.HistoryDays, "history-days", 0, "days of history before the first login to fetch, e.g. 365")
 		cmd.Flags().Int64("unjoined-history-days", 0, "days of history to fetch for unjoined public channels, e.g. 30; 0 for none")
@@ -111,6 +114,13 @@ The reply's login.effective_unjoined_history_days is what applies.`
 				fmt.Sprintf("--history-days %d is out of bounds", set.HistoryDays),
 				fmt.Sprintf("pass a number of days from %d to %d", authreg.MinHistoryDays, authreg.MaxHistoryDays))
 		}
+		purging := false
+		if enable {
+			var err error
+			if purging, err = purgeArgs(cmd, deps); err != nil {
+				return nil, err
+			}
+		}
 		reg, err := deps.Registry()
 		if err != nil {
 			return nil, err
@@ -119,7 +129,13 @@ The reply's login.effective_unjoined_history_days is what applies.`
 		if err != nil {
 			return nil, err
 		}
-		return Setting{Login: sum, Daemon: command.Reload(cmd.Context(), deps.Daemon)}, nil
+		out := Setting{Login: sum, Daemon: command.Reload(cmd.Context(), deps.Daemon)}
+		if purging {
+			if out.Purge, err = purge(cmd, deps, out.Daemon); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	})
 	return cmd
 }

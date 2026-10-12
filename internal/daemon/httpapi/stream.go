@@ -18,14 +18,18 @@ func WithStopping(base, stopping context.Context) context.Context {
 }
 
 // Streaming wraps a long-lived route so its request context also ends when
-// the daemon starts shutting down. Finite routes are not wrapped: shutdown
-// lets them finish.
+// the daemon starts shutting down or a purge closes the Window. Finite
+// routes are not wrapped: shutdown and the window let them finish.
 func Streaming(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancelCause(r.Context())
 		defer cancel(nil)
 		if stopping, ok := r.Context().Value(stoppingKey{}).(context.Context); ok {
 			stop := context.AfterFunc(stopping, func() { cancel(errShutdown) })
+			defer stop()
+		}
+		if ending, ok := r.Context().Value(windowKey{}).(context.Context); ok {
+			stop := context.AfterFunc(ending, func() { cancel(errPurging) })
 			defer stop()
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))

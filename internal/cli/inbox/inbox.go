@@ -34,7 +34,9 @@ Operational timestamps are null until the operation occurs. pending_count counts
 matching unacknowledged changes, not messages. Each edit or reaction is a change.
 Position cursors can start another inbox for the same archive and team/user;
 they are not acknowledgement tokens. Subscription state survives daemon restarts
-and credential renewal; an archive purge removes it and invalidates its cursors.`
+and credential renewal; a workspace purge removes it and invalidates its cursors.
+An age purge (sync enable --purge) clears a pending batch that lost a message;
+the next read builds a new one.`
 
 const startHelp = `
 
