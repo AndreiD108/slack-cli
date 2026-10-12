@@ -32,15 +32,14 @@ nothing and never switches methods without your choice. --browser selects an
 executable. Linux and macOS are supported; WSL needs a Linux GUI browser.
 No browser is downloaded. Never paste credentials into an agent conversation.
 
-The cookie supplies the workspace token automatically. Confirm the verified
-workspace and account before anything is stored. A first login asks for
+Confirm the verified workspace and account before anything is stored. A first login asks for
 history depth (--history-days skips this; default 60, range 60–9999) and a
 consent code twice. Agents need that code for Slack changes. Renewal keeps the
 consent code and settings; --history-days explicitly changes history depth.
-Use auth reset-consent to change the code. The history anchor stays fixed.
+Use auth reset-consent to change the code. History depth counts back from the
+first login date, not from today.
 
-Login returns without waiting for synchronization. Daemon health, successful
-authentication, and archive readiness are separate. Check progress with
+Login returns without waiting for the archive to fill. Check progress with
 slack-cli sync status --pretty.
 
 <workspace> is the subdomain, host, or URL: acme, acme.slack.com, or

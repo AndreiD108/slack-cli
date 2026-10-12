@@ -52,8 +52,11 @@ func TestDraftPublicationReplayAfterDaemonRestart(t *testing.T) {
 	e.run(args...).decode(t, &replay)
 	assert.Equal(t, sent, replay)
 	assert.Len(t, srv.RequestsFor("files.share"), 1)
-	var attempt wire.AttemptReply
+	var attempt struct {
+		Attempt map[string]any
+	}
 	e.run("attempts", "get", "cli-send-restart").decode(t, &attempt)
-	assert.Equal(t, "confirmed", attempt.Attempt.State)
-	assert.NotEmpty(t, attempt.Attempt.Snapshot)
+	assert.Equal(t, "confirmed", attempt.Attempt["state"])
+	assert.NotContains(t, attempt.Attempt, "snapshot")
+	assert.NotEmpty(t, attempt.Attempt["result"])
 }

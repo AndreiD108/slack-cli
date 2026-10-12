@@ -126,7 +126,7 @@ func (s *Service) Manage(ctx context.Context, scope store.Scope, user, op string
 		}
 		if op == "create" {
 			if len(rows) != 0 {
-				return failure.New(failure.Conflict, "inbox already exists", "inspect it with `slack-cli inbox get `"+q.Name+"; use inbox reset to change progress")
+				return failure.New(failure.Conflict, "inbox already exists", "inspect it with `slack-cli inbox get "+q.Name+"`; use inbox reset to change progress")
 			}
 			p, start, err := start(t, b, q)
 			if err != nil {

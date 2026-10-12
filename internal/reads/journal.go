@@ -16,7 +16,7 @@ func (r *Reader) JournalEvents(ctx context.Context, s Scope, identity store.Jour
 	check := func() error {
 		b, err := r.Store.Journal(ctx, s.TeamID, s.UserID)
 		if errors.Is(err, store.ErrJournalIdentity) || err == nil && b.Head.JournalIdentity != identity {
-			return failure.New(failure.Conflict, "archive identity changed during inbox rendering", "run `slack-cli inbox read` again with the intended --login")
+			return failure.New(failure.Conflict, "the login's archive changed while reading this inbox", "run `slack-cli inbox read` again with the intended --login")
 		}
 		return err
 	}

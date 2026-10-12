@@ -63,7 +63,6 @@ func TestHistoryRepliesInterleavesRepliesAndFlagsPendingThreads(t *testing.T) {
 	require.NoError(t, err)
 	_, err = r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Limit: 1, Cursor: repliesPage.NextCursor})
 	assert.Equal(t, failure.Usage, failure.From(err).Class, "a --replies cursor is refused by plain history")
-	assert.Contains(t, failure.From(err).Message, "messages history --replies")
 	_, err = r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Limit: 1, Cursor: plainPage.NextCursor, Replies: true})
 	assert.Equal(t, failure.Usage, failure.From(err).Class, "a plain cursor is refused by --replies")
 	next, err := r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Limit: 1, Cursor: repliesPage.NextCursor, Replies: true})

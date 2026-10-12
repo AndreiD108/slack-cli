@@ -38,13 +38,13 @@ and credential renewal; an archive purge removes it and invalidates its cursors.
 
 const startHelp = `
 
-Without a start option, atomically start after the current journal position.
+Without a start option, start with changes recorded after this command.
 --since and --cursor are mutually exclusive. Dates mean midnight UTC; RFC 3339
 accepts Z or an explicit offset; Unix seconds and Slack timestamps mean UTC.
 --since uses when this daemon recorded each change, not the message's original Slack timestamp.
 A start before recording began clamps visibly: start.adjustment is
 clamped_to_recording_start, with requested_at and effective_at. The returned
-start.cursor is the exact effective position, including an empty journal.`
+start.cursor is the effective starting position.`
 
 // NewGroup returns the inbox command group.
 func NewGroup(d Deps) *cobra.Command {

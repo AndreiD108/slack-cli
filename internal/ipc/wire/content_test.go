@@ -46,6 +46,24 @@ func TestCursorRejectsAnotherCommandScopeOrGarbage(t *testing.T) {
 	}
 }
 
+func TestCursorMismatchDoesNotExposeContents(t *testing.T) {
+	for _, scope := range []string{
+		"synthetic-filter-digest",
+		`{"Identity":{"ArchiveID":"synthetic-archive","Epoch":"synthetic-epoch"},"Generation":"synthetic-generation"}`,
+	} {
+		c := Cursor{Command: "inbox ack", Scope: scope, After: "synthetic-boundary", ID: "synthetic-batch", Dir: CursorNext}
+		_, err := DecodeCursor(c.Encode(), CommandMessagesList, "other-scope")
+		require.Error(t, err)
+		f := failure.From(err)
+		assert.Equal(t, failure.Usage, f.Class)
+		raw, err := json.Marshal(f)
+		require.NoError(t, err)
+		for _, internal := range []string{"inbox ack", "synthetic-"} {
+			assert.NotContains(t, string(raw), internal)
+		}
+	}
+}
+
 func TestQueriesRoundTrip(t *testing.T) {
 	yes, no := true, false
 	conv := ConversationsQuery{Kinds: []string{KindChannel, KindDM}, Joined: &yes, Archived: &no, NameContains: "eng", Limit: 5, Cursor: "x"}

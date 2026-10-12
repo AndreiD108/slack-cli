@@ -11,12 +11,12 @@ func send(d Deps) *cobra.Command {
 	cmd := &cobra.Command{Use: "send <id>", Short: "Publish an ordinary or scheduled draft now with consent", Args: cobra.ExactArgs(1), Long: `Send the revision inspected with drafts get, including its native formatting,
 files, destination, and thread/broadcast context. Slack consumes the draft;
 sending a scheduled draft now prevents its later scheduled publication.
-The final pre-send read checks --version. Edits after authorization are the
-human's responsibility; publication has no atomic version check.
+--version must match the draft before sending. Avoid editing the draft in
+Slack while this command runs; edits made while sending may not be included.
 
 Returns attempt_id, id, state sent, conversation, and ts. conversation and ts
-feed messages get. cleanup_pending means the message was confirmed but native
-draft consumption was not verified. Inspect the draft in Slack; do not send
+feed messages get. cleanup_pending means the message was sent, but the draft
+may still exist in Slack. Inspect the draft there; do not send
 again or delete a changed draft. Replaying this attempt never publishes again.
 ` + writeHelp}
 	attempt := command.AttemptFlag(cmd)

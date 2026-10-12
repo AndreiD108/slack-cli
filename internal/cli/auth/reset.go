@@ -12,7 +12,7 @@ import (
 func newResetConsentCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "reset-consent", Short: "Choose a new consent code (human, in a terminal)",
-		Long: "A human chooses a new consent code for --login or the active login. Input is hidden and must match twice. No Slack credentials or sync settings change. No old code is needed: access to this local terminal and registry is the authority. Agents cannot run this command. A successful daemon reload applies the code to subsequent checks; requests already authorized may finish. If reload fails, a running daemon may still accept the old code until restarted.",
+		Long: "A human chooses a new consent code for --login or the active login. Input is hidden and must match twice. No Slack credentials or sync settings change. No old code is needed: anyone using this account on this machine can reset it. Agents cannot run this command. A successful daemon reload applies the code to subsequent checks; requests already authorized may finish. If reload fails, a running daemon may still accept the old code until restarted.",
 		Args: cobra.NoArgs,
 	}
 	command.Human(cmd, func(cmd *cobra.Command, _ []string) error {

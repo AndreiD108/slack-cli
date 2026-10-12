@@ -28,7 +28,7 @@ func (r *Reader) ListMessages(ctx context.Context, s Scope, q wire.MessagesQuery
 		return out, err
 	}
 	if q.Cursor != "" && (cur.Dir != wire.CursorOlder || cur.After == "" || cur.ID == "") {
-		return out, failure.New(failure.Usage, "invalid messages list cursor order or boundary", "rerun `slack-cli messages list` without --cursor")
+		return out, failure.New(failure.Usage, "--cursor is not a cursor slack-cli issued", "rerun `slack-cli messages list` without --cursor")
 	}
 	kinds := make([]store.Kind, len(q.Types))
 	for i, k := range q.Types {

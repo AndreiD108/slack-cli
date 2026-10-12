@@ -86,7 +86,7 @@ func (s *Service) ConfigureWebhook(ctx context.Context, scope store.Scope, user,
 				var err error
 				secret, err = auth.SealSecret(ctx, secretBinding(v), []byte(q.Bearer))
 				if err != nil {
-					return failure.New(failure.Internal, "cannot encrypt webhook authentication", "check the machine identity and retry webhook set")
+					return failure.New(failure.Internal, "cannot encrypt webhook authentication", "ask the human to check local credential storage before retrying `slack-cli inbox webhook set`")
 				}
 			}
 			w := v.Webhook

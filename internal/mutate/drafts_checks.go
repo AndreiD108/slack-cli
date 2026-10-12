@@ -51,7 +51,7 @@ func checkDraftTarget(id, version string) error {
 		return failure.New(failure.Usage, "a draft ID is required", "pass an id from `slack-cli drafts list`")
 	}
 	if _, err := slackapi.DraftSuccessor(version); err != nil {
-		return failure.New(failure.Usage, "a native draft version is required", "pass --version with the version returned by `slack-cli drafts get "+id+"`")
+		return failure.New(failure.Usage, "a valid --version is required", "pass --version with the version returned by `slack-cli drafts get "+id+"`")
 	}
 	return nil
 }
@@ -61,7 +61,7 @@ func draftIdentity(l Login, id string, d slackapi.Draft) error {
 		return failure.New(failure.Conflict, "Slack returned a draft outside the requested identity", "check `slack-cli auth status` and select the intended login")
 	}
 	if _, err := slackapi.DraftSuccessor(d.Version); err != nil {
-		return failure.New(failure.Remote, "Slack returned an invalid draft version", "inspect the draft in Slack; do not retry with a generated timestamp")
+		return failure.New(failure.Remote, "Slack returned an invalid draft version", "inspect the draft in Slack, then read it again with `slack-cli drafts get "+id+"`")
 	}
 	return nil
 }
@@ -118,7 +118,7 @@ func draftDestinationFree(ctx context.Context, l Login, channel, thread string) 
 		}
 		boundary := page.Drafts[len(page.Drafts)-1].Version
 		if seen[boundary] || (next != "" && store.CompareTS(boundary, next) >= 0) {
-			return failure.New(failure.Remote, "Slack draft pagination did not advance", "inspect the destination in Slack before creating a draft")
+			return failure.New(failure.Remote, "Slack returned an incomplete draft listing", "inspect the destination in Slack before creating a draft")
 		}
 		seen[boundary] = true
 		next = boundary
@@ -135,10 +135,10 @@ func sameDraft(want, got slackapi.Draft, before string, deleted bool) error {
 		return nil
 	}
 	if !got.Active() || got.Scheduled != want.Scheduled || got.FromComposer != want.FromComposer {
-		return mismatchAt("the draft publication state changed")
+		return mismatchAt("the draft's status changed in Slack")
 	}
 	if before != "" && store.CompareTS(got.Version, before) <= 0 {
-		return mismatchAt("the draft revision did not advance")
+		return mismatchAt("Slack did not confirm a newer version of the draft")
 	}
 	if !sameDraftBlocks(want.Blocks, got.Blocks) {
 		return mismatchAt("the draft content differs")
@@ -165,11 +165,11 @@ func sameDraft(want, got slackapi.Draft, before string, deleted bool) error {
 	}
 	for _, pair := range [][2]json.RawMessage{{want.Attachments, got.Attachments}, {want.Unfurl, got.Unfurl}, {want.FilePermissions, got.FilePermissions}} {
 		if len(pair[0]) > 0 && string(pair[0]) != "null" && !sameJSON(pair[0], pair[1]) {
-			return mismatchAt("the draft metadata differs")
+			return mismatchAt("the draft changed in Slack")
 		}
 	}
 	if want.Stashed != got.Stashed {
-		return mismatchAt("the draft stash state differs")
+		return mismatchAt("the draft changed in Slack")
 	}
 	return nil
 }

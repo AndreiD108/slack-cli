@@ -169,16 +169,13 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   `[… N chars omitted …]` is a neighbour cut short; `messages get` has it whole.
 - Search locates; to read what was said, read the thread with `threads replies <conversation>
   <thread_ts>`.
-- `--sort relevance` is the default. Use `--sort newest` or `--sort oldest` to favor that end
-  of the matching dates while keeping relevance first, not for strict time order. These search
-  a broader but bounded pool and add up to a 20% relative-date bonus after the relevance cut;
-  even old archives get the full preference. Dates come from eligible matching messages, not
-  thread parents or context. Conversations rank by their best match; messages stay chronological.
-- Results are cut where relevance drops sharply, with at most 100 units returned; `--limit N`
-  keeps fewer units after overlapping passages merge.
-- `truncated: true` means matches were left out. `dropped` counts the ones the cut removed, units
-  past `--limit`, and passages where no single message meets every filter; narrow the query (a
-  channel, a user, dates) to see them.
+- `--sort relevance` is the default.
+  Sorting by newest/oldest adds bias, but does not replace relevance.
+  Results are not exhaustive and may omit the newest or oldest match. Narrow with
+  `--since` and `--until` when a particular time range matters.
+- Search returns at most 100 relevant units; `--limit N` keeps the best N units.
+- `truncated: true` means matches were left out. `dropped` counts matches omitted from results;
+  narrow the query with a channel, user, or date range to see more.
   `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a
   tighter filter.
 - `freshness` has a block per result conversation. The conversations a filter named without a
@@ -201,7 +198,7 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
 Named inboxes track independent positions in this archive's permanent change journal. They are
 local subscriptions, not Slack's activity inbox or message folders. Only webhook set needs consent.
 
-- `inbox create <name>` starts atomically after the current position. Use `--since <timestamp>` for
+- `inbox create <name>` starts with changes recorded after this command. Use `--since <timestamp>` for
   replay, or `--cursor <cursor>` from another inbox in the same archive and team/user identity.
 - `--since` means when the daemon recorded a change, not the message's original Slack time.
   Dates mean midnight UTC. Requests before recording began return `start.adjustment` with
@@ -212,8 +209,8 @@ local subscriptions, not Slack's activity inbox or message folders. Only webhook
 - `inbox read <name>` returns an immediate batch (default 100 events; `--limit` sets 1–1000).
   Process `items`, then call `inbox ack <name> --cursor <ack_cursor>` with its one token.
   Reading does not advance progress. A crash before ack can repeat processing; use stable
-  `event_id` values to deduplicate. Ack covers the whole examined range, even if you use only
-  three items out of 100. Empty `items` with an `ack_cursor` still needs ack to pass excluded events.
+  `event_id` values to deduplicate. Ack covers the whole batch, even if you use only
+  three items out of 100. Empty `items` with an `ack_cursor` still needs ack.
 - Until ack, reads keep the same `batch_id` and event membership, even after restart or a changed
   limit/filter. Each `message` is current local content and can change on repeat reads; deleted
   or unavailable content does not remove the event reference. `freshness` describes referenced
@@ -241,9 +238,9 @@ Default batching is 100 selected events or 30 seconds since the first selected e
 
 The receiver gets a versioned JSON batch with `batch_id` and `ack_cursor`. It must
 process or durably accept the batch before returning 2xx JSON echoing that exact cursor.
-Delivery is at least once; deduplicate by batch_id. Retries keep the same serialized
-content across daemon restarts. Requests time out after 15 seconds; retries continue
-with jittered backoff capped at a 300-second base, honoring a longer Retry-After.
+Delivery is at least once; deduplicate by batch_id. Retries send the same body, even after
+restart. Requests time out after 15 seconds. Failed deliveries retry automatically, with
+increasing delays, until acknowledged. A longer Retry-After is honored.
 
 `inbox webhook pause|resume <name>` retains the approved endpoint and pending work;
 `remove` returns to immediate CLI pull. A paused webhook still blocks CLI read/ack.
@@ -299,16 +296,17 @@ and read its stdout line by line; it never exits on its own while the feed is he
   keep the publication time; cancellation fails if Slack has already sent the draft.
 - `drafts send <id> --version <version> --consent-code <code>` publishes now, including native files,
   formatting, and thread/broadcast context. Sending a scheduled draft consumes its schedule too.
-  The final read checks the version; edits after authorization are the human’s responsibility.
-  `state: sent`, `conversation`, and `ts` confirm the message. If `cleanup_pending` is true, native
-  draft consumption was not verified: inspect Slack, do not send again or delete a changed draft.
+  Avoid editing the draft in Slack while this command runs; edits made while sending may not be included.
+  `state: sent`, `conversation`, and `ts` confirm the message. If `cleanup_pending` is true, the
+  draft may still exist in Slack: inspect it there, do not send again or delete a changed draft.
 - `drafts schedule <id> --version <version> --at <instant> --consent-code <code>` schedules or reschedules
   on Slack. Use an absolute RFC 3339 time with Z or an explicit timezone offset and whole seconds.
   Choose at least two minutes ahead for transit time and at most 120 days ahead. Success confirms
   acceptance, not delivery; Slack delivers without the daemon. A missing draft alone does not prove delivery.
-- The `drafts` freshness scope uses 30-second polls: `current` is a recent complete poll while
-  connected, `hydrating` is the first poll in progress, and `stale` is incomplete, overdue, failed,
-  or disconnected. Draft text is absent from message search and watch events.
+- Drafts refresh from Slack about every 30 seconds while connected. In `freshness`, `current`
+  means a recent complete refresh; `hydrating` means the first refresh is in progress; `stale`
+  means the last refresh was incomplete, late or failed, or Slack is disconnected.
+  Draft text is absent from message search and watch events.
 - Ordinary draft writes need no consent code but still use durable attempts. Reuse the same
   `--attempt-id` to replay without uploading again; `attempts get` retains private upload IDs and
   their stages after failures. A `local_pending` draft reply can be replayed to retry local storage.

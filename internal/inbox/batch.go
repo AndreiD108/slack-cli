@@ -80,7 +80,7 @@ func (s *Service) Acknowledge(ctx context.Context, scope store.Scope, user, name
 			return nil
 		}
 		if v.Pending == nil || v.Pending.AckCursor != cursor {
-			return failure.New(failure.Conflict, "acknowledgement cursor is stale or belongs to another batch", "run `slack-cli inbox read `"+name+" and process its batch before acknowledging")
+			return failure.New(failure.Conflict, "acknowledgement cursor is stale or belongs to another batch", "run `slack-cli inbox read "+name+"` and process its batch before acknowledging")
 		}
 		_, err = t.SQL().ExecContext(t.Context(), `INSERT INTO inbox_acknowledgements (team_id,user_id,name,generation,ack_generation,token) VALUES (?,?,?,?,?,?)`, t.Team(), user, name, v.Generation, v.AckGeneration, cursor)
 		if err != nil {
@@ -108,7 +108,7 @@ func ackCursor(v Inbox, id string) string {
 
 func manual(v Inbox) error {
 	if v.DeliveryMode != "manual" {
-		return failure.New(failure.Conflict, "inbox is attached to a webhook", "remove the webhook with `slack-cli inbox webhook remove `"+v.Name+" before using inbox read or ack")
+		return failure.New(failure.Conflict, "inbox is attached to a webhook", "remove the webhook with `slack-cli inbox webhook remove "+v.Name+"` before using inbox read or ack")
 	}
 	return nil
 }

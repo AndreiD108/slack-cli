@@ -34,8 +34,7 @@ nearest first, and fails usage without the vector addon or with
 --monitoring. Author names are part of the searched text, so a person's
 name also matches every message they wrote: narrow a name search with
 --dm, --channel, or --all and a second word. --all keeps only passages
-holding every word; semantic matches are filtered after candidate
-retrieval, so fewer may return. --mode keyword --all
+holding every word and may return fewer semantic matches. --mode keyword --all
 is the exact search.
 
 Scope: by default every joined channel, private channel (left ones too),
@@ -68,22 +67,13 @@ Members are an id, handle, display name, real name, or email, matched
 exactly; an unknown name fails not_found, an ambiguous one fails usage with
 details.candidates.
 
-Ranking: --sort relevance (default) uses relevance alone. --sort newest or
-oldest favors that end of the matching dates, while keeping relevance first.
-These are date preferences, not strict time sorts: after the relevance cut,
-a match gets up to a 20% score bonus by its position among distinct matching
-timestamps, not its age today. The newest/oldest eligible message in each
-passage supplies the date; keyword matches use messages holding a query word,
-semantic-only matches use passage members. Author and date filters still
-apply. Thread parents and context do not supply the date unless they match.
-
-Date preferences search a broader pool: up to 5000 candidates per keyword
-tier and 5000 semantic candidates, versus 100 each for relevance. Retrieval
-is bounded, so these do not find the absolute newest or oldest archive match.
-Conversations rank by their best match; messages inside remain chronological.
+Ranking: --sort relevance is the default.
+Sorting by newest/oldest adds bias, but does not replace relevance.
+Results are not exhaustive and may omit the newest or oldest match.
+Narrow with --since and --until when a particular time range matters.
 
 Result count: results are cut where relevance drops sharply, then kept to at
-most 100 units. --limit N keeps fewer units after overlapping passages merge.
+most 100 units. --limit N keeps the best N units.
 dropped tells you matches were removed; narrow the query (a channel, a user,
 dates) to see them.
 
@@ -130,10 +120,8 @@ Reply:
                     missing). The last two have empty conversations: they
                     concern every one
   truncated         true when dropped > 0 or retrieval_capped is not empty
-  dropped           matches left out by a candidate/result cap or the
-                    relevance cut, units past --limit, and matches where no
-                    single message meets every filter (--user, --since,
-                    --until) and, for a keyword match, holds a query word
+  dropped           matches omitted from results; narrow the query with
+                    a channel, user, or date range to see more
   retrieval_capped  "lexical", "dense": legs that reached their candidate
                     count: more matches may exist; rerun with a tighter
                     filter

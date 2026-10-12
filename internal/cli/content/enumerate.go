@@ -20,7 +20,7 @@ replies appear once. Unlike search, this has no relevance scores or cuts.
   --since/--until     inclusive Slack ts, RFC 3339, or YYYY-MM-DD (UTC;
                      --until covers the whole day)
 Different filters intersect. An ambiguous author name requires an id.
-Reply: items in timestamp-descending, conversation-id-descending order;
+Reply: items in newest-first order;
 next_cursor when more remain (pass with the same login and filters; limit
 and --full may change); freshness for each result conversation, plus a
 compact summary of all other conversations in scope. count names how many

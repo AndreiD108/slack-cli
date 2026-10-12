@@ -19,7 +19,7 @@ func writeReadiness(ctx context.Context, w io.Writer, deps Deps, l authreg.Summa
 	if l.SyncEnabled {
 		state = "enabled"
 	}
-	_, _ = fmt.Fprintf(w, "Sync is %s. History depth: %d days before the original login (floor %s).\n", state, l.HistoryDays, l.HistoryFloorAt.Format("2006-01-02"))
+	_, _ = fmt.Fprintf(w, "Sync is %s. History depth: %d days before the first login (starting %s).\n", state, l.HistoryDays, l.HistoryFloorAt.Format("2006-01-02"))
 	var status *wire.SyncLogin
 	if reload.Reloaded {
 		c, err := deps.Daemon()
@@ -72,7 +72,7 @@ func archiveReadiness(s *wire.SyncLogin) string {
 	case "caught_up":
 		return "The archive is caught up within configured coverage; history and Slack access limits still apply."
 	case "waiting":
-		return "The archive is waiting for the live feed or reconciliation; recent changes may be missing."
+		return "The archive is still connecting to Slack or checking for missed changes; recent changes may be missing."
 	default:
 		return "Archive readiness is unknown; successful login does not mean the archive is ready."
 	}

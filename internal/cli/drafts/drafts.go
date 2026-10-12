@@ -22,6 +22,12 @@ its destination's composer. members identifies an unopened DM destination.
 text is a plain rendering; blocks retains native rich_text formatting.
 files contains id, name, title, mimetype, size. attachments retains native
 metadata. Drafts are not messages and do not appear in message search.
+
+Drafts refresh from Slack about every 30 seconds while connected. In freshness,
+current means a recent complete refresh; hydrating means the first refresh is
+in progress; stale means the last refresh was incomplete, late or failed, or
+Slack is disconnected. listed_at is when the last full refresh started.
+A local write does not make the whole list current.
 `
 
 const writeHelp = `
@@ -33,7 +39,8 @@ If Slack sent it first, cancellation fails rather than claiming success.
 --attempt-id replays the recorded result without another write or upload;
 omit it only for a new write. Failures name details.attempt_id and
 attempt_state. For uncertain or unknown, inspect attempts get <attempt_id>
-and Slack before any new attempt. Private upload IDs remain on the attempt.
+and Slack before any new attempt. Use attempts get to check uploaded file IDs
+after a failure.
 Removing a draft or attachment reference never deletes the Slack file.
 local_pending means Slack confirmed the write but the local archive update
 is still pending; replay the same attempt to retry that local update.

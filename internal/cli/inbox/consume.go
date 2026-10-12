@@ -15,9 +15,9 @@ with inbox ack <name> --cursor <ack_cursor>. Reading never acknowledges work.
 Repeat reads return the same batch_id, event identities, and ack_cursor until ack,
 even after a restart or a filter/limit change. A crash before ack can cause duplicate
 processing. Deduplicate by event_id when needed. Ack accepts one cursor, not item IDs;
-it advances the whole examined range even if you use only some returned events.
-An empty items array with ack_cursor still needs acknowledgement to advance past
-excluded events. No ack_cursor means no new range was examined.
+it acknowledges the whole batch even if you use only some returned events.
+An empty items array with ack_cursor still needs acknowledgement.
+No ack_cursor means there is nothing to acknowledge.
 
 Reply: name, optional batch_id and ack_cursor, items[], and freshness[]. Each item
 has event_id, event_type, recorded_at (local observation time), conversation, ts,
@@ -25,7 +25,7 @@ optional thread_ts, author_id, reaction, actor_id, and message. message is curre
 local state, not content at event time, and can change on a repeat read. A deleted
 message has deleted: true; unavailable content omits message but keeps the reference.
 Freshness describes referenced conversation coverage, not completeness of Slack
-change history. Queue state is authoritative only for retained local observations.
+change history.
 
 A webhook attachment blocks read and ack; remove it first. Administrative inbox
 commands remain available. Reset, delete/recreate, purge, and mode changes invalidate

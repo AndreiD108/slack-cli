@@ -47,7 +47,7 @@ func (r *draftsRefresh) Step(ctx context.Context, c *slackapi.Client, write Writ
 	}
 	for _, d := range page.Drafts {
 		if d.ID == "" || d.UserID != r.user {
-			return r.failed(ctx, write, fmt.Errorf("draft listing returned an invalid owner or ID"))
+			return r.failed(ctx, write, fmt.Errorf("invalid draft list from Slack; drafts may be out of date"))
 		}
 		if _, err := slackapi.DraftSuccessor(d.Version); err != nil {
 			return r.failed(ctx, write, err)
@@ -61,11 +61,11 @@ func (r *draftsRefresh) Step(ctx context.Context, c *slackapi.Client, write Writ
 	}
 	if page.HasMore {
 		if len(page.Drafts) == 0 {
-			return r.failed(ctx, write, fmt.Errorf("draft listing is incomplete: has_more without a boundary"))
+			return r.failed(ctx, write, fmt.Errorf("incomplete draft list from Slack; drafts may be out of date"))
 		}
 		next := page.Drafts[len(page.Drafts)-1].Version
 		if r.seen[next] || (r.next != "" && store.CompareTS(next, r.next) >= 0) {
-			return r.failed(ctx, write, fmt.Errorf("draft listing is incomplete: page boundary did not advance"))
+			return r.failed(ctx, write, fmt.Errorf("incomplete draft list from Slack; drafts may be out of date"))
 		}
 		r.seen[next] = true
 		r.next = next

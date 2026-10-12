@@ -11,7 +11,7 @@ import (
 
 const dateCandidateLimit = 5000
 
-// dateRank biases relevance by at most 20%, using the relative rank of distinct
+// dateRank biases relevance by at most 30%, using the relative rank of distinct
 // eligible timestamps. It runs after the relevance cut, inside the retrieval snapshot.
 func (sv *sieve) dateRank(ctx context.Context, db index.Querier, team string, p plan, hits, lexical []Hit, order string) ([]Hit, int, error) {
 	if err := sv.load(ctx, db, team, p, hits); err != nil {
@@ -61,7 +61,7 @@ func (sv *sieve) dateRank(ctx context.Context, db index.Querier, team string, p 
 			preference[date] = rank
 		}
 		for i := range hits {
-			hits[i].Score *= 1 + 0.20*preference[dates[hits[i].ChunkID]]
+			hits[i].Score *= 1 + 0.30*preference[dates[hits[i].ChunkID]]
 		}
 	}
 	slices.SortStableFunc(hits, func(a, b Hit) int { return cmp.Compare(b.Score, a.Score) })

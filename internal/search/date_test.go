@@ -28,11 +28,11 @@ func TestDateRankRelativeBonusAndTies(t *testing.T) {
 			assert.Zero(t, dropped)
 			if order == wire.SearchNewest {
 				assert.Equal(t, []int64{2, 3, 1, 4}, hitIDs(got))
-				assert.InDelta(t, 1.1, got[0].Score, 1e-9)
-				assert.InDelta(t, 0.6, got[3].Score, 1e-9)
+				assert.InDelta(t, 1.15, got[0].Score, 1e-9)
+				assert.InDelta(t, 0.65, got[3].Score, 1e-9)
 			} else {
 				assert.Equal(t, []int64{1, 2, 3, 4}, hitIDs(got))
-				assert.InDelta(t, 1.2, got[0].Score, 1e-9)
+				assert.InDelta(t, 1.3, got[0].Score, 1e-9)
 			}
 		})
 	}

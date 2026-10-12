@@ -106,7 +106,7 @@ func (m *Mutations) attempt(w http.ResponseWriter, r *http.Request) {
 		uploads[i] = wire.AttemptUpload{ID: u.ID, Title: u.Title, Stage: u.Stage}
 	}
 	wire.WriteJSON(w, http.StatusOK, wire.AttemptReply{Attempt: wire.Attempt{
-		ID: a.ID, Login: a.Login, Operation: a.Operation, Target: a.Target, Snapshot: a.Snapshot, State: string(a.State),
+		ID: a.ID, Login: a.Login, Operation: a.Operation, Target: a.Target, State: string(a.State),
 		Slack: a.Slack, Result: a.Outcome, CreatedAt: a.CreatedAt.UTC(), UpdatedAt: a.UpdatedAt.UTC(), Uploads: uploads,
 	}})
 }

@@ -90,7 +90,7 @@ func (r *Reader) Drafts(ctx context.Context, s Scope, q wire.DraftsQuery) (wire.
 	if q.Cursor != "" {
 		_, versionErr := slackapi.DraftSuccessor(after.After)
 		if after.ID == "" || after.Dir != "desc" || versionErr != nil {
-			return wire.DraftList{}, failure.New(failure.Usage, "invalid draft cursor boundary", "use next_cursor from `slack-cli drafts list` for this login")
+			return wire.DraftList{}, failure.New(failure.Usage, "--cursor is not a cursor slack-cli issued", "use next_cursor from `slack-cli drafts list` for this login")
 		}
 	}
 	rows, err := userstate.Drafts(r.Store, ctx, s.TeamID, s.UserID, after.After, after.ID, q.Limit+1)
@@ -121,7 +121,7 @@ func (r *Reader) Draft(ctx context.Context, s Scope, id string) (wire.DraftReply
 	}
 	row, err := userstate.GetDraft(r.Store, ctx, s.TeamID, s.UserID, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && (!row.Present || row.Deleted || row.Sent)) {
-		return wire.DraftReply{}, failure.New(failure.NotFound, fmt.Sprintf("draft %q is not active in the local archive", id), "run `slack-cli drafts list`; a sent or deleted draft cannot be edited, and an incomplete refresh may not have stored it yet")
+		return wire.DraftReply{}, failure.New(failure.NotFound, fmt.Sprintf("draft %q is not active in the local archive", id), "check the freshness in `slack-cli drafts list`; the local copy may be behind Slack, and a sent or deleted draft cannot be edited")
 	}
 	if err != nil {
 		return wire.DraftReply{}, err

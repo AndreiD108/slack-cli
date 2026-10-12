@@ -24,8 +24,8 @@ Use HTTPS except for loopback HTTP. Redirects are not followed. Keep secrets out
 of URLs; bearer files are encrypted at rest and never returned in status.
 
 Deliver when --batch-size selected events are ready or the first selected event
-has waited --max-wait since local recording. No empty heartbeat is sent. Excluded
-history advances internally. Selection changes affect only future batches.
+has waited --max-wait since local recording. No empty request is sent.
+Selection changes affect only future batches.
 
 Receiver protocol: POST application/json with schema "slack-cli/v1", kind
 "inbox_batch", name, batch_id, ack_cursor, items, and freshness. Acknowledge only
@@ -34,13 +34,12 @@ body such as {"ack_cursor":"<exact received ack_cursor>"}. Missing, mismatched o
 malformed acknowledgements do not consume anything. Requests time out after 15s.
 
 Delivery is at least once: deduplicate by batch_id. One request runs per inbox.
-Retries preserve payload bytes, including frozen current content, across restart.
-Retry bases: 5,10,20,40,80,160,300 seconds, then 300 repeatedly; each delay is
-50–100% of its base. A longer valid Retry-After wins. Retries have no attempt cap.
-Pause preserves pending work and backoff; resume continues the approved endpoint.
-Replacement/removal cancels the old request and fences its response, but cannot
-undo effects the old receiver already performed. Removing preserves the batch
-identity and membership while replacing its acknowledgement cursor.
+Failed deliveries retry automatically, with increasing delays, until acknowledged.
+A longer Retry-After is honored. Retries send the same body, even after restart.
+Pause keeps pending work; resume continues delivery to the approved endpoint.
+Replacement/removal cancels the old request and ignores its late acknowledgement,
+but cannot undo effects the receiver already performed. After removal, inbox read
+returns the same pending batch and events with a new ack_cursor.
 
 Reply: inbox, as in inbox get. webhook contains url, batch_size, max_wait_seconds,
 paused, authenticated, last_delivered_at, last_failure, attempt_count and

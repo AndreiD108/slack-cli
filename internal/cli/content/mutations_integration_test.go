@@ -14,6 +14,7 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
 )
 
 // leaveOpenAttempt stores a reserved attempt as a daemon that died mid-write
@@ -25,7 +26,7 @@ func leaveOpenAttempt(t *testing.T, e *env, team, user, id string) {
 	defer func() { require.NoError(t, st.Close()) }()
 	require.NoError(t, st.Bind(t.Context(), store.Binding{TeamID: team, Host: "sim.slack.com", Login: "sim", UserID: user, Generation: 1}))
 	require.NoError(t, st.WriteTeam(t.Context(), store.Scope{TeamID: team, Generation: 1}, func(tx *store.TeamTx) error {
-		_, _, err := tx.ReserveAttempt(store.Attempt{ID: id, Login: "sim", Operation: wire.OpMessageSend, Target: json.RawMessage(`{"conversation":"C1"}`)})
+		_, _, err := attempts.ReserveAttempt(tx, attempts.Attempt{ID: id, Login: "sim", Operation: wire.OpMessageSend, Target: json.RawMessage(`{"conversation":"C1"}`)})
 		return err
 	}))
 }

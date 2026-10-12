@@ -74,7 +74,7 @@ func (h *Inboxes) Routes(mux *http.ServeMux) {
 					}
 				}
 				if err != nil {
-					wire.WriteError(w, failure.New(failure.Usage, "invalid inbox request", "see `slack-cli inbox --help` and send one management request"))
+					wire.WriteError(w, failure.New(failure.Usage, "invalid inbox request", "see `slack-cli inbox --help`"))
 					return
 				}
 			}

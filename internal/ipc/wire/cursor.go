@@ -45,7 +45,7 @@ func DecodeCursor(s, command, scope string) (Cursor, error) {
 	}
 	if c.Command != command || c.Scope != scope {
 		return Cursor{}, failure.New(failure.Usage,
-			fmt.Sprintf("--cursor came from another command or scope (%s %s)", c.Command, c.Scope),
+			"--cursor does not belong to this command with these arguments",
 			fmt.Sprintf("pass a next_cursor from `slack-cli %s` with the same arguments, or rerun without --cursor", command))
 	}
 	return c, nil

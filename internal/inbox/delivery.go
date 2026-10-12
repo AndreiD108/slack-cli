@@ -128,12 +128,12 @@ func (s *Service) deliver(ctx context.Context, scope store.Scope, user, name str
 	if len(v.Webhook.Payload) == 0 {
 		body, err := render(ctx, v.Pending)
 		if err != nil {
-			failure = "cannot render local content"
+			failure = "could not prepare the batch locally; delivery will retry"
 		} else {
 			body.Name, body.BatchID, body.AckCursor = name, v.Pending.ID, v.Pending.AckCursor
 			payload, err := json.Marshal(wire.InboxDelivery{Schema: "slack-cli/v1", Kind: "inbox_batch", InboxBatch: body})
 			if err != nil {
-				failure = "cannot encode delivery"
+				failure = "could not prepare the batch locally; delivery will retry"
 			} else {
 				saved := false
 				err = s.withInbox(ctx, scope, user, name, func(t *store.TeamTx, current Inbox) error {

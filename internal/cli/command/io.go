@@ -57,10 +57,6 @@ freshness: one block per scope the reply answers from.
                    members) or resource (saved, read_markers, sections) from
                    Slack started; current only when it started while the
                    live feed was up
-Draft freshness: polls every 30 seconds. current means a complete recent
-poll while connected; hydrating means the first poll is in progress; stale
-means incomplete, overdue, failed, or disconnected. A local write does not
-make the whole draft listing current. listed_at is the full poll start.
 "No match" in a scope that is not current can mean "not stored yet".`
 
 // WritesHelp ends every mutation leaf's help; a group adds what
