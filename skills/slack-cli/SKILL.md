@@ -1,6 +1,7 @@
 ---
 name: slack-cli
 description: Read, search, and act in Slack through the `slack-cli` command — find messages, read channels, DMs, and threads, reply, send, react, edit or delete with the human's consent code, download or upload attachments, watch a channel or thread live, manage unpublished drafts without consent, and manage saved items, reminders, read state, and sidebar sections. Use when the user asks about Slack content or wants something done in Slack ("what did Ana say about the release in Slack", "reply in that thread", "watch #deploys for replies"). Not for writing Slack apps, bots, or Slack API code.
+disable-model-invocation: true
 ---
 
 # slack-cli

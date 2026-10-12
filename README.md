@@ -39,7 +39,8 @@ bash install.sh --version v1.2.3 --install-skill claude
 Replace `v1.2.3` with a published tag. Omit `--version` to use the latest release.
 The skill links from `~/.claude/skills/slack-cli` to a stable installed copy, not
 a checkout. Existing unrelated skills are refused, never overwritten. Once
-installed, the owned skill updates with each binary upgrade.
+installed, the owned skill updates with each binary upgrade. Claude loads the
+skill only when you run `/slack-cli`.
 
 ## Sign in
 
