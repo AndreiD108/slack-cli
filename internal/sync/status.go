@@ -55,8 +55,9 @@ func (s *Syncer) status(ctx context.Context, rt *session.Runtime) (wire.SyncLogi
 	if rt.Blocked() != nil {
 		return l, nil
 	}
-	l.HistoryDays, l.HistoryFloorTS = rt.HistoryDays(), floorTS(rt.HistoryFloor())
-	if err := s.counts(ctx, rt.TeamID(), l.HistoryFloorTS, &l); err != nil {
+	h := rt.History()
+	l.HistoryDays, l.HistoryFloorTS, l.UnjoinedHistoryDays = h.Days, floorTS(h.Floor(false)), h.UnjoinedDays
+	if err := s.counts(ctx, rt.TeamID(), h, &l); err != nil {
 		return l, err
 	}
 	if syncing {
@@ -100,15 +101,15 @@ func stateOf(snap Snapshot) (state, phase string) {
 	}
 }
 
-// counts fills l's tiers against the history floor, oldest timestamp, feed
+// counts fills l's tiers against the history floors, oldest timestamp, feed
 // coverage, and message count from the store. Shared by `sync status` and
 // the progress log.
-func (s *Syncer) counts(ctx context.Context, team, floor string, l *wire.SyncLogin) error {
+func (s *Syncer) counts(ctx context.Context, team string, h authreg.History, l *wire.SyncLogin) error {
 	rows, err := coverage.List(ctx, s.opts.Store.Reader(), team)
 	if err != nil {
 		return err
 	}
-	l.Tiers, l.OldestTS = tiers(rows, floor)
+	l.Tiers, l.OldestTS = tiers(rows, h)
 	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, team, rows); err != nil {
 		return err
 	}
@@ -117,10 +118,11 @@ func (s *Syncer) counts(ctx context.Context, team, floor string, l *wire.SyncLog
 	return err
 }
 
-// tiers counts conversations per sync stage, history done against floor as
-// the planner judges it, and finds the oldest timestamp member coverage
-// reaches.
-func tiers(rows []coverage.Listed, floor string) (wire.SyncTiers, string) {
+// tiers counts conversations per sync stage, history done against each
+// conversation's floor as the planner judges it, and finds the oldest
+// timestamp member coverage reaches. Unjoined history days of 0 count no
+// unjoined history and no rescan.
+func tiers(rows []coverage.Listed, h authreg.History) (wire.SyncTiers, string) {
 	var t wire.SyncTiers
 	oldest := ""
 	var rescanned time.Time
@@ -134,8 +136,8 @@ func tiers(rows []coverage.Listed, floor string) (wire.SyncTiers, string) {
 		r := &rows[i]
 		switch {
 		case r.Joined:
-		case r.Kind == string(store.KindChannel):
-			unjoined(&t.Unjoined, r, floor, &rescanned)
+		case store.UnjoinedPublic(store.Kind(r.Kind), false):
+			unjoined(&t.Unjoined, r, h, &rescanned)
 			continue
 		default:
 			if r.State == coverage.Partial {
@@ -148,7 +150,7 @@ func tiers(rows []coverage.Listed, floor string) (wire.SyncTiers, string) {
 		} else {
 			t.Window.Done++
 		}
-		countHistory(&t.Full, &r.Row, r.State != coverage.Hydrating && historyDone(&r.Row, floor))
+		countHistory(&t.Full, &r.Row, r.State != coverage.Hydrating && historyDone(&r.Row, effectiveFloor(h, store.Kind(r.Kind), true)))
 		if r.State == coverage.Partial {
 			partial(r.Reason)
 		}
@@ -179,12 +181,15 @@ func freshness(rows []coverage.Listed) (current, reconciling int) {
 
 // unjoined counts one unjoined public channel and lowers *rescanned to its
 // last rescan.
-func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, floor string, rescanned *time.Time) {
+func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, h authreg.History, rescanned *time.Time) {
 	if r.State == coverage.Partial && r.Reason == coverage.ReasonNotMember {
 		u.NotMember++
 		return
 	}
-	countHistory(&u.History, &r.Row, r.NewestTS != "" && historyDone(&r.Row, floor))
+	if h.UnjoinedOff() {
+		return
+	}
+	countHistory(&u.History, &r.Row, r.NewestTS != "" && historyDone(&r.Row, effectiveFloor(h, store.KindChannel, false)))
 	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
 		*rescanned = at
 	}

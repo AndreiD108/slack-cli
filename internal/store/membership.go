@@ -37,11 +37,16 @@ func TierOf(kind Kind, joined, monitoring bool) Tier {
 	switch {
 	case monitoring:
 		return TierMonitoring
-	case kind == KindChannel && !joined:
+	case UnjoinedPublic(kind, joined):
 		return TierUnjoined
 	}
 	return TierJoined
 }
+
+// UnjoinedPublic reports whether a conversation is a public channel the
+// member is not in: the unjoined search tier and the unjoined history days
+// both select it.
+func UnjoinedPublic(kind Kind, joined bool) bool { return kind == KindChannel && !joined }
 
 // SetMembership is the only writer of conversations.joined. A repeat
 // observation is a no-op. A flip sets the coverage state in the same

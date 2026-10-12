@@ -38,7 +38,7 @@ migrations/                 numbered schema steps, embedded; append only
   0004_personal.sql         saved_items (+ saved_deleted fences), read_markers, sections (+ sections_deleted), personal_changes
   0005_index.sql            chunks (+ messages, users), FTS5 per tier, embed_backlog, chunker_versions; pending user op
   0006_archive.sql          archive: one random id per archive (keys its rows in the shared vector database)
-  0007_history_cap.sql      coverage.history_capped: the pass stopped at the login's history floor, not at Slack's end
+  0007_history_cap.sql      coverage.history_capped: the pass stopped at its history floor, not at Slack's end
   0008_drop_gap_before.sql  coverage rebuilt without gap_before_from/to (a CHECK named them): closed gaps rows are the downtime record
   0009_monitoring.sql       conversations.monitoring (+auto), messages.bot_post backfilled from raw, chunk tables rebuilt with a monitoring tier
   0010_message_content.sql  messages.bot_name + attachments (summaries JSON), backfill_progress (0011's resume point)
@@ -68,7 +68,7 @@ conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertCon
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
 history_repo.go             History (top-level or with replies, newest first), Replies (after ts), Around, NewestTS, Reactions, MessageFiles
 history_repo_test.go        replies by their own ts in a window; Around per container, edges, tombstones
-membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), SetMembership (only joined writer)
+membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), UnjoinedPublic, SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 messages_repo.go            Message upsert/WriteMessage (idempotent on the content columns, edit order, revision), tombstones, children, ThreadTargets
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, NoteLatestReply, SetThreadState, reactions; TimelineTS/ReplyTS

@@ -47,8 +47,11 @@ type Login struct {
 	// written before the fields existed adopts the defaults at load.
 	HistoryDays     int64     `json:"history_days"`
 	HistoryAnchorAt time.Time `json:"history_anchor_at"`
-	Expired         *Expiry   `json:"expired,omitempty"`
-	LoggedInAt      time.Time `json:"logged_in_at"`
+	// UnjoinedHistoryDays overrides HistoryDays for public channels the login
+	// has not joined; nil inherits HistoryDays, 0 reads none of them.
+	UnjoinedHistoryDays *int64    `json:"unjoined_history_days,omitempty"`
+	Expired             *Expiry   `json:"expired,omitempty"`
+	LoggedInAt          time.Time `json:"logged_in_at"`
 }
 
 // Bounds and default of a login's unjoined rescan period.
@@ -65,17 +68,59 @@ const (
 	MaxHistoryDays     int64 = 9999
 )
 
-// HistoryFloor is the oldest time the login's crawl reaches; zero without an
-// anchor, which means no floor.
-func (l *Login) HistoryFloor() time.Time {
-	if l.HistoryAnchorAt.IsZero() {
+// History is a login's history settings, as the daemon copies them.
+type History struct {
+	Days         int64
+	UnjoinedDays *int64 // nil inherits Days
+	AnchorAt     time.Time
+}
+
+// History returns l's history settings.
+func (l *Login) History() History {
+	h := History{Days: l.HistoryDays, AnchorAt: l.HistoryAnchorAt}
+	if l.UnjoinedHistoryDays != nil {
+		days := *l.UnjoinedHistoryDays
+		h.UnjoinedDays = &days
+	}
+	return h
+}
+
+// EffectiveUnjoinedDays is the history days of unjoined public channels.
+func (h History) EffectiveUnjoinedDays() int64 {
+	if h.UnjoinedDays != nil {
+		return *h.UnjoinedDays
+	}
+	return h.Days
+}
+
+// UnjoinedOff reports whether an override of 0 stops unjoined public
+// channels from storing history.
+func (h History) UnjoinedOff() bool { return h.UnjoinedDays != nil && *h.UnjoinedDays == 0 }
+
+// Floor is the only effective history floor: the oldest time a
+// conversation's history passes fetch, from the unjoined days for an
+// unjoined public channel (store.UnjoinedPublic) and Days otherwise. Zero
+// without an anchor, which means no floor.
+func (h History) Floor(unjoinedPublic bool) time.Time {
+	if h.AnchorAt.IsZero() {
 		return time.Time{}
 	}
-	return l.HistoryAnchorAt.Add(-time.Duration(l.HistoryDays) * 24 * time.Hour)
+	days := h.Days
+	if unjoinedPublic {
+		days = h.EffectiveUnjoinedDays()
+	}
+	return h.AnchorAt.Add(-time.Duration(days) * 24 * time.Hour)
 }
+
+// HistoryFloor is the floor of the login's member conversations.
+func (l *Login) HistoryFloor() time.Time { return l.History().Floor(false) }
 
 // ValidHistoryDays reports whether days is within the history bounds.
 func ValidHistoryDays(days int64) bool { return days >= MinHistoryDays && days <= MaxHistoryDays }
+
+// ValidUnjoinedHistoryDays reports whether days may override the history
+// days of unjoined public channels.
+func ValidUnjoinedHistoryDays(days int64) bool { return days >= 0 && days <= MaxHistoryDays }
 
 // adoptHistory fills the history fields of a login stored before they
 // existed: the default days, anchored at its login time.
@@ -134,8 +179,13 @@ type Summary struct {
 	// than HistoryFloorAt (RFC 3339) is fetched.
 	HistoryDays    int64     `json:"history_days"`
 	HistoryFloorAt time.Time `json:"history_floor_at"`
-	Generation     uint64    `json:"generation"`
-	LoggedInAt     time.Time `json:"logged_in_at"`
+	// UnjoinedHistoryDays is the override for unjoined public channels,
+	// absent while they inherit HistoryDays; EffectiveUnjoinedHistoryDays is
+	// what applies (0: none of their history is read).
+	UnjoinedHistoryDays          *int64    `json:"unjoined_history_days,omitempty"`
+	EffectiveUnjoinedHistoryDays int64     `json:"effective_unjoined_history_days"`
+	Generation                   uint64    `json:"generation"`
+	LoggedInAt                   time.Time `json:"logged_in_at"`
 }
 
 // Summary returns the redacted view of l.
@@ -144,6 +194,7 @@ func (l *Login) Summary(active bool) Summary {
 		Name: l.Name, Workspace: l.Workspace, TeamID: l.TeamID, TeamName: l.TeamName,
 		UserID: l.UserID, UserName: l.UserName, Active: active, SyncEnabled: l.SyncEnabled,
 		UnjoinedRescan: FormatPeriod(l.UnjoinedRescan()), HistoryDays: l.HistoryDays, HistoryFloorAt: l.HistoryFloor(),
+		UnjoinedHistoryDays: l.History().UnjoinedDays, EffectiveUnjoinedHistoryDays: l.History().EffectiveUnjoinedDays(),
 		Generation: l.Generation, LoggedInAt: l.LoggedInAt,
 	}
 	if l.Expired != nil {
@@ -264,6 +315,8 @@ func (r *Registry) validate() error {
 			return fmt.Errorf("login %q has an unjoined rescan period out of bounds", l.Name)
 		case !ValidHistoryDays(l.HistoryDays):
 			return fmt.Errorf("login %q has history days out of bounds", l.Name)
+		case l.UnjoinedHistoryDays != nil && !ValidUnjoinedHistoryDays(*l.UnjoinedHistoryDays):
+			return fmt.Errorf("login %q has unjoined history days out of bounds", l.Name)
 		}
 		if _, _, err := l.Consent.decode(); err != nil {
 			return fmt.Errorf("login %q: %w", l.Name, err)

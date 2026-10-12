@@ -79,11 +79,26 @@ updates, are read again (default 24h, between 1h and 720h).
 first login (default 60, between 60 and 9999; the floor is fixed, not
 rolling). Raising it fetches the older messages down to the new floor;
 lowering it only moves the floor, nothing stored is deleted. Replies with
-older_remaining true and history_floor_ts are below this setting.`
+older_remaining true and history_floor_ts are below this setting.
+
+--unjoined-history-days overrides --history-days for public channels the
+login is not in (between 0 and 9999); DMs, group DMs, and joined channels
+keep --history-days. Unset, they follow --history-days.
+0 reads no history of unjoined channels; what is stored stays.
+--clear-unjoined-history-days removes the override.
+The reply's login.effective_unjoined_history_days is what applies.`
 		cmd.Flags().DurationVar(&set.UnjoinedRescan, "unjoined-rescan", 0, "how often to re-read unjoined public channels, e.g. 12h")
 		cmd.Flags().Int64Var(&set.HistoryDays, "history-days", 0, "days of history before the first login to fetch, e.g. 365")
+		cmd.Flags().Int64("unjoined-history-days", 0, "days of history to fetch for unjoined public channels, e.g. 30; 0 for none")
+		cmd.Flags().BoolVar(&set.ClearUnjoinedHistoryDays, "clear-unjoined-history-days", false,
+			"remove the unjoined override so unjoined channels follow --history-days")
 	}
 	command.Finite(cmd, "sync_setting", func(cmd *cobra.Command, _ []string) (any, error) {
+		if enable {
+			if err := unjoinedDays(cmd, &set); err != nil {
+				return nil, err
+			}
+		}
 		if cmd.Flags().Changed("unjoined-rescan") && !authreg.ValidUnjoinedRescan(set.UnjoinedRescan) {
 			return nil, failure.New(failure.Usage,
 				fmt.Sprintf("--unjoined-rescan %s is out of bounds", set.UnjoinedRescan),
@@ -106,6 +121,29 @@ older_remaining true and history_floor_ts are below this setting.`
 		return Setting{Login: sum, Daemon: command.Reload(cmd.Context(), deps.Daemon)}, nil
 	})
 	return cmd
+}
+
+// unjoinedDays checks the unjoined override flags and copies a set value
+// into set.
+func unjoinedDays(cmd *cobra.Command, set *authreg.SyncSettings) error {
+	if !cmd.Flags().Changed("unjoined-history-days") {
+		return nil
+	}
+	if set.ClearUnjoinedHistoryDays {
+		return failure.New(failure.Usage, "--unjoined-history-days and --clear-unjoined-history-days contradict each other",
+			"rerun with only one of them")
+	}
+	days, err := cmd.Flags().GetInt64("unjoined-history-days")
+	if err != nil {
+		return err
+	}
+	if !authreg.ValidUnjoinedHistoryDays(days) {
+		return failure.New(failure.Usage,
+			fmt.Sprintf("--unjoined-history-days %d is out of bounds", days),
+			fmt.Sprintf("pass a number of days from 0 to %d", authreg.MaxHistoryDays))
+	}
+	set.UnjoinedHistoryDays = &days
+	return nil
 }
 
 func newStatusCmd(deps Deps) *cobra.Command {
@@ -144,6 +182,10 @@ func newStatusCmd(deps Deps) *cobra.Command {
               conversations stopped at the floor count as full done and
               their replies carry history_floor_ts (raise with sync enable
               --history-days)
+  unjoined_history_days
+              history days of unjoined public channels, absent while they
+              follow history_days; at 0 they are not read and the unjoined
+              history counts stay 0 (sync enable --unjoined-history-days)
   last_error  most recent failure; units retry on their own with backoff
 --format prose renders the same reply as text, a paragraph per login.
 --pretty is a view for a human, meant for

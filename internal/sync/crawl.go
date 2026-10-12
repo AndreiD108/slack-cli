@@ -8,6 +8,7 @@ import (
 	stdsync "sync"
 	"time"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -24,9 +25,10 @@ type Login interface {
 	// UnjoinedRescan is how often unjoined public channels are re-read. It
 	// is read at every plan, so a change applies at the next re-plan.
 	UnjoinedRescan() time.Duration
-	// HistoryFloor is the oldest time history passes fetch; zero means no
-	// floor. Read at every plan and page, so a change applies at once.
-	HistoryFloor() time.Time
+	// History is the login's history settings, which give every
+	// conversation its floor. Read at every plan and page, so a change
+	// applies at once.
+	History() authreg.History
 }
 
 // Window is how far back the window class reaches.
@@ -121,7 +123,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, _ := tiers(rows, c.historyFloor())
+	t, _ := tiers(rows, c.login.History())
 	units = append(units, c.planHistory(rows)...)
 	if group, err := c.nextGroup(ctx); err != nil {
 		return nil, err
@@ -133,7 +135,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 		if err != nil {
 			return nil, err
 		}
-		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID(), c.historyFloor())
+		threads, err := c.store.ThreadTargetConversations(ctx, c.login.TeamID(), c.memberFloor())
 		if err != nil {
 			return nil, err
 		}
@@ -192,7 +194,7 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		activity string
 	}
 	var out []planned
-	floor := c.historyFloor()
+	floor := c.memberFloor()
 	for i := range rows {
 		r := &rows[i]
 		if !r.Joined || r.State == coverage.Partial {
@@ -284,10 +286,21 @@ func (c *crawl) addMissing(ids []string) {
 	}
 }
 
-// historyFloor is the login's history floor as a Slack timestamp; "" when
-// the login has none.
-func (c *crawl) historyFloor() string {
-	return floorTS(c.login.HistoryFloor())
+// historyFloor is a conversation's history floor as a Slack timestamp; ""
+// when the login has none.
+func (c *crawl) historyFloor(kind store.Kind, joined bool) string {
+	return effectiveFloor(c.login.History(), kind, joined)
+}
+
+// memberFloor is the history floor every joined conversation shares.
+func (c *crawl) memberFloor() string {
+	return floorTS(c.login.History().Floor(false))
+}
+
+// effectiveFloor is the floor of a conversation of kind as a Slack
+// timestamp; "" for none.
+func effectiveFloor(h authreg.History, kind store.Kind, joined bool) string {
+	return floorTS(h.Floor(store.UnjoinedPublic(kind, joined)))
 }
 
 // floorTS is a history floor as a Slack timestamp; "" for none.

@@ -51,7 +51,7 @@ func (h *history) unjoinedStep(ctx context.Context, conv store.Conversation, row
 		return true, nil
 	}
 	if !rescanning {
-		cur = cursor{Pass: passRescan, Top: slackTS(now), Bottom: min(row.NewestTS, slackTS(now.Add(-RescanLookback)))}
+		cur = cursor{Pass: passRescan, Top: slackTS(now), Bottom: max(min(row.NewestTS, slackTS(now.Add(-RescanLookback))), h.floor)}
 	}
 	if !cur.Paged {
 		return false, h.unjoinedPage(ctx, cur, slackapi.HistoryParams{Latest: cur.Floor, Oldest: cur.Bottom})
@@ -98,14 +98,18 @@ func (c *crawl) rescanDue(last time.Time, archived bool) (time.Time, bool) {
 // planUnjoined gives every readable unjoined public channel with work left a
 // history unit in the unjoined class, the most recently active first, and
 // returns when the earliest idle channel's rescan comes due (zero if none).
+// Unjoined history days of 0 plan nothing.
 func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
 	type planned struct {
 		unit     *history
 		activity string
 	}
+	if c.login.History().UnjoinedOff() {
+		return nil, time.Time{}
+	}
 	var out []planned
 	var wake time.Time
-	floor := c.historyFloor()
+	floor := c.historyFloor(store.KindChannel, false)
 	for i := range rows {
 		r := &rows[i]
 		if r.Joined || r.Kind != string(store.KindChannel) {

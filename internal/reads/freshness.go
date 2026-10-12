@@ -17,13 +17,13 @@ type blockView struct {
 	// (newest ts the feed applied or reconciliation proved).
 	NewestTS       string
 	GapOpen        bool
-	HistoryFloorTS string // the login's history floor; "" without one
+	HistoryFloorTS string // the conversation's history floor; "" without one
 }
 
 // conversationBlock builds a conversation's freshness block. A conversation without a
 // coverage row (ok false) is stale. A joined conversation is current only
 // while the feed is live: without it nothing applies Slack's changes. A
-// history stopped by the login's history cap keeps older_remaining true and
+// history stopped by its history floor keeps older_remaining true and
 // names the floor.
 func conversationBlock(row coverage.Row, ok bool, v blockView) wire.Freshness {
 	f := wire.Freshness{Scope: wire.ScopeConversation, Conversation: row.ConversationID, State: wire.FreshStale}

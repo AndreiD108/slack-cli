@@ -73,6 +73,7 @@ type history struct {
 	thread       *threadFetch
 	joined       bool   // membership the current step read
 	revision     string // membership revision read before everything else; commits require it unchanged
+	floor        string // the conversation's history floor as the current step read it
 }
 
 func (h *history) Key() string  { return "history/" + h.conversation }
@@ -115,13 +116,17 @@ func (h *history) step(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	h.joined = conv.Joined
-	if capRaised(&row, h.c.historyFloor()) {
+	if !conv.Joined && h.c.login.History().UnjoinedOff() {
+		return true, nil
+	}
+	h.floor = h.c.historyFloor(conv.Kind, conv.Joined)
+	if capRaised(&row, h.floor) {
 		return false, h.commit(ctx, nil, func(tx *store.TeamTx) error {
 			tx.MarkCoverage()
 			return coverage.Reopen(ctx, tx.SQL(), team, h.conversation, tx.Now())
 		})
 	}
-	targets, err := h.c.store.ThreadTargets(ctx, team, h.conversation, h.c.historyFloor(), 1)
+	targets, err := h.c.store.ThreadTargets(ctx, team, h.conversation, h.floor, 1)
 	if err != nil {
 		return false, err
 	}
@@ -213,7 +218,7 @@ func (h *history) fullStep(ctx context.Context, row coverage.Row, cur cursor) (b
 
 // page fetches one history page below cur.Floor and commits its messages,
 // the moved floor, and the coverage it proves in one transaction. A full
-// pass stops at the login's history floor: messages older than it are
+// pass stops at the conversation's history floor: messages older than it are
 // dropped and the history is exhausted as capped, so the floor is compared
 // with message timestamps, never with the clock.
 func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams) error {
@@ -223,11 +228,15 @@ func (h *history) page(ctx context.Context, cur cursor, p slackapi.HistoryParams
 		return err
 	}
 	messages, capped := page.Messages, false
-	if cap := h.c.historyFloor(); cur.Pass == passFull && cap != "" {
+	if cap := h.floor; cur.Pass == passFull && cap != "" {
 		messages, capped = atOrAfter(messages, cap)
 		if capped {
 			return h.capPage(ctx, cur, messages, cap)
 		}
+	}
+	if cur.Pass == passRescan && h.floor != "" {
+		// A rescan begun under an older floor resumes under the current one.
+		messages, _ = atOrAfter(messages, h.floor)
 	}
 	floor := cur.Floor
 	for i := range messages {

@@ -79,6 +79,13 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 	if l.HistoryFloorTS != "" {
 		fmt.Fprintf(b, " (floor %s)", day(l.HistoryFloorTS))
 	}
+	switch d := l.UnjoinedHistoryDays; {
+	case d == nil:
+	case *d == 0:
+		b.WriteString("; unjoined channels are not read")
+	default:
+		fmt.Fprintf(b, "; %d days for unjoined channels", *d)
+	}
 	b.WriteString(".\n")
 	if e := l.LastError; e != nil {
 		fmt.Fprintf(b, "Last error at %s in %s: %s.\n", e.At, e.Unit, e.Message)

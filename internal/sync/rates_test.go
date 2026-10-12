@@ -66,7 +66,7 @@ func TestRatesRaisedFloorAnchorsTheFullTierAgain(t *testing.T) {
 	}
 	observe := func(now time.Time, floor string) wire.SyncProgress {
 		l := wire.SyncLogin{State: wire.SyncSyncing}
-		l.Tiers, _ = tiers(rows, floor)
+		l.Tiers, _ = tiers(rows, floorAt(floor))
 		r.fill(now, &l)
 		return l.Tiers.Full
 	}

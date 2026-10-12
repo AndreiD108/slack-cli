@@ -37,7 +37,9 @@ func (h *Harness) CheckRenewal(ctx context.Context) error {
 	}
 	if renewed.Generation <= old.Generation || renewed.TeamID != old.TeamID || renewed.UserID != old.UserID ||
 		renewed.Consent != old.Consent || renewed.SyncEnabled != old.SyncEnabled || renewed.HistoryDays != old.HistoryDays ||
-		!renewed.HistoryAnchorAt.Equal(old.HistoryAnchorAt) || renewed.UnjoinedRescanSeconds != old.UnjoinedRescanSeconds {
+		!renewed.HistoryAnchorAt.Equal(old.HistoryAnchorAt) || renewed.UnjoinedRescanSeconds != old.UnjoinedRescanSeconds ||
+		(renewed.UnjoinedHistoryDays == nil) != (old.UnjoinedHistoryDays == nil) ||
+		renewed.History().EffectiveUnjoinedDays() != old.History().EffectiveUnjoinedDays() {
 		return errors.New("renewal changed identity, consent, or sync/history settings")
 	}
 	invalid := h.Roots.Env(config.EnvSmokeXOXD+"=xoxd-synthetic-invalid-session", config.EnvSmokeConsent+"="+h.consent)

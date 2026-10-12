@@ -98,6 +98,9 @@ Each `freshness` block covers one scope (a conversation, a thread, or a director
   can raise the cap with `slack-cli sync enable --history-days <N>` (fetches only the difference,
   and those conversations count as remaining until fetched; lowering deletes nothing, so
   `oldest_ts` can be older than the floor).
+  A public channel the login is not in uses `--unjoined-history-days <N>` instead when the human
+  set it (`sync status` shows `unjoined_history_days`; at 0 those channels are not read at all, so
+  their stored history stays as it was).
 - A thread block with `replies_pending: true` is missing replies that Slack has.
 - After the daemon was down (restart, network drop), `current` returns once the messages posted
   meanwhile are re-read. Edits, reactions, deletes, and thread replies made during the downtime on

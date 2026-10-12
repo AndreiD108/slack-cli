@@ -42,10 +42,13 @@ type SyncLogin struct {
 	// stop at the floor (a Slack timestamp), fixed at the first login minus
 	// HistoryDays. Conversations stopped there count as done (capped) until
 	// the floor moves older.
-	HistoryDays    int64          `json:"history_days"`
-	HistoryFloorTS string         `json:"history_floor_ts,omitempty"`
-	PaceIntervalMS int64          `json:"pace_interval_ms"`
-	LastError      *SyncLastError `json:"last_error,omitempty"`
+	HistoryDays    int64  `json:"history_days"`
+	HistoryFloorTS string `json:"history_floor_ts,omitempty"`
+	// UnjoinedHistoryDays replaces HistoryDays for unjoined public channels;
+	// absent while they follow it, 0 when none of their history is read.
+	UnjoinedHistoryDays *int64         `json:"unjoined_history_days,omitempty"`
+	PaceIntervalMS      int64          `json:"pace_interval_ms"`
+	LastError           *SyncLastError `json:"last_error,omitempty"`
 }
 
 // SyncTiers counts conversations per stage of the sync priority.

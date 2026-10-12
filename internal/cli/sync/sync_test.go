@@ -64,6 +64,32 @@ func TestEnableSetsHistoryDays(t *testing.T) {
 	assert.Equal(t, l.LoggedInAt, l.HistoryAnchorAt, "the anchor is the first login")
 }
 
+func TestEnableSetsAndClearsUnjoinedHistoryDays(t *testing.T) {
+	e := newEnv(t)
+	e.put("acme", "T1", "U1", "xoxc-a", "xoxd-a")
+
+	login := e.run("sync", "enable", "--history-days", "365").doc(t)["login"].(map[string]any)
+	assert.NotContains(t, login, "unjoined_history_days", "unset, unjoined channels inherit")
+	assert.InDelta(t, 365, login["effective_unjoined_history_days"], 0)
+
+	login = e.run("sync", "enable", "--unjoined-history-days", "0").doc(t)["login"].(map[string]any)
+	assert.InDelta(t, 0, login["unjoined_history_days"], 0, "0 is a value, reported")
+	assert.InDelta(t, 0, login["effective_unjoined_history_days"], 0)
+	login = e.run("sync", "enable", "--history-days", "400").doc(t)["login"].(map[string]any)
+	assert.InDelta(t, 0, login["unjoined_history_days"], 0, "omitting the flag keeps the override")
+
+	failed := e.run("sync", "enable", "--unjoined-history-days", "30", "--clear-unjoined-history-days")
+	assert.Equal(t, "usage", failed.failure(t)["class"])
+	reg, err := e.manager.Load(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, reg.Find("acme").UnjoinedHistoryDays)
+	assert.Equal(t, int64(0), *reg.Find("acme").UnjoinedHistoryDays, "a refused command writes nothing")
+
+	login = e.run("sync", "enable", "--clear-unjoined-history-days").doc(t)["login"].(map[string]any)
+	assert.NotContains(t, login, "unjoined_history_days")
+	assert.InDelta(t, 400, login["effective_unjoined_history_days"], 0, "cleared, unjoined channels follow --history-days")
+}
+
 func TestSyncFailures(t *testing.T) {
 	e := newEnv(t)
 	e.put("acme", "T1", "U1", "xoxc-a", "xoxd-a")
@@ -80,6 +106,10 @@ func TestSyncFailures(t *testing.T) {
 		{args: []string{"sync", "enable", "--history-days", "59"}, class: "usage", code: 2},
 		{args: []string{"sync", "enable", "--history-days", "10000"}, class: "usage", code: 2},
 		{args: []string{"sync", "disable", "--history-days", "90"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--unjoined-history-days", "-1"}, class: "usage", code: 2},
+		{args: []string{"sync", "enable", "--unjoined-history-days", "10000"}, class: "usage", code: 2},
+		{args: []string{"sync", "disable", "--unjoined-history-days", "30"}, class: "usage", code: 2},
+		{args: []string{"sync", "disable", "--clear-unjoined-history-days"}, class: "usage", code: 2},
 		{args: []string{"sync", "enable", "--format", "prose"}, class: "usage", code: 2},
 		{args: []string{"sync", "status"}, class: "daemon", code: 8},
 		{args: []string{"sync", "status", "--pretty"}, class: "daemon", code: 8},

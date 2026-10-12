@@ -122,3 +122,38 @@ func testHistoryDaysRoundTrip(t *testing.T) {
 	assert.Equal(t, status.OldestTS, lowered.OldestTS, "stored history keeps its reach")
 	assert.GreaterOrEqual(t, lowered.Messages, messages, "lowering deletes nothing")
 }
+
+// testUnjoinedHistoryDaysRoundTrip sets, zeroes, and clears the unjoined
+// override on the live login through sync enable and checks sync status:
+// at 0 the unjoined channels are not read and nothing stored is deleted.
+func testUnjoinedHistoryDaysRoundTrip(t *testing.T) {
+	l := harness.NewLane(t)
+	status := waitSyncIdle(t, l)
+	login := status.Login
+	assert.Nil(t, status.UnjoinedHistoryDays, "the harness login inherits --history-days")
+	l.Cleanup("clear unjoined history days", func(ctx context.Context) error {
+		_, err := l.Exec(ctx, "sync", "enable", "--login", login, "--clear-unjoined-history-days")
+		return err
+	})
+
+	set := l.Doc("sync", "enable", "--login", login, "--unjoined-history-days", "30")["login"].(map[string]any)
+	assert.InDelta(t, 30, set["unjoined_history_days"], 0)
+	assert.InDelta(t, 30, set["effective_unjoined_history_days"], 0)
+	thirty := waitSyncIdle(t, l)
+	require.NotNil(t, thirty.UnjoinedHistoryDays)
+	assert.Equal(t, int64(30), *thirty.UnjoinedHistoryDays)
+	assert.Equal(t, status.HistoryFloorTS, thirty.HistoryFloorTS, "member conversations keep their floor")
+
+	zero := l.Doc("sync", "enable", "--login", login, "--unjoined-history-days", "0")["login"].(map[string]any)
+	assert.InDelta(t, 0, zero["effective_unjoined_history_days"], 0)
+	off := waitSyncIdle(t, l)
+	require.NotNil(t, off.UnjoinedHistoryDays)
+	assert.Equal(t, int64(0), *off.UnjoinedHistoryDays)
+	assert.Equal(t, wire.SyncProgress{}, off.Tiers.Unjoined.History, "no unjoined history is owed at 0")
+	assert.GreaterOrEqual(t, off.Messages, status.Messages, "turning unjoined history off deletes nothing")
+
+	cleared := l.Doc("sync", "enable", "--login", login, "--clear-unjoined-history-days")["login"].(map[string]any)
+	assert.NotContains(t, cleared, "unjoined_history_days")
+	assert.InDelta(t, status.HistoryDays, cleared["effective_unjoined_history_days"], 0, "cleared, unjoined channels follow --history-days")
+	assert.Nil(t, waitSyncIdle(t, l).UnjoinedHistoryDays)
+}

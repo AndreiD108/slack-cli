@@ -45,7 +45,7 @@ type Row struct {
 	OldestTS         string // oldest message timestamp covered; "" when none
 	NewestTS         string
 	HistoryExhausted bool // nothing older than OldestTS is fetched: Slack has none, or the history cap
-	HistoryCapped    bool // the exhaustion is the login's history cap; OldestTS is the floor it stopped at
+	HistoryCapped    bool // the exhaustion is its history cap; OldestTS is the floor it stopped at
 	State            State
 	Reason           string
 	LastReconciledAt time.Time // zero when never

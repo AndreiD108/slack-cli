@@ -114,7 +114,7 @@ search/                       `search`: keyword (+ semantic, with the vector add
   search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, --mode, --sort, --all, agent help (retrieval, scope, footers)
   search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, --mode/--sort/--all, sync off
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
-sync/                         `sync` group: enable (--unjoined-rescan), disable (registry flag + reload), status (daemon; --format prose, --pretty)
+sync/                         `sync` group: enable (--unjoined-rescan, history days, unjoined override), disable, status (--format prose, --pretty)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding
   pretty.go                   --pretty: a block per login for `watch`, a row per tier with ETA, messages per minute; local clock
   pretty_test.go              byte-exact block: mid-crawl, repair owed, frozen, idle with next rescan, due, expired, starting; span

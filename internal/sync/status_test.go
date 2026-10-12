@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -26,7 +27,7 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 		row("channel", false, coverage.Stale, false, "", ""),
 		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotMember),
 		row("private", false, coverage.Partial, false, "", "left_private"),
-	}, "")
+	}, authreg.History{})
 	assert.Equal(t, wire.SyncProgress{Done: 3, Remaining: 1}, tiers.Window)
 	assert.Equal(t, wire.SyncProgress{Done: 2, Exhausted: 2, Remaining: 2}, tiers.Full)
 	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1}, tiers.Unjoined)
@@ -63,7 +64,7 @@ func TestTiersJudgeCappedRowsAgainstTheCurrentFloor(t *testing.T) {
 		{"no floor", "", wire.SyncProgress{Done: 2, Exhausted: 1, Capped: 1}, wire.SyncProgress{Done: 1, Capped: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _ := tiers(rows, tc.floor)
+			got, _ := tiers(rows, floorAt(tc.floor))
 			assert.Equal(t, tc.full, got.Full)
 			assert.Equal(t, tc.unjoined, got.Unjoined.History)
 		})
@@ -84,7 +85,7 @@ func TestTiersFollowARaisedFloorThroughReopenAndRecap(t *testing.T) {
 		rows, err := coverage.List(t.Context(), e.store.Reader(), testTeam)
 		require.NoError(t, err)
 		c := e.crawl(1)
-		got, _ := tiers(rows, c.historyFloor())
+		got, _ := tiers(rows, c.login.History())
 		return got.Full, len(c.planHistory(rows))
 	}
 	got, planned := full()

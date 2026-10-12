@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -36,9 +37,9 @@ type Scope struct {
 	// Refreshed is when the last complete refresh of each organization
 	// resource started, keyed by its freshness scope; absent before one.
 	Refreshed map[string]time.Time
-	// HistoryFloor is the oldest time the login's history passes fetch; zero
-	// means no floor.
-	HistoryFloor time.Time
+	// History is the login's history settings; a conversation's floor comes
+	// from them by its kind and membership.
+	History auth.History
 }
 
 // conversation reads one conversation; a missing id is not_found naming
@@ -125,7 +126,7 @@ func block(s Scope, c store.Conversation, row coverage.Row, ok, gapOpen bool, li
 	}
 	return conversationBlock(row, ok, blockView{
 		Joined: c.Joined, Public: c.Kind == store.KindChannel, FeedLive: s.FeedLive, NewestTS: newest, GapOpen: gapOpen,
-		HistoryFloorTS: slackTS(s.HistoryFloor),
+		HistoryFloorTS: slackTS(s.History.Floor(store.UnjoinedPublic(c.Kind, c.Joined))),
 	})
 }
 

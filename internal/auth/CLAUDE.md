@@ -35,12 +35,12 @@ ceremony/                       guided/manual login, identity confirmation, new 
 crypto.go                       HKDF-SHA256 → AES-256-GCM envelope, app key, machine-source AAD, strict decode
 secrets.go                      machine-bound webhook bearer encryption, separate purpose and inbox identity AAD
 crypto_test.go                  seal/open, wrong machine, tamper, malformed envelopes, verifier
-history_test.go                 history days bounds and floor, adoption of older registries, anchor kept on re-login, SetSync days
+history_test.go                 history days bounds and floor, unjoined override (inherit, 0, clear), adoption, anchor kept on re-login
 errors.go                       LoginStep, ExpiredError, NoActiveLogin, UnknownLogin failures
 machine.go                      machine identity: linux machine-id (dbus fallback), macOS IOPlatformUUID
-manager.go                      Put/CheckPut (one user per team; verifier/anchor kept), Use, SetSync(SyncSettings), Remove(authorize), MarkExpired
+manager.go                      Put/CheckPut (one user per team; verifier/anchor/override kept), Use, SetSync(SyncSettings), Remove, MarkExpired
 manager_test.go                 generations never reused, team/user conflicts, active selection, refused remove, stale expiry
-registry.go                     Registry/Login/Expiry/Summary schema, rescan and history days bounds, HistoryFloor, adoption, Resolve, validation
+registry.go                     Registry/Login/Expiry/Summary schema, rescan/history bounds, History.Floor (per-kind floor), adoption, Resolve
 reset.go                        verifier-only update under the registry lock, selected-session generation fence
 reset_test.go                   renewal preserves current verifier/settings; reset preserves credentials and refuses changed sessions
 store.go                        registry file: dir flock, temp+rename+dir sync, 1 MiB cap, unreadable → auth failure

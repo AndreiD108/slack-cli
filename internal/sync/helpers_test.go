@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
@@ -28,8 +29,8 @@ type testLogin struct {
 	client     *slackapi.Client
 	generation uint64
 	rescan     time.Duration
-	floorMu    stdsync.Mutex // guards floor against setFloor while a syncer runs
-	floor      time.Time
+	historyMu  stdsync.Mutex // guards history against setHistory while a syncer runs
+	history    authreg.History
 }
 
 func (l *testLogin) Name() string             { return "sim" }
@@ -44,16 +45,21 @@ func (l *testLogin) UnjoinedRescan() time.Duration {
 	return l.rescan
 }
 
-func (l *testLogin) HistoryFloor() time.Time {
-	l.floorMu.Lock()
-	defer l.floorMu.Unlock()
-	return l.floor
+func (l *testLogin) History() authreg.History {
+	l.historyMu.Lock()
+	defer l.historyMu.Unlock()
+	return l.history
 }
 
+// setFloor gives every conversation floor: an anchor with no days.
 func (l *testLogin) setFloor(floor time.Time) {
-	l.floorMu.Lock()
-	defer l.floorMu.Unlock()
-	l.floor = floor
+	l.setHistory(authreg.History{AnchorAt: floor})
+}
+
+func (l *testLogin) setHistory(h authreg.History) {
+	l.historyMu.Lock()
+	defer l.historyMu.Unlock()
+	l.history = h
 }
 
 func (l *testLogin) Scope() store.Scope {
@@ -162,4 +168,16 @@ func (e *env) historyCalls(conv string) []url.Values {
 		}
 	}
 	return out
+}
+
+// floor is the member conversations' floor.
+func (l *testLogin) floor() time.Time { return l.History().Floor(false) }
+
+// floorAt is history settings whose every floor is the Slack timestamp ts;
+// "" for none.
+func floorAt(ts string) authreg.History {
+	if ts == "" {
+		return authreg.History{}
+	}
+	return authreg.History{AnchorAt: time.Unix(tsSeconds(ts), 0)}
 }

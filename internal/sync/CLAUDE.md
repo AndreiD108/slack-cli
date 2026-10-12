@@ -19,8 +19,8 @@ crawl.go                      per-login crawl state, planAll (unjoined only when
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
-history.go                    one unit per conversation: window/full passes, history floor cap + reopen, kept range merge on join, revision fence
-historycap_test.go            full/unjoined pass stops at the floor, raise resumes capped rows only, lower keeps rows, threads below floor, rejoin
+history.go                    one unit per conversation: window/full passes, per-kind floor cap + reopen, kept range merge on join, revision fence
+historycap_test.go            floor caps, raise/lower, threads below floor, rejoin; unjoined override: per kind, 0, raise, leaving
 integrity_test.go             write fence by generation, older replay, rejoin restarts window, identity gate, cursors, authors
 live/                         per-login feed: websocket connection, frames applied through internal/apply, disconnect gaps
   decode.go                   frame → apply.Event kind (message subtypes), conversation and ts a frame touches
@@ -51,11 +51,11 @@ priority_test.go              paused schedulers process completions, resume plan
 scheduler.go                  priority classes, bounded steps, foreground pause, backoff, re-plan and phase updates
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
 service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames
-status.go                     Status: per-login wire.SyncLogin; running, stateOf, counts (tiers vs current floor, repair, freshness, messages), rates
+status.go                     Status: per-login wire.SyncLogin; running, stateOf, counts (tiers vs per-kind floors, repair, freshness), rates
 status_test.go                tier counts, capped rows judged against the current floor, raise → pending → re-capped, planner agreement
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
-unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner
+unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner (none at override 0)
 unjoined_integration_test.go  (integration) join, public leave, private leave observed by later runs; nothing refetched
 unjoined_test.go              join keeps coverage, leave→rescans, private freeze, rescan period, gating, preemption, flip fence, thread refusal
 users.go                      users.info for message authors missing locally, one per step; users.list listing (start time)

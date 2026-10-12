@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -105,7 +106,7 @@ func TestScopeDirectoryPicksItsListing(t *testing.T) {
 
 func TestFreshnessBatchEqualsPerConversation(t *testing.T) {
 	r, sc := seeded(t)
-	sc.HistoryFloor = time.Unix(1690000000, 0)
+	sc.History = auth.History{AnchorAt: time.Unix(1690000000, 0)}
 	now := time.Unix(1700000100, 0)
 	write(t, r.Store, func(tx *store.TeamTx) error {
 		db := tx.SQL()
@@ -144,4 +145,24 @@ func TestFreshnessBatchEqualsPerConversation(t *testing.T) {
 	assert.Equal(t, "1690000000.000000", batch["C1"].HistoryFloorTS)
 	assert.True(t, batch["G1"].GapPending)
 	assert.Equal(t, wire.FreshStale, batch["C2"].State)
+}
+
+func TestHistoryFloorFollowsTheConversationKind(t *testing.T) {
+	anchor := time.Unix(1700000000, 0)
+	thirty := int64(30)
+	s := Scope{FeedLive: true, History: auth.History{Days: 365, UnjoinedDays: &thirty, AnchorAt: anchor}}
+	capped := coverage.Row{State: coverage.Stale, HistoryExhausted: true, HistoryCapped: true, OldestTS: "1600000000.000000"}
+	floor := func(n int64) string { return slackTS(anchor.Add(-time.Duration(n) * 24 * time.Hour)) }
+	for _, tc := range []struct {
+		name string
+		c    store.Conversation
+		want string
+	}{
+		{"unjoined public channel", store.Conversation{ID: "C1", Kind: store.KindChannel}, floor(30)},
+		{"joined public channel", store.Conversation{ID: "C2", Kind: store.KindChannel, Joined: true}, floor(365)},
+		{"left private channel", store.Conversation{ID: "G1", Kind: store.KindPrivate}, floor(365)},
+		{"direct message", store.Conversation{ID: "D1", Kind: store.KindDM, Joined: true}, floor(365)},
+	} {
+		assert.Equal(t, tc.want, block(s, tc.c, capped, true, false, "").HistoryFloorTS, tc.name)
+	}
 }

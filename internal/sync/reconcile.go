@@ -260,7 +260,7 @@ func (r *reconcile) clean(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	targets, err := r.c.store.ThreadTargets(ctx, r.c.login.TeamID(), r.conversation, r.c.historyFloor(), reconcileThreadLimit)
+	targets, err := r.c.store.ThreadTargets(ctx, r.c.login.TeamID(), r.conversation, r.c.memberFloor(), reconcileThreadLimit)
 	if err != nil {
 		return err
 	}

@@ -92,6 +92,7 @@ func (m *Manager) Put(ctx context.Context, in NewLogin) (PutResult, error) {
 		if old := r.Find(in.Name); old != nil {
 			l.Consent = old.Consent
 			l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryAnchorAt = old.SyncEnabled, old.UnjoinedRescanSeconds, old.HistoryAnchorAt
+			l.UnjoinedHistoryDays = old.UnjoinedHistoryDays
 			if in.HistoryDays == 0 {
 				l.HistoryDays = old.HistoryDays
 			}
@@ -126,25 +127,41 @@ func (m *Manager) Use(ctx context.Context, name string) (Summary, uint64, error)
 type SyncSettings struct {
 	UnjoinedRescan time.Duration
 	HistoryDays    int64
+	// UnjoinedHistoryDays sets the unjoined override; ClearUnjoinedHistoryDays
+	// removes it so unjoined channels inherit HistoryDays again.
+	UnjoinedHistoryDays      *int64
+	ClearUnjoinedHistoryDays bool
 }
 
 // SetSync turns synchronization of one login on or off and applies the
 // non-zero settings.
 func (m *Manager) SetSync(ctx context.Context, name string, enabled bool, set SyncSettings) (Summary, uint64, error) {
 	return m.change(ctx, name, func(_ *Registry, l *Login) error {
-		seconds, days := l.UnjoinedRescanSeconds, l.HistoryDays
+		seconds, days, unjoined := l.UnjoinedRescanSeconds, l.HistoryDays, l.UnjoinedHistoryDays
 		if set.UnjoinedRescan != 0 {
 			seconds = int64(set.UnjoinedRescan / time.Second)
 		}
 		if set.HistoryDays != 0 {
 			days = set.HistoryDays
 		}
-		if l.SyncEnabled == enabled && l.UnjoinedRescanSeconds == seconds && l.HistoryDays == days {
+		switch {
+		case set.ClearUnjoinedHistoryDays:
+			unjoined = nil
+		case set.UnjoinedHistoryDays != nil:
+			v := *set.UnjoinedHistoryDays
+			unjoined = &v
+		}
+		if l.SyncEnabled == enabled && l.UnjoinedRescanSeconds == seconds && l.HistoryDays == days &&
+			sameDays(l.UnjoinedHistoryDays, unjoined) {
 			return ErrNoChange
 		}
-		l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryDays = enabled, seconds, days
+		l.SyncEnabled, l.UnjoinedRescanSeconds, l.HistoryDays, l.UnjoinedHistoryDays = enabled, seconds, days, unjoined
 		return nil
 	})
+}
+
+func sameDays(a, b *int64) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 func (m *Manager) change(ctx context.Context, name string, fn func(*Registry, *Login) error) (Summary, uint64, error) {

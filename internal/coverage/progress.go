@@ -48,7 +48,7 @@ func Exhaust(ctx context.Context, db DB, team, conversation, reason string, now 
 		WHERE team_id = ? AND conversation_id = ?`, string(Partial), reason, now.UnixMilli(), team, conversation)
 }
 
-// Cap stops the history pass at the login's history floor: coverage reaches
+// Cap stops the history pass at the conversation's history floor: coverage reaches
 // the floor (a boundary, like a window's end) and the history is exhausted
 // as capped. The state is untouched; older messages exist on Slack.
 func Cap(ctx context.Context, db DB, team, conversation, floor string, now time.Time) error {

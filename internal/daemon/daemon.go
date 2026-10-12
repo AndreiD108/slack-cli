@@ -162,7 +162,7 @@ func Run(ctx context.Context, opts Options) error {
 		return reads.Scope{
 			Login: rt.Name(), UserID: rt.UserID(), TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
 			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
-			HistoryFloor: rt.HistoryFloor(),
+			History: rt.History(),
 		}
 	}
 	searcher := &search.Searcher{Reads: reader, Priority: priority, Log: opts.Log}
