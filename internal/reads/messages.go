@@ -2,6 +2,8 @@ package reads
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -24,12 +26,17 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	if q.Replies {
 		command = wire.CommandMessagesHistoryReplies
 	}
-	cur, err := cursor(q.Cursor, command, c.ID)
+	scope := c.ID
+	if q.Contains != "" {
+		sum := sha256.Sum256([]byte(q.Contains))
+		scope += "/contains:" + hex.EncodeToString(sum[:8])
+	}
+	cur, err := cursor(q.Cursor, command, scope)
 	if err != nil {
 		return wire.MessageList{}, err
 	}
 	rows, err := r.Store.History(ctx, s.TeamID, c.ID, store.HistoryFilter{
-		Since: q.Since, Until: q.Until, Before: cur.After, Limit: q.Limit + 1, Replies: q.Replies,
+		Since: q.Since, Until: q.Until, Contains: q.Contains, Before: cur.After, Limit: q.Limit + 1, Replies: q.Replies,
 	})
 	if err != nil {
 		return wire.MessageList{}, err
@@ -41,7 +48,7 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	}
 	if more {
 		out.NextCursor = wire.Cursor{
-			Command: command, Scope: c.ID, After: rows[len(rows)-1].TS,
+			Command: command, Scope: scope, After: rows[len(rows)-1].TS,
 			Dir: wire.CursorOlder,
 		}.Encode()
 	}
@@ -94,16 +101,19 @@ func (r *Reader) pendingThreads(ctx context.Context, s Scope, conversation strin
 }
 
 // repliesPending reports whether Slack has replies under parent that the
-// archive has not fetched: its latest_reply is past the replies checkpoint.
+// archive lacks: latest_reply is past the replies checkpoint and the stored
+// replies fall short of reply_count or latest_reply. A live reply can store
+// every reply before sync fetches the thread.
 func (r *Reader) repliesPending(ctx context.Context, s Scope, parent store.Message) (bool, error) {
 	if parent.LatestReply == "" {
 		return false, nil
 	}
 	fetched, _, err := r.Store.Checkpoint(ctx, s.TeamID, parent.Conversation, store.RepliesCheckpoint(parent.TS))
-	if err != nil {
+	if err != nil || store.CompareTS(parent.LatestReply, fetched) <= 0 {
 		return false, err
 	}
-	return store.CompareTS(parent.LatestReply, fetched) > 0, nil
+	count, newest, err := r.Store.StoredReplies(ctx, s.TeamID, parent.Conversation, parent.TS)
+	return count < parent.ReplyCount || store.CompareTS(parent.LatestReply, newest) > 0, err
 }
 
 // threadFreshness builds the thread block of parent: c's history block

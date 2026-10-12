@@ -28,12 +28,14 @@ const (
 
 // HistoryQuery selects top-level messages of one conversation, newest first;
 // Replies adds thread replies by their own ts. Since and Until are inclusive
-// Slack timestamps. Full asks for the full record (--full).
+// Slack timestamps. Contains is a literal, case-insensitive text filter.
+// Full asks for the full record (--full).
 type HistoryQuery struct {
 	Reference    slackref.Identity
 	Conversation string
 	Since        string
 	Until        string
+	Contains     string
 	Limit        int
 	Cursor       string
 	Full         bool
@@ -45,6 +47,7 @@ func (q HistoryQuery) Values() url.Values {
 	v := url.Values{"conversation": {q.Conversation}}
 	setNonEmpty(v, "since", q.Since)
 	setNonEmpty(v, "until", q.Until)
+	setNonEmpty(v, "contains", q.Contains)
 	setLimit(v, q.Limit)
 	setNonEmpty(v, "cursor", q.Cursor)
 	setFull(v, q.Full)
@@ -61,6 +64,9 @@ func ParseHistoryQuery(v url.Values) (HistoryQuery, error) {
 	q.Reference = parseReference(v)
 	var err error
 	if q.Conversation, err = required(v, "conversation", CommandMessagesHistory); err != nil {
+		return q, err
+	}
+	if q.Contains, err = parseContains(v, CommandMessagesHistory); err != nil {
 		return q, err
 	}
 	if q.Full, err = parseFull(v); err != nil {

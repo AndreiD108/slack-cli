@@ -42,7 +42,8 @@ func waitGeneralCurrent(t *testing.T, l *harness.Lane) string {
 	require.Eventually(t, func() bool {
 		err := db.QueryRowContext(t.Context(), `SELECT c.id FROM conversations c
 			JOIN coverage v ON v.team_id = c.team_id AND v.conversation_id = c.id
-			WHERE c.team_id = ? AND json_extract(c.raw, '$.is_general') = 1 AND v.state = 'current'`,
+			WHERE c.team_id = ? AND json_extract(c.raw, '$.is_general') = 1 AND v.state = 'current'
+				AND v.history_exhausted = 1`,
 			harness.TeamID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false
@@ -51,6 +52,24 @@ func waitGeneralCurrent(t *testing.T, l *harness.Lane) string {
 		return true
 	}, 5*time.Minute, time.Second, "the general channel never became current")
 	return id
+}
+
+// waitCurrent waits until conversation is current and its history is
+// exhausted, when reads stop carrying its freshness block.
+func waitCurrent(t *testing.T, l *harness.Lane, conversation string) {
+	t.Helper()
+	db := openArchive(t, l)
+	require.Eventually(t, func() bool {
+		var state string
+		var exhausted bool
+		err := db.QueryRowContext(t.Context(), `SELECT state, history_exhausted FROM coverage WHERE team_id = ? AND conversation_id = ?`,
+			harness.TeamID, conversation).Scan(&state, &exhausted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+		require.NoError(t, err)
+		return state == "current" && exhausted
+	}, 5*time.Minute, time.Second, "conversation %s never became current", conversation)
 }
 
 // Failed status reads leave the zero value so polling keeps waiting.

@@ -41,7 +41,7 @@ daemon. This skill is the map and the rules.
 
 | Goal | Commands | Fields to carry forward |
 |---|---|---|
-| Enumerate stored messages by author, date, type, or current membership | `messages list [filters]` | flat `items`, `next_cursor`, and `freshness` while scopes hydrate; no relevance cuts |
+| Enumerate stored messages by author, date, type, current membership, or literal text | `messages list [filters]`, `--contains <text>` | flat `items`, `next_cursor`, and `freshness` while scopes hydrate; no relevance cuts |
 | Find something said | `search <words> [filters]` | `results[].conversation`, message `ts` and `thread_ts`, `files[].id` |
 | Find an alert or a build notification | `search <words> --monitoring` | the same; `tiers` says which tiers were searched |
 | Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
@@ -70,6 +70,11 @@ archived, and retained left-private ones. It filters authors by id or exact name
 by the login's current stored state. Follow `next_cursor` with the same login and filters to
 enumerate matching messages, replies included. Pages read current state, not a frozen snapshot;
 finishing them proves only that you traversed stored data, not complete Slack history.
+
+To get every stored message containing a word or phrase, use `--contains <text>` on
+`messages list` or `messages history <id>`: a literal, case-insensitive match on the text and
+attachment titles, text, and fields, in normal order and paging. `search` ranks and trims; it
+does not return every match. Text is matched as stored mrkdwn, so `<@U123>` finds mentions of U123.
 
 Message records are compact. `messages list|history|get|around` and `threads replies` take `--full`
 for the full stored record (reaction members, file title and permalink). There is no raw Slack

@@ -53,6 +53,9 @@ URL selects its conversation, not a date bound; use --since and --until.
                      bounds, interleaved by ts; a reply carries thread_ts.
                      Use it to read a period of a conversation, such as a
                      week of a DM. It lists stored replies only.
+  --contains         literal text in any case, in text or attachment titles,
+                     text, and fields; &, <, > also match Slack's escapes.
+                     Every match in order; search ranks and trims.
 Reply: items, next_cursor (older messages remain; pass it as --cursor with
 the same arguments), freshness: the conversation's history while it
 hydrates, and with --replies a thread block (thread_ts, replies_pending
@@ -64,9 +67,13 @@ true) per thread on the page whose newer replies are not stored yet.` + urlHelp 
 	cmd.Flags().StringVar(&since, "since", "", "oldest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message to include: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().BoolVar(&q.Replies, "replies", false, "also list thread replies posted within the bounds")
+	cmd.Flags().StringVar(&q.Contains, "contains", "", "literal text to match, any case")
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, args []string) (any, error) {
+		if err := emptyContains(cmd, q.Contains); err != nil {
+			return nil, err
+		}
 		ref, err := readReference(cmd, args, true, false)
 		if err != nil {
 			return nil, err

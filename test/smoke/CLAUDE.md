@@ -52,7 +52,7 @@ monitoring_test.go  monitoring lane: run-id channel alert card; override on → 
 search_test.go      search lane: run-id channel thread + message with a run word; plain, --channel, --user, --since/--until, --mode, --all; no_match
 agepurge_test.go    age purge lane: 60-day floor, unjoined 0, consented purge; no unjoined or non-exempt old message left
 attachments_test.go attachment lane: link unfurl and quoted message read as summaries; --full reactions members; --full on search refused
-readiness_test.go   feed-connected versus globally reconciled waits; scoped general-channel readiness
+readiness_test.go   feed-connected versus globally reconciled waits; scoped general-channel and per-conversation current waits
 enumerate_test.go   reads lane helper: exact reply enumeration with author/date/type/current-membership filters
 reads_test.go       read lane: posted thread; ID/URL reads, conversations, members, history, get, replies with freshness
 repair_test.go      one restart: offline reply recovered, gaps repaired, repair legs served, search freshness restored

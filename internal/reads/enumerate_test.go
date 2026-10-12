@@ -108,6 +108,7 @@ func TestEnumerationCursorFencesAndNormalization(t *testing.T) {
 		func(q *wire.MessagesQuery, _ *Scope) { yes := true; q.Joined = &yes },
 		func(q *wire.MessagesQuery, _ *Scope) { q.Since = ts(1) },
 		func(q *wire.MessagesQuery, _ *Scope) { q.Until = ts(8) },
+		func(q *wire.MessagesQuery, _ *Scope) { q.Contains = "message" },
 		func(_ *wire.MessagesQuery, s *Scope) { s.Login = "b" },
 		func(_ *wire.MessagesQuery, s *Scope) { s.UserID = "U2" },
 		func(_ *wire.MessagesQuery, s *Scope) { s.TeamID = "T2" },

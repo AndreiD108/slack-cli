@@ -18,6 +18,7 @@ type MessagesQuery struct {
 	Users, Types []string
 	Joined       *bool
 	Since, Until string
+	Contains     string
 	Limit        int
 	Cursor       string
 	Full         bool
@@ -29,6 +30,7 @@ func (q MessagesQuery) Values() url.Values {
 	setBool(v, "joined", q.Joined)
 	setNonEmpty(v, "since", q.Since)
 	setNonEmpty(v, "until", q.Until)
+	setNonEmpty(v, "contains", q.Contains)
 	setNonEmpty(v, "cursor", q.Cursor)
 	setLimit(v, q.Limit)
 	setFull(v, q.Full)
@@ -41,6 +43,9 @@ var enumerationTS = regexp.MustCompile(`^[0-9]{10}\.[0-9]{6}$`)
 func ParseMessagesQuery(v url.Values) (MessagesQuery, error) {
 	q := MessagesQuery{Users: v["user"], Types: v["type"], Since: v.Get("since"), Until: v.Get("until"), Cursor: v.Get("cursor")}
 	var err error
+	if q.Contains, err = parseContains(v, CommandMessagesList); err != nil {
+		return q, err
+	}
 	if q.Joined, err = parseBool(v, "joined"); err != nil {
 		return q, err
 	}

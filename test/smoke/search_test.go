@@ -62,6 +62,7 @@ func testSearch(t *testing.T) {
 	parent := post(map[string]string{"text": "smoke search parent " + word})
 	reply := post(map[string]string{"thread_ts": parent, "text": "smoke search reply " + word})
 	single := post(map[string]string{"text": "smoke search single " + word})
+	waitCurrent(t, l, id)
 
 	var res wire.SearchResult
 	require.Eventually(t, func() bool {

@@ -60,6 +60,28 @@ func TestJoinedUnjoinedChannelKeepsItsCoverage(t *testing.T) {
 	assert.Equal(t, 61, e.messages("C2"))
 }
 
+func TestRejoinHydratesBeforeLeavingHydrating(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C2", Kind: "channel", Created: e.now.Add(-days(200)).Unix()})
+	e.postSpread("C2", testUser, 10, days(100), days(1))
+	e.run(2)
+	require.True(t, e.coverage("C2").HistoryExhausted)
+
+	e.ws.SetMember("C2", true)
+	missed := e.ago(time.Hour, 900)
+	e.ws.Post("C2", fakeslack.SimMessage{TS: missed, User: testUser})
+	c := e.crawl(1)
+	var first *coverage.Row
+	runSched(t, c.sched, func() bool {
+		if row := e.coverage("C2"); first == nil && e.conversation("C2").Joined && row.State != coverage.Hydrating {
+			first = &row
+		}
+		return first != nil && idle(c.sched)()
+	})
+	require.NotNil(t, first)
+	assert.LessOrEqual(t, first.OldestTS, missed, "hydration ends only after reading what was posted while unjoined")
+}
+
 func TestLeftPublicChannelReturnsToRescans(t *testing.T) {
 	e := newEnv(t)
 	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Kind: "channel", Member: true, Created: e.now.Add(-days(200)).Unix()})

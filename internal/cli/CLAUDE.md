@@ -45,9 +45,9 @@ content/                      conversations, members, messages, threads, reactio
   conversations_write.go      conversations open (--member, DM/group DM), join, leave
   helpers_test.go             CLI env over a temp registry, run and failure helpers
   members.go                  members list (filters, cursor), get, resolve
-  enumerate.go                messages list: exact archive enumeration, author/type/date/current-membership filters
-  enumerate_integration_test.go  (integration) multi-page enumeration, monitoring inclusion, intersected filters, cursor fencing
-  messages.go                 messages history (--since/--until/--replies), messages get, messages around, threads replies
+  enumerate.go                messages list: exact archive enumeration, author/type/date/current-membership/--contains filters
+  enumerate_integration_test.go  (integration) multi-page enumeration and --contains, monitoring inclusion, intersected filters, cursor fencing
+  messages.go                 messages history (--since/--until/--replies/--contains), messages get, messages around, threads replies
   messages_write.go           messages send, reply (--broadcast, --file/--file-title), edit, delete
   mutations_integration_test.go  (integration) every write through a real daemon: consent refusal, replay, restart sweep
   reference.go                shared read URL signature normalization and help

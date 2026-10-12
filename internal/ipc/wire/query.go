@@ -67,6 +67,16 @@ func queryError(key, value string) error {
 		"upgrade the CLI and daemon together, then rerun the command")
 }
 
+// parseContains reads the literal text filter; present but empty is usage.
+func parseContains(v url.Values, command string) (string, error) {
+	s := v.Get("contains")
+	if v.Has("contains") && s == "" {
+		return "", failure.New(failure.Usage, "--contains is empty",
+			fmt.Sprintf("pass --contains with the text to match, or rerun `slack-cli %s` without it", command))
+	}
+	return s, nil
+}
+
 func required(v url.Values, key, command string) (string, error) {
 	s := v.Get(key)
 	if s == "" {

@@ -58,7 +58,7 @@ journal_content.go          semantic message/attachment comparison; excludes der
 journal_identity_test.go    time ties, restart, scoped counts/cursor fences, purge/rebind and migration without invented history
 journal_test.go             semantic edits, reaction diffs, replay suppression, rollback, signals and permanent retention
 reactions_repo.go           snapshot reaction differences through individual add/remove transitions
-enumerate_repo.go           ListMessages: cross-conversation filters, ts/conversation keyset, replies included
+enumerate_repo.go           ListMessages: cross-conversation filters, --contains, ts/conversation keyset, replies included
 enumerate_repo_test.go      all-scope defaults, intersections, timestamp ties, tombstones, reply timestamps
 agepurge.go                 TeamTx.PurgeOlder: delete by cutoff with journal, chunks, rebuilds + vector reset; coverage clamp
 agepurge_select.go          Cutoffs, per-conversation cutoff and victim temp tables, thread-whole rule, threads kept
@@ -71,9 +71,11 @@ checkpoints_repo.go         SetCheckpoint / Checkpoint / Checkpoints (one kind, 
 coverage_signal.go          CoverageChanged broadcast after commits that change coverage state; Tx.MarkCoverage
 compact.go                  Size (file + WAL), Compact: VACUUM + WAL truncate (retried while busy) on the open archive under the write slot
 compact_test.go             Compact shrinks the archive after deletes, empties the WAL, keeps rows
+contains.go                 slack_contains SQL function (Unicode case fold, Slack escapes) and the --contains clause on text/attachments
+contains_test.go            literal %/_, case fold, escapes, attachment title/fields, replies, tombstones, keyset, intersections
 conversations_repo.go       Conversation(s) (filters, name/id paging), UpsertConversation (joined via SetMembership), members, memberless group DMs
 files_repo.go               FileShares: stored live messages sharing a file id, newest first, url_private_download
-history_repo.go             History (top-level or with replies, newest first), Replies (after ts), Around, NewestTS, Reactions, MessageFiles
+history_repo.go             History (top-level or replies, --contains), Replies, StoredReplies, Around, NewestTS, Reactions, MessageFiles
 history_repo_test.go        replies by their own ts in a window; Around per container, edges, tombstones
 membership.go               Kind, Tier, TierOf (only tier derivation: monitoring > unjoined > joined), UnjoinedPublic, SetMembership (only joined writer)
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change

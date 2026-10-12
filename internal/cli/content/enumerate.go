@@ -19,7 +19,10 @@ replies appear once. Unlike search, this has no relevance scores or cuts.
   --joined/--unjoined current stored membership of this login, not at post time
   --since/--until     inclusive Slack ts, RFC 3339, or YYYY-MM-DD (UTC;
                      --until covers the whole day)
-Different filters intersect. An ambiguous author name requires an id.
+  --contains         literal text in any case, in text or attachment titles,
+                     text, and fields; &, <, > also match Slack's escapes
+Different filters intersect. --contains returns every match in order;
+search ranks and trims. An ambiguous author name requires an id.
 Reply: items in newest-first order;
 next_cursor when more remain (pass with the same login and filters; limit
 and --full may change); freshness for each hydrating result conversation,
@@ -41,6 +44,7 @@ relevant passages use search.` + messageFields + command.ReadsHelp,
 	cmd.MarkFlagsMutuallyExclusive("joined", "unjoined")
 	cmd.Flags().StringVar(&since, "since", "", "oldest message: Slack ts, RFC 3339, or YYYY-MM-DD")
 	cmd.Flags().StringVar(&until, "until", "", "newest message: Slack ts, RFC 3339, or YYYY-MM-DD")
+	cmd.Flags().StringVar(&q.Contains, "contains", "", "literal text to match, any case")
 	command.ListFlags(cmd, &q.Limit, &q.Cursor, wire.DefaultHistoryLimit)
 	full := command.AcceptFull(cmd)
 	command.Finite(cmd, "messages", func(cmd *cobra.Command, _ []string) (any, error) {
@@ -48,6 +52,9 @@ relevant passages use search.` + messageFields + command.ReadsHelp,
 		if unjoined {
 			no := false
 			q.Joined = &no
+		}
+		if err := emptyContains(cmd, q.Contains); err != nil {
+			return nil, err
 		}
 		var err error
 		if q.Since, err = command.ParseTime(cmd, "since", since, false); err != nil {
@@ -62,4 +69,11 @@ relevant passages use search.` + messageFields + command.ReadsHelp,
 		return command.Fetch[wire.MessageList](cmd, deps.Daemon, wire.PathMessagesList, q.Values())
 	})
 	return cmd
+}
+
+func emptyContains(cmd *cobra.Command, contains string) error {
+	if cmd.Flags().Changed("contains") && contains == "" {
+		return command.UsageError(cmd, "--contains is empty; pass the text to match")
+	}
+	return nil
 }

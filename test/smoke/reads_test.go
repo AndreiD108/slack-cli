@@ -5,6 +5,7 @@ package smoke
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,13 @@ func testReadCommands(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(history.Items, isReply), "--replies: the reply is in a window that starts after its parent")
 	decodeDoc(t, l, &history, "messages", "history", general, "--since", reply)
 	assert.False(t, slices.ContainsFunc(history.Items, isReply), "plain history leaves the reply out")
+	needle := strings.ToUpper(l.RunID.Name("reply"))
+	decodeDoc(t, l, &history, "messages", "history", general, "--replies", "--contains", needle, "--limit", "5")
+	require.Len(t, history.Items, 1, "--contains: only the reply, any case")
+	assert.Equal(t, reply, history.Items[0].TS)
+	decodeDoc(t, l, &history, "messages", "list", "--contains", needle, "--limit", "5")
+	require.Len(t, history.Items, 1)
+	assert.Equal(t, reply, history.Items[0].TS)
 
 	var around wire.AroundReply
 	decodeDoc(t, l, &around, "messages", "around", general, reply)
@@ -143,6 +151,7 @@ func decodeDoc(t *testing.T, l *harness.Lane, out any, args ...string) {
 	t.Helper()
 	raw, err := json.Marshal(l.Doc(args...))
 	require.NoError(t, err)
+	reflect.ValueOf(out).Elem().SetZero()
 	require.NoError(t, json.Unmarshal(raw, out))
 }
 

@@ -55,4 +55,48 @@ func testEnumeration(t *testing.T, e *env, at func(int) string) {
 	r := e.run("messages", "list", "--cursor", first.NextCursor, "--type", "dm")
 	assert.Equal(t, 2, r.code)
 	assert.Empty(t, r.stdout)
+	testContains(t, e, at)
+}
+
+func testContains(t *testing.T, e *env, at func(int) string) {
+	t.Helper()
+	pages := func(args ...string) []string {
+		t.Helper()
+		var keys []string
+		cursor := ""
+		for range 10 {
+			run := append([]string{}, args...)
+			if cursor != "" {
+				run = append(run, "--cursor", cursor)
+			}
+			var page wire.MessageList
+			e.run(run...).decode(t, &page)
+			for _, m := range page.Items {
+				keys = append(keys, m.Conversation+"/"+m.TS)
+			}
+			if cursor = page.NextCursor; cursor == "" {
+				return keys
+			}
+		}
+		t.Fatal("cursor must end")
+		return nil
+	}
+	assert.Equal(t, []string{"D1/" + at(22), "C1/" + at(11), "C1/" + at(10)},
+		pages("messages", "list", "--contains", "REPLY", "--limit", "1"))
+	assert.Equal(t, []string{"D1/" + at(22), "C1/" + at(10)},
+		pages("messages", "list", "--contains", "reply", "--user", "name-U0SELF", "--limit", "1"))
+	assert.Equal(t, []string{"D1/" + at(22), "C1/" + at(11)},
+		pages("messages", "list", "--contains", "reply", "--since", at(11), "--limit", "1"))
+	assert.Equal(t, []string{"C1/" + at(11), "C1/" + at(10)},
+		pages("messages", "history", "C1", "--replies", "--contains", "reply", "--limit", "1"))
+	assert.Equal(t, []string{"C1/" + at(3), "C1/" + at(2), "C1/" + at(1)},
+		pages("messages", "history", "C1", "--contains", "<@U0SELF>", "--since", at(1), "--until", at(3), "--limit", "2"),
+		"mention markup is literal text")
+
+	var first wire.MessageList
+	e.run("messages", "history", "C1", "--contains", "hello", "--limit", "1").decode(t, &first)
+	require.NotEmpty(t, first.NextCursor)
+	r := e.run("messages", "history", "C1", "--contains", "hell", "--cursor", first.NextCursor)
+	assert.Equal(t, 2, r.code, "a changed filter cannot resume a page")
+	assert.Empty(t, r.stdout)
 }

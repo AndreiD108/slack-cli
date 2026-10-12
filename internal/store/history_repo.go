@@ -10,13 +10,15 @@ import (
 // HistoryFilter pages a conversation's top-level messages, newest first:
 // thread parents, plain messages, and replies also sent to the channel.
 // Replies adds every thread reply, selected by its own ts. Since and Until
-// are inclusive; Before excludes the boundary. Tombstones are left out.
+// are inclusive; Before excludes the boundary. Contains is a literal,
+// case-insensitive text filter. Tombstones are left out.
 type HistoryFilter struct {
-	Since   string
-	Until   string
-	Before  string
-	Limit   int
-	Replies bool
+	Since    string
+	Until    string
+	Before   string
+	Contains string
+	Limit    int
+	Replies  bool
 }
 
 // History returns one page of a conversation's top-level messages.
@@ -35,6 +37,7 @@ func (s *Store) History(ctx context.Context, team, conversation string, f Histor
 	if f.Before != "" {
 		q, args = q+" AND ts < ?", append(args, f.Before)
 	}
+	q, args = containsClause(q, args, "", f.Contains)
 	return s.messages(ctx, q+" ORDER BY ts DESC LIMIT ?", append(args, f.Limit)...)
 }
 
@@ -95,6 +98,19 @@ func (s *Store) NewestTS(ctx context.Context, team, conversation, threadTS strin
 		return "", fmt.Errorf("read newest message of %s: %w", conversation, err)
 	}
 	return ts, nil
+}
+
+// StoredReplies counts parent's stored, undeleted replies and returns the
+// newest; "" when none.
+func (s *Store) StoredReplies(ctx context.Context, team, conversation, parent string) (int, string, error) {
+	var count int
+	var newest string
+	if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(ts), '') FROM messages WHERE team_id = ?
+		AND conversation_id = ? AND thread_ts = ? AND ts <> thread_ts AND deleted = 0`,
+		team, conversation, parent).Scan(&count, &newest); err != nil {
+		return 0, "", fmt.Errorf("count replies of %s/%s: %w", conversation, parent, err)
+	}
+	return count, newest, nil
 }
 
 const messageListQuery = `SELECT ts, COALESCE(thread_ts, ''), COALESCE(user_id, ''), COALESCE(subtype, ''), text,

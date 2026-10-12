@@ -27,9 +27,9 @@ helpers_test.go      seeded bound store: users, channels, DM, group DM, messages
 members.go           list, get, resolve; member record (profile email/title/tz); id → name lookup
 around.go            messages around: anchor + nearest neighbours in its thread or the top level; thread or conversation freshness
 around_test.go       --replies page + pending thread blocks + cursor split; around containers, edges, one anchor, tombstone not_found
-messages.go          history (top-level, newest first; --replies + pending thread blocks), get (tombstone shown), thread replies, replies_pending
+messages.go          history (newest first; --replies + pending thread blocks; --contains in cursor scope), get (tombstone), thread replies, replies pending vs stored
 measure_test.go      (measure) per-field history bytes on an external archive copy; requires SLACK_CLI_MEASURE_TEAM
-messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering full vs compact
+messages_test.go     history paging/bounds, --contains and cursor fences, tombstone get, replies parent first + pending, all-stored not pending, full vs compact
 personal.go          saved list, reminders list (due only), sections list; SavedRecord, SectionRecord, last_read lookup
 personal_test.go     saved states/times/paging, foreign cursor, filters; resource freshness by refresh time; last_read
 reads.go             Reader, Scope (sync off, listings, history settings), conversation freshness (single and batch), paging

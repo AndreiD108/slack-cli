@@ -62,7 +62,7 @@ threads.go                    replies drain per thread target; not_in_channel on
 ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to the floor, rescans when due, not_member freeze, planner (last ring; none at 0)
 unjoined_integration_test.go  (integration) join, public leave, private leave observed by later runs; nothing refetched
-unjoined_test.go              join keeps coverage, leave→rescans, private freeze, rescan period, gating, preemption, flip fence, thread refusal
+unjoined_test.go              join keeps coverage, rejoin hydrates first, leave→rescans, private freeze, rescans, gating, preemption, flip fence
 users.go                      users.info for message authors missing locally, one per step; users.list listing (start time)
 ```
 <!-- END FILE TREE -->

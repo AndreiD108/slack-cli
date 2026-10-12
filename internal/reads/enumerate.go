@@ -39,7 +39,7 @@ func (r *Reader) ListMessages(ctx context.Context, s Scope, q wire.MessagesQuery
 		return out, err
 	}
 	rows, err := r.Store.ListMessages(ctx, s.TeamID, store.MessageFilter{
-		Users: q.Users, Kinds: kinds, Joined: q.Joined, Since: q.Since, Until: q.Until,
+		Users: q.Users, Kinds: kinds, Joined: q.Joined, Since: q.Since, Until: q.Until, Contains: q.Contains,
 		BeforeTS: cur.After, BeforeConversation: cur.ID, Limit: q.Limit + 1,
 	})
 	if err != nil {

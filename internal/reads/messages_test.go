@@ -15,13 +15,14 @@ import (
 func msgTS(m wire.Message) string { return m.TS }
 
 // threaded adds to the seed: a thread on ts(8) with replies ts(9), ts(10)
-// (also sent to the channel), ts(11); ts(7) deleted.
+// (also sent to the channel), ts(11), and a fourth reply Slack counts that
+// is not stored; ts(7) deleted.
 func threaded(t *testing.T) (*Reader, Scope) {
 	t.Helper()
 	r, s := seeded(t)
 	write(t, r.Store, func(tx *store.TeamTx) error {
 		msgs := []store.Message{
-			{Conversation: "C1", TS: ts(8), ThreadTS: ts(8), User: "U2", Text: "message 8", ReplyCount: 3, LatestReply: ts(11)},
+			{Conversation: "C1", TS: ts(8), ThreadTS: ts(8), User: "U2", Text: "message 8", ReplyCount: 4, LatestReply: ts(11)},
 			{Conversation: "C1", TS: ts(9), ThreadTS: ts(8), User: "U1", Text: "reply 9"},
 			{Conversation: "C1", TS: ts(10), ThreadTS: ts(8), User: "U1", Subtype: "thread_broadcast", Text: "reply 10"},
 			{Conversation: "C1", TS: ts(11), ThreadTS: ts(8), User: "U2", Text: "reply 11"},
@@ -72,6 +73,39 @@ func TestHistoryNewestFirstPagedAndBounded(t *testing.T) {
 	f := failure.From(err)
 	assert.Equal(t, failure.NotFound, f.Class)
 	assert.Contains(t, f.NextStep, "conversations resolve general")
+}
+
+func TestHistoryContainsPagesMatchesAndFencesCursor(t *testing.T) {
+	r, s := threaded(t)
+	ctx := t.Context()
+	var paged []string
+	q := wire.HistoryQuery{Conversation: "C1", Contains: "REPLY", Replies: true, Limit: 1}
+	for range 5 {
+		page, err := r.History(ctx, s, q)
+		require.NoError(t, err)
+		paged = append(paged, ids(page.Items, msgTS)...)
+		if page.NextCursor == "" {
+			break
+		}
+		q.Cursor = page.NextCursor
+	}
+	assert.Equal(t, []string{ts(11), ts(10), ts(9)}, paged)
+
+	top, err := r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Contains: "reply", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, []string{ts(10)}, ids(top.Items, msgTS), "without --replies only the broadcast reply")
+
+	first, err := r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Contains: "reply", Replies: true, Limit: 1})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.NextCursor)
+	for _, contains := range []string{"", "repl", "Reply"} {
+		_, err = r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Contains: contains, Replies: true, Limit: 1, Cursor: first.NextCursor})
+		assert.Equal(t, failure.Usage, failure.From(err).Class, "a cursor is refused under --contains %q", contains)
+	}
+	plain, err := r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Replies: true, Limit: 1})
+	require.NoError(t, err)
+	_, err = r.History(ctx, s, wire.HistoryQuery{Conversation: "C1", Contains: "reply", Replies: true, Limit: 1, Cursor: plain.NextCursor})
+	assert.Equal(t, failure.Usage, failure.From(err).Class, "an unfiltered cursor is refused under --contains")
 }
 
 func TestMessageGetShowsTombstone(t *testing.T) {
@@ -125,6 +159,34 @@ func TestRepliesParentFirstThenPaged(t *testing.T) {
 	done, err := r.Replies(ctx, s, wire.RepliesQuery{Conversation: "C1", ThreadTS: ts(8), Limit: 10})
 	require.NoError(t, err)
 	assert.False(t, done.Freshness[0].RepliesPending, "fetched up to latest_reply")
+}
+
+func TestRepliesNotPendingWhenEveryReplyIsStored(t *testing.T) {
+	r, s := seeded(t)
+	write(t, r.Store, func(tx *store.TeamTx) error {
+		for _, m := range []store.Message{
+			{Conversation: "C1", TS: ts(8), ThreadTS: ts(8), User: "U2", Text: "parent", ReplyCount: 1, LatestReply: ts(9)},
+			{Conversation: "C1", TS: ts(9), ThreadTS: ts(8), User: "U1", Text: "live reply"},
+		} {
+			if _, err := tx.WriteMessage(m, nil, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	got, err := r.Replies(t.Context(), s, wire.RepliesQuery{Conversation: "C1", ThreadTS: ts(8), Limit: 10})
+	require.NoError(t, err)
+	for _, f := range got.Freshness {
+		assert.False(t, f.RepliesPending, "a live reply stored before the thread fetch: %+v", f)
+	}
+	write(t, r.Store, func(tx *store.TeamTx) error {
+		_, err := tx.SetThreadState("C1", ts(8), 2, ts(10))
+		return err
+	})
+	got, err = r.Replies(t.Context(), s, wire.RepliesQuery{Conversation: "C1", ThreadTS: ts(8), Limit: 10})
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Freshness)
+	assert.True(t, got.Freshness[0].RepliesPending, "Slack's newer reply is not stored")
 }
 
 func TestMessageRecordRendering(t *testing.T) {

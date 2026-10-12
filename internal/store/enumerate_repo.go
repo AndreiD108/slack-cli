@@ -8,11 +8,13 @@ import (
 
 // MessageFilter selects undeleted messages across conversations, including replies.
 // Bounds are inclusive. BeforeTS and BeforeConversation form an exclusive key.
+// Contains is a literal, case-insensitive text filter.
 type MessageFilter struct {
 	Users                        []string
 	Kinds                        []Kind
 	Joined                       *bool
 	Since, Until                 string
+	Contains                     string
 	BeforeTS, BeforeConversation string
 	Limit                        int
 }
@@ -43,6 +45,7 @@ func (s *Store) ListMessages(ctx context.Context, team string, f MessageFilter) 
 	if f.BeforeTS != "" {
 		q, args = q+" AND (m.ts, m.conversation_id) < (?, ?)", append(args, f.BeforeTS, f.BeforeConversation)
 	}
+	q, args = containsClause(q, args, "m.", f.Contains)
 	q += " ORDER BY m.ts DESC, m.conversation_id DESC LIMIT ?"
 	rows, err := s.reader.QueryContext(ctx, q, append(args, f.Limit)...)
 	if err != nil {

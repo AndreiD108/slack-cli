@@ -174,6 +174,7 @@ func (h *history) memberStep(ctx context.Context, row coverage.Row, cur cursor) 
 		}); err != nil {
 			return false, err
 		}
+		row.HistoryExhausted = false // BeginPass cleared it; a join keeps the flag of its unjoined pass
 	}
 	if first := h.segs[0].bottom; cur.Paged || row.HistoryExhausted || first != "" && cur.Floor != "" && cur.Floor <= first {
 		return false, h.finishHydration(ctx, cur)
