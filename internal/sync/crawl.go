@@ -121,7 +121,7 @@ func (c *crawl) planAll(ctx context.Context) ([]Unit, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, _ := tiers(rows)
+	t, _ := tiers(rows, c.historyFloor())
 	units = append(units, c.planHistory(rows)...)
 	if group, err := c.nextGroup(ctx); err != nil {
 		return nil, err
@@ -192,6 +192,7 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		activity string
 	}
 	var out []planned
+	floor := c.historyFloor()
 	for i := range rows {
 		r := &rows[i]
 		if !r.Joined || r.State == coverage.Partial {
@@ -199,7 +200,7 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		}
 		class := ClassWindow
 		if r.State != coverage.Hydrating {
-			if r.HistoryExhausted && !c.capRaised(&r.Row) {
+			if historyDone(&r.Row, floor) {
 				continue
 			}
 			class = ClassFull
@@ -286,7 +287,11 @@ func (c *crawl) addMissing(ids []string) {
 // historyFloor is the login's history floor as a Slack timestamp; "" when
 // the login has none.
 func (c *crawl) historyFloor() string {
-	floor := c.login.HistoryFloor()
+	return floorTS(c.login.HistoryFloor())
+}
+
+// floorTS is a history floor as a Slack timestamp; "" for none.
+func floorTS(floor time.Time) string {
 	if floor.IsZero() {
 		return ""
 	}
@@ -295,9 +300,15 @@ func (c *crawl) historyFloor() string {
 
 // capRaised reports whether a capped conversation's floor moved older than
 // where it stopped, so its history pass has more to fetch.
-func (c *crawl) capRaised(r *coverage.Row) bool {
-	floor := c.historyFloor()
+func capRaised(r *coverage.Row, floor string) bool {
 	return r.HistoryCapped && floor != "" && r.OldestTS > floor
+}
+
+// historyDone reports whether a conversation's history reaches what floor
+// asks for: Slack returned nothing older, or it stopped at floor. The
+// planner and the tier counts share it.
+func historyDone(r *coverage.Row, floor string) bool {
+	return r.HistoryExhausted && !capRaised(r, floor)
 }
 
 // planLimitReason is coverage.ReasonPlanLimit when exhausted history may be

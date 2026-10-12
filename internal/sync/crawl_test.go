@@ -10,7 +10,6 @@ import (
 
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
-	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
@@ -238,29 +237,4 @@ func TestMissingAuthorsResolvedOnce(t *testing.T) {
 	assert.Equal(t, map[string]int{"U9": 1, "U404": 1}, asked)
 	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM users WHERE id = 'U9'"))
 	assert.Equal(t, 0, e.count("SELECT COUNT(*) FROM users WHERE id = 'U404'"))
-}
-
-func TestTiersCountMemberStagesAndPartial(t *testing.T) {
-	row := func(kind string, joined bool, state coverage.State, exhausted bool, oldest, reason string) coverage.Listed {
-		return coverage.Listed{
-			Row:  coverage.Row{State: state, HistoryExhausted: exhausted, OldestTS: oldest, Reason: reason},
-			Kind: kind, Joined: joined,
-		}
-	}
-	tiers, oldest := tiers([]coverage.Listed{
-		row("channel", true, coverage.Hydrating, false, "", ""),
-		row("dm", true, coverage.Stale, false, "1700000300.000000", ""),
-		row("private", true, coverage.Stale, true, "1700000100.000000", ""),
-		row("channel", true, coverage.Partial, true, "1700000200.000000", coverage.ReasonPlanLimit),
-		row("channel", false, coverage.Stale, false, "", ""),
-		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotMember),
-		row("private", false, coverage.Partial, false, "", "left_private"),
-	})
-	assert.Equal(t, 1, tiers.Window.Remaining)
-	assert.Equal(t, 3, tiers.Window.Done)
-	assert.Equal(t, 2, tiers.Full.Remaining)
-	assert.Equal(t, 2, tiers.Full.Done)
-	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1}, tiers.Unjoined)
-	assert.Equal(t, map[string]int{coverage.ReasonPlanLimit: 1, "left_private": 1}, tiers.Partial)
-	assert.Equal(t, "1700000100.000000", oldest)
 }

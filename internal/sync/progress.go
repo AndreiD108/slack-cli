@@ -159,9 +159,14 @@ func statusAttrs(l wire.SyncLogin) []any {
 	return attrs
 }
 
-// tierGroup is one tier's done and remaining, its ETA when known, then extra.
+// tierGroup is one tier's done (split when some stopped at the floor) and
+// remaining, its ETA when known, then extra.
 func tierGroup(name string, p wire.SyncProgress, extra ...any) slog.Attr {
-	args := []any{"done", p.Done, "remaining", p.Remaining}
+	args := []any{"done", p.Done}
+	if p.Capped > 0 {
+		args = append(args, "exhausted", p.Exhausted, "capped", p.Capped)
+	}
+	args = append(args, "remaining", p.Remaining)
 	if p.ETASeconds > 0 {
 		args = append(args, "eta", (time.Duration(p.ETASeconds) * time.Second).String())
 	}

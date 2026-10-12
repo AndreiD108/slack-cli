@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	stdsync "sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ type testLogin struct {
 	client     *slackapi.Client
 	generation uint64
 	rescan     time.Duration
+	floorMu    stdsync.Mutex // guards floor against setFloor while a syncer runs
 	floor      time.Time
 }
 
@@ -42,7 +44,17 @@ func (l *testLogin) UnjoinedRescan() time.Duration {
 	return l.rescan
 }
 
-func (l *testLogin) HistoryFloor() time.Time { return l.floor }
+func (l *testLogin) HistoryFloor() time.Time {
+	l.floorMu.Lock()
+	defer l.floorMu.Unlock()
+	return l.floor
+}
+
+func (l *testLogin) setFloor(floor time.Time) {
+	l.floorMu.Lock()
+	defer l.floorMu.Unlock()
+	l.floor = floor
+}
 
 func (l *testLogin) Scope() store.Scope {
 	return store.Scope{TeamID: testTeam, Generation: l.generation}

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
@@ -50,6 +51,35 @@ func TestRatesDoneGoingBackAnchorsAgain(t *testing.T) {
 	fullAt(&r, t0, 50, 10)
 	assert.Zero(t, fullAt(&r, t0.Add(time.Hour), 40, 20).ETASeconds)
 	assert.Equal(t, int64(3600), fullAt(&r, t0.Add(2*time.Hour), 60, 20).ETASeconds)
+}
+
+func TestRatesRaisedFloorAnchorsTheFullTierAgain(t *testing.T) {
+	var r rates
+	t0 := time.Unix(1_800_000_000, 0)
+	const floor, raised = "1700000000.000000", "1690000000.000000"
+	rows := make([]coverage.Listed, 4)
+	for i := range rows {
+		rows[i] = coverage.Listed{Row: coverage.Row{State: coverage.Stale}, Kind: "channel", Joined: true}
+	}
+	capAt := func(i int, oldest string) {
+		rows[i].HistoryExhausted, rows[i].HistoryCapped, rows[i].OldestTS = true, true, oldest
+	}
+	observe := func(now time.Time, floor string) wire.SyncProgress {
+		l := wire.SyncLogin{State: wire.SyncSyncing}
+		l.Tiers, _ = tiers(rows, floor)
+		r.fill(now, &l)
+		return l.Tiers.Full
+	}
+	capAt(0, floor)
+	observe(t0, floor)
+	capAt(1, floor)
+	require.Equal(t, int64(2*3600), observe(t0.Add(time.Hour), floor).ETASeconds, "1 an hour, 2 left")
+
+	p := observe(t0.Add(2*time.Hour), raised)
+	assert.Equal(t, wire.SyncProgress{Remaining: 4}, p, "both capped rows pending again; no ETA from the old anchor")
+	capAt(0, raised)
+	assert.Equal(t, int64(3*1800), observe(t0.Add(2*time.Hour+30*time.Minute), raised).ETASeconds,
+		"rated from the raise: 1 in 30 minutes, 3 left")
 }
 
 func TestRatesRepairAnchorDropsWithTheTier(t *testing.T) {

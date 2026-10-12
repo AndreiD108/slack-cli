@@ -15,11 +15,11 @@ func TestRenderProse(t *testing.T) {
 		{
 			Login: "acme", Workspace: "acme.slack.com", TeamID: "T0123", State: wire.SyncSyncing, Phase: "repair",
 			Tiers: wire.SyncTiers{
-				Window: wire.SyncProgress{Done: 64}, Full: wire.SyncProgress{Done: 40, Remaining: 24},
+				Window: wire.SyncProgress{Done: 64}, Full: wire.SyncProgress{Done: 40, Exhausted: 30, Capped: 10, Remaining: 24},
 				Partial: map[string]int{"plan_limit": 3, "left_private": 1},
 				Repair:  &wire.SyncProgress{Done: 6, Remaining: 58},
 				Unjoined: wire.SyncUnjoined{
-					History: wire.SyncProgress{Done: 40, Remaining: 2}, NotMember: 5, RescanEvery: "24h",
+					History: wire.SyncProgress{Done: 40, Exhausted: 40, Remaining: 2}, NotMember: 5, RescanEvery: "24h",
 					OldestRescanAt: "2026-10-09T01:00:00Z",
 				},
 			},
@@ -51,7 +51,7 @@ func TestRenderProse(t *testing.T) {
 	assert.Equal(t, `acme (acme.slack.com, T0123): syncing, phase repair.
 Feed live since 2026-10-10T00:30:00Z: 60 conversations current, 4 reconciling.
 Window (latest 30 days): 64 done, 0 remaining.
-Full history: 40 done, 24 remaining; frozen: 1 left_private, 3 plan_limit.
+Full history: 40 done (30 to the oldest message, 10 to the history floor), 24 remaining; frozen: 1 left_private, 3 plan_limit.
 Repair after a feed outage: 6 of 64 conversations re-read.
 Unjoined public channels: 40 done, 2 remaining, 5 not readable as a non-member; rescanned every 24h, oldest rescan 2026-10-09T01:00:00Z.
 250000 messages stored, oldest 2025-06-01; 60 days of history (floor 2025-08-10).

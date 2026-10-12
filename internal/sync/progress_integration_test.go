@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -131,4 +132,59 @@ func TestProgressRatesDuringACrawl(t *testing.T) {
 	last := ls[len(ls)-1]
 	assert.NotContains(t, last, ".eta=")
 	assert.NotContains(t, last, "messages_per_minute")
+}
+
+// TestProgressFullPendingAfterTheFloorMovesOlder raises the history floor
+// of an idle crawl whose conversation stopped at the old floor: a later
+// progress line counts the full tier pending again, and the last one counts
+// it done, capped at the new floor.
+func TestProgressFullPendingAfterTheFloorMovesOlder(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddUser("U2")
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true, Created: e.now.Add(-days(400)).Unix()})
+	e.postSpread("C1", "U2", 50, days(29), 0)
+	e.postSpread("C1", "U2", 300, days(400), days(31))
+
+	var buf bytes.Buffer
+	var mu stdsync.Mutex
+	log := slog.New(slog.NewTextHandler(&lockedBuf{buf: &buf, mu: &mu}, nil))
+	e.login = newLogin(e.srv.URL, time.Millisecond)
+	e.login.setFloor(e.now.Add(-days(60)))
+	settle := time.Duration(0)
+	s := NewSyncer(SyncerOptions{Store: e.store, Log: log, PhaseSettle: &settle})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.run(ctx, e.login) }()
+	lines := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []string
+		for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			if strings.Contains(l, `msg="sync progress"`) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	const capped = "full.done=1 full.exhausted=0 full.capped=1 full.remaining=0"
+	idleCapped := func(from int) func() bool {
+		return func() bool {
+			ls := lines()
+			return len(ls) > from && strings.Contains(ls[len(ls)-1], "state=idle ") && strings.Contains(ls[len(ls)-1], capped)
+		}
+	}
+	require.Eventually(t, idleCapped(0), 30*time.Second, 5*time.Millisecond)
+	raised := len(lines())
+
+	e.login.setFloor(e.now.Add(-days(120)))
+	s.Replan()
+	require.Eventually(t, idleCapped(raised), 30*time.Second, 5*time.Millisecond)
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+
+	after := lines()[raised:]
+	pending := slices.ContainsFunc(after, func(l string) bool {
+		return strings.Contains(l, "state=syncing ") && strings.Contains(l, "full.done=0 full.remaining=1")
+	})
+	assert.True(t, pending, "no line with the full tier pending after the raise in:\n%s", strings.Join(after, "\n"))
 }

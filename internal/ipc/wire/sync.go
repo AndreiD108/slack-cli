@@ -40,7 +40,8 @@ type SyncLogin struct {
 	OldestTS string `json:"oldest_ts,omitempty"`
 	// HistoryDays and HistoryFloorTS bound the first crawl: history passes
 	// stop at the floor (a Slack timestamp), fixed at the first login minus
-	// HistoryDays. Conversations stopped there count as full done.
+	// HistoryDays. Conversations stopped there count as done (capped) until
+	// the floor moves older.
 	HistoryDays    int64          `json:"history_days"`
 	HistoryFloorTS string         `json:"history_floor_ts,omitempty"`
 	PaceIntervalMS int64          `json:"pace_interval_ms"`
@@ -53,7 +54,8 @@ type SyncTiers struct {
 	// those still hydrating.
 	Window SyncProgress `json:"window"`
 	// Full: member conversations stored back to the oldest message Slack
-	// returns (partial ones included), and those still going back.
+	// returns or to the history floor (partial ones included), and those
+	// still going back.
 	Full SyncProgress `json:"full"`
 	// Partial: member conversations whose coverage is frozen, by reason.
 	Partial map[string]int `json:"partial,omitempty"`
@@ -68,8 +70,8 @@ type SyncTiers struct {
 // SyncUnjoined is the progress of unjoined public channels, which get no
 // live updates: periodic rescans refresh them.
 type SyncUnjoined struct {
-	// History: channels stored back to the oldest message Slack returns, and
-	// those still going back.
+	// History: channels stored back to the oldest message Slack returns or to
+	// the history floor, and those still going back.
 	History SyncProgress `json:"history"`
 	// NotMember: channels whose history Slack refuses to a non-member; only
 	// their name, topic, and purpose are stored.
@@ -107,7 +109,12 @@ type SyncFeed struct {
 
 // SyncProgress is done and remaining conversations of one stage.
 type SyncProgress struct {
-	Done      int `json:"done"`
+	Done int `json:"done"`
+	// Exhausted and Capped split Done for a history stage: stored back to
+	// the oldest message Slack returns, and stopped at the history floor
+	// with older messages left on Slack. Zero elsewhere.
+	Exhausted int `json:"exhausted,omitempty"`
+	Capped    int `json:"capped,omitempty"`
 	Remaining int `json:"remaining"`
 	// RatePerHour and ETASeconds: conversations finished per hour since the
 	// stage started in this daemon run, and the time left at that rate.

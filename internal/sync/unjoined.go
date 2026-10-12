@@ -105,6 +105,7 @@ func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
 	}
 	var out []planned
 	var wake time.Time
+	floor := c.historyFloor()
 	for i := range rows {
 		r := &rows[i]
 		if r.Joined || r.Kind != string(store.KindChannel) {
@@ -113,7 +114,7 @@ func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
 		if r.State == coverage.Partial && r.Reason != coverage.ReasonPlanLimit {
 			continue
 		}
-		if r.NewestTS != "" && r.HistoryExhausted && !c.capRaised(&r.Row) {
+		if r.NewestTS != "" && historyDone(&r.Row, floor) {
 			at, due := c.rescanDue(r.LastRescanAt, r.Archived)
 			if !due {
 				if !at.IsZero() && (wake.IsZero() || at.Before(wake)) {

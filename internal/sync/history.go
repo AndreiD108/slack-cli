@@ -115,7 +115,7 @@ func (h *history) step(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	h.joined = conv.Joined
-	if h.c.capRaised(&row) {
+	if capRaised(&row, h.c.historyFloor()) {
 		return false, h.commit(ctx, nil, func(tx *store.TeamTx) error {
 			tx.MarkCoverage()
 			return coverage.Reopen(ctx, tx.SQL(), team, h.conversation, tx.Now())

@@ -110,7 +110,7 @@ func (s *Syncer) run(ctx context.Context, login Login) error {
 		}
 		l := wire.SyncLogin{Login: login.Name(), Workspace: login.Workspace(), TeamID: login.TeamID()}
 		l.State, l.Phase = stateOf(running(c, f, &l))
-		if err := s.counts(ctx, login.TeamID(), &l); err != nil {
+		if err := s.counts(ctx, login.TeamID(), floorTS(login.HistoryFloor()), &l); err != nil {
 			return l, err
 		}
 		c.rates.fill(c.now(), &l)

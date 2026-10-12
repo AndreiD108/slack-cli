@@ -3,6 +3,7 @@ package sync
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,12 +51,12 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 	}
 	b.WriteString("\n")
 	t := l.Tiers
-	row(b, "window", tier(t.Window, ""))
+	row(b, "window", tier(t.Window))
 	if t.Repair != nil {
-		row(b, "repair", tier(*t.Repair, ""))
+		row(b, "repair", tier(*t.Repair))
 	}
 	row(b, "full", tier(t.Full, frozen(t.Partial)))
-	unjoined := tier(t.Unjoined.History, "")
+	unjoined := tier(t.Unjoined.History)
 	if t.Unjoined.History.Remaining == 0 {
 		if next, ok := nextRescan(t.Unjoined, now); ok {
 			unjoined += ", " + next
@@ -76,9 +77,10 @@ func row(b *strings.Builder, label, text string) {
 	fmt.Fprintf(b, "  %-10s%s\n", label, text)
 }
 
-// tier is a tier's row: done, left, and the ETA while pending; note follows
-// the first part.
-func tier(p wire.SyncProgress, note string) string {
+// tier is a tier's row: done, left, and the ETA while pending; notes, the
+// conversations stopped at the floor first, follow the first part in one
+// parenthesis.
+func tier(p wire.SyncProgress, notes ...string) string {
 	var parts []string
 	if p.Done > 0 || p.Remaining == 0 {
 		parts = append(parts, fmt.Sprintf("%d done", p.Done))
@@ -86,7 +88,12 @@ func tier(p wire.SyncProgress, note string) string {
 	if p.Remaining > 0 {
 		parts = append(parts, fmt.Sprintf("%d left", p.Remaining))
 	}
-	parts[0] += note
+	if p.Capped > 0 {
+		notes = append([]string{fmt.Sprintf("%d at floor", p.Capped)}, notes...)
+	}
+	if notes = slices.DeleteFunc(notes, func(n string) bool { return n == "" }); len(notes) > 0 {
+		parts[0] += " (" + strings.Join(notes, "; ") + ")"
+	}
 	if p.Remaining > 0 && p.ETASeconds > 0 {
 		parts = append(parts, estimate(time.Duration(p.ETASeconds)*time.Second))
 	}
@@ -106,13 +113,13 @@ func frozen(partial map[string]int) string {
 	}
 	sort.Strings(reasons)
 	if len(reasons) == 1 {
-		return fmt.Sprintf(" (%d frozen: %s)", total, reasons[0])
+		return fmt.Sprintf("%d frozen: %s", total, reasons[0])
 	}
 	parts := make([]string, len(reasons))
 	for i, r := range reasons {
 		parts[i] = fmt.Sprintf("%d %s", partial[r], r)
 	}
-	return fmt.Sprintf(" (%d frozen: %s)", total, strings.Join(parts, ", "))
+	return fmt.Sprintf("%d frozen: %s", total, strings.Join(parts, ", "))
 }
 
 // nextRescan says when the oldest-read unjoined channel is read again.

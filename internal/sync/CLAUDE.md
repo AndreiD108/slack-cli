@@ -15,7 +15,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 bootstrap.go                  auth.test, userBoot plan, client.counts, conversations listing (membership), users listing
-crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, planners, historyFloor/capRaised, live flag, rates (reset per plan)
+crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, planners, historyDone/capRaised (shared with status), live flag, rates
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
@@ -38,10 +38,10 @@ membership_test.go            relist after the feed goes live, group DM members 
 personal.go                   personal units: hourly refresh; drafts every 30 s at bootstrap priority, transient errors retry
 personal_test.go              first/stale/live/age refreshes; draft poll timing, history priority and transient retries
 progress.go                   `sync progress` log lines per login: on a settled phase change and every 5 min while pending; statusAttrs (ETA, msg rate)
-progress_integration_test.go  (integration) first crawl over fakeslack: a line per phase, idle last; window ETA and message rate while pending
+progress_integration_test.go  (integration) first crawl: a line per phase, idle last; window ETA and msg rate; full pending after a floor raise
 progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs
 rates.go                      per-login rates for this run: tier ETA from the first pending observation, 60 s message ring (wrote, fill, planned)
-rates_test.go                 anchor, no ETA until done moves, cumulative rate, planner resets finished tiers, keeps preempted ones, ring window
+rates_test.go                 anchor, no ETA until done moves, cumulative rate, floor raise re-anchors, planner resets finished tiers, ring window
 reconcile.go                  reconcile unit: history from gap start, writePage/absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
@@ -51,7 +51,8 @@ priority_test.go              paused schedulers process completions, resume plan
 scheduler.go                  priority classes, bounded steps, foreground pause, backoff, re-plan and phase updates
 scheduler_test.go             class order, preemption at page boundary, re-plan on change, worker cap, backoff, keep/drop, failure log, phase hook
 service.go                    Syncer: crawl + feed + progress log per login, feed_down/feed_stopped on the bus, ReadState, Replan, DropFeed, FeedFrames
-status.go                     Status: per-login wire.SyncLogin; running (feed, last error), stateOf, counts (tiers, repair, freshness, messages), rates
+status.go                     Status: per-login wire.SyncLogin; running, stateOf, counts (tiers vs current floor, repair, freshness, messages), rates
+status_test.go                tier counts, capped rows judged against the current floor, raise → pending → re-capped, planner agreement
 threads.go                    replies drain per thread target; not_in_channel on unjoined freezes
 ts.go                         slackTS (second precision), tsSeconds
 unjoined.go                   unjoined passes: first read back to start, rescans when due, not_member freeze, planner

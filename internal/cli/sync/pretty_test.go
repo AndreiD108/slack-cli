@@ -30,9 +30,9 @@ func TestRenderPretty(t *testing.T) {
 			Tiers: wire.SyncTiers{
 				Window:   wire.SyncProgress{Done: 23, Remaining: 7, RatePerHour: 300, ETASeconds: 40},
 				Repair:   &wire.SyncProgress{Done: 12, Remaining: 18, RatePerHour: 380, ETASeconds: 2700},
-				Full:     wire.SyncProgress{Done: 30},
+				Full:     wire.SyncProgress{Done: 30, Exhausted: 18, Capped: 12},
 				Partial:  map[string]int{"left_private": 3},
-				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Remaining: 2}, RescanEvery: "24h"},
+				Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Exhausted: 35, Capped: 5, Remaining: 2}, RescanEvery: "24h"},
 			},
 			Feed:     wire.SyncFeed{State: wire.FeedLive, Since: "2026-10-10T08:05:00Z", Reconciling: 4},
 			Messages: 52000, MessagesPerMinute: new(int64(0)),
@@ -40,7 +40,7 @@ func TestRenderPretty(t *testing.T) {
 		{
 			Login: "quiet", State: wire.SyncIdle,
 			Tiers: wire.SyncTiers{
-				Window: wire.SyncProgress{Done: 12}, Full: wire.SyncProgress{Done: 12},
+				Window: wire.SyncProgress{Done: 12}, Full: wire.SyncProgress{Done: 12, Exhausted: 12},
 				Partial: map[string]int{"plan_limit": 2, "left_private": 1},
 				Unjoined: wire.SyncUnjoined{
 					History: wire.SyncProgress{Done: 30}, RescanEvery: "24h", OldestRescanAt: "2026-10-09T11:40:00Z",
@@ -70,8 +70,8 @@ func TestRenderPretty(t *testing.T) {
 acme  syncing, phase repair, feed live since 11:05, reconciling 4
   window    23 done, 7 left, under a minute
   repair    12 done, 18 left, ~45m
-  full      30 done (3 frozen: left_private)
-  unjoined  40 done, 2 left
+  full      30 done (12 at floor; 3 frozen: left_private)
+  unjoined  40 done (5 at floor), 2 left
   messages  52000, ~0/min
 
 quiet  idle, feed down since 11:59

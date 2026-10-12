@@ -85,7 +85,13 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 	}
 }
 
+// progress is a stage's done and remaining; a history stage with
+// conversations stopped at the floor splits done by where each stopped.
 func progress(p wire.SyncProgress) string {
+	if p.Capped > 0 {
+		return fmt.Sprintf("%d done (%d to the oldest message, %d to the history floor), %d remaining",
+			p.Done, p.Exhausted, p.Capped, p.Remaining)
+	}
 	return fmt.Sprintf("%d done, %d remaining", p.Done, p.Remaining)
 }
 

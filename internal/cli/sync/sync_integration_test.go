@@ -108,8 +108,8 @@ func TestSyncStatusThroughDaemon(t *testing.T) {
 	}, 10*time.Second, 20*time.Millisecond)
 	assert.Equal(t, "T0SYNC", sim.TeamID)
 	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Window)
-	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Full)
-	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Unjoined.History)
+	assert.Equal(t, wire.SyncProgress{Done: 1, Exhausted: 1}, sim.Tiers.Full)
+	assert.Equal(t, wire.SyncProgress{Done: 1, Exhausted: 1}, sim.Tiers.Unjoined.History)
 	assert.Equal(t, "24h", sim.Tiers.Unjoined.RescanEvery)
 	assert.NotEmpty(t, sim.Tiers.Unjoined.OldestRescanAt)
 	assert.Equal(t, int64(5), sim.Messages)
@@ -171,7 +171,7 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	assert.Equal(t, int64(60), sim.HistoryDays)
 	assert.InDelta(t, float64(now.Add(-60*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
 	assert.Equal(t, sim.HistoryFloorTS, sim.OldestTS, "coverage reaches the floor")
-	assert.Equal(t, wire.SyncProgress{Done: 1}, sim.Tiers.Full, "a capped conversation counts as done")
+	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "a capped conversation counts as done")
 
 	page := e.run("messages", "history", "C1", "--limit", "1").doc(t)
 	blocks := page["freshness"].([]any)
@@ -188,6 +188,7 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	sim = idle()
 	assert.Equal(t, int64(120), sim.HistoryDays)
 	assert.InDelta(t, float64(now.Add(-120*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
+	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "capped again at the new floor")
 	block = e.run("messages", "history", "C1", "--limit", "1").doc(t)["freshness"].([]any)[0].(map[string]any)
 	assert.Equal(t, sim.HistoryFloorTS, block["history_floor_ts"], "the floor moved with the setting")
 
@@ -195,4 +196,5 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	sim = idle()
 	assert.Equal(t, int64(105), sim.Messages, "lowering deletes nothing")
 	assert.Equal(t, int64(60), sim.HistoryDays)
+	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "coverage below a lowered floor stays done")
 }

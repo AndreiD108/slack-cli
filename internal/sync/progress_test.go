@@ -156,16 +156,16 @@ func TestStatusAttrs(t *testing.T) {
 	l := wire.SyncLogin{
 		State: wire.SyncSyncing, Phase: "repair", Messages: 250000, MessagesPerMinute: new(int64(1200)),
 		Tiers: wire.SyncTiers{
-			Window: wire.SyncProgress{Done: 64}, Full: wire.SyncProgress{Done: 40, Remaining: 24, RatePerHour: 81.7, ETASeconds: 7800},
+			Window: wire.SyncProgress{Done: 64}, Full: wire.SyncProgress{Done: 40, Exhausted: 25, Capped: 15, Remaining: 24, RatePerHour: 81.7, ETASeconds: 7800},
 			Repair:   &wire.SyncProgress{Done: 6, Remaining: 58},
-			Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Remaining: 2}, NotMember: 5, RescanEvery: "24h"},
+			Unjoined: wire.SyncUnjoined{History: wire.SyncProgress{Done: 40, Exhausted: 40, Remaining: 2}, NotMember: 5, RescanEvery: "24h"},
 		},
 		Feed:      wire.SyncFeed{State: wire.FeedLive, Current: 60, Reconciling: 4},
 		LastError: &wire.SyncLastError{Unit: "history/C0123", At: "2026-10-10T01:00:00Z", Message: "slackapi: conversations.history: slack error ratelimited"},
 	}
 	log.Info("sync progress", statusAttrs(l)...)
 	assert.Equal(t, `level=INFO msg="sync progress" state=syncing phase=repair window.done=64 window.remaining=0 `+
-		`full.done=40 full.remaining=24 full.eta=2h10m0s repair.done=6 repair.remaining=58 unjoined.done=40 unjoined.remaining=2 `+
+		`full.done=40 full.exhausted=25 full.capped=15 full.remaining=24 full.eta=2h10m0s repair.done=6 repair.remaining=58 unjoined.done=40 unjoined.remaining=2 `+
 		`unjoined.not_member=5 feed.state=live feed.current=60 feed.reconciling=4 messages=250000 messages_per_minute=1200 `+
 		`last_error.unit=history/C0123 last_error.at=2026-10-10T01:00:00Z `+
 		`last_error.message="slackapi: conversations.history: slack error ratelimited"`+"\n", buf.String())
