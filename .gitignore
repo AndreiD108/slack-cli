@@ -2,3 +2,4 @@
 /slack-cli
 *.env
 .env*
+.flip-journal.json

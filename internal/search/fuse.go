@@ -16,7 +16,7 @@ type Hit struct {
 	Hash    string // dense hits: the text hash the vector was embedded from
 }
 
-// RRF weights (08-search.md "Retrieval").
+// RRF weights.
 const (
 	rrfK           = 60
 	rrfWeightDense = 0.75

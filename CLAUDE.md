@@ -24,7 +24,6 @@ cmd/                     executable entrypoints only
     sandbox_linux_amd64_test.go  seccomp filter: kill on socket, exec, or filesystem change (all threads)
     sandbox_other_test.go        other platforms: sandbox unsupported, help test fails loudly
     setup.go             process dependency wiring (side-effect free)
-docs/                    pre-implementation design docs; read-only, deleted when milestone 1 closes
 internal/                application packages
   apply/                 one path from a normalized change to store + bus: handler registry, Slack event handlers
     apply.go             Event, Target, Result, Registry (one handler per kind), Applier: write in team tx, publish after commit

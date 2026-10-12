@@ -14,8 +14,7 @@ type Knee struct {
 	Floor, Ceiling, RescueFloor float64
 }
 
-// Provisional bounds, to be tuned on a real archive (08-search.md open
-// question): LexicalKnee trims relative bm25, FusedKnee relative RRF,
+// Provisional bounds, to be tuned on a real archive: LexicalKnee trims relative bm25, FusedKnee relative RRF,
 // DenseKnee relative cosine similarity (--mode semantic).
 var (
 	LexicalKnee = Knee{Floor: 0.1, Ceiling: 0.5, RescueFloor: 0.3}
