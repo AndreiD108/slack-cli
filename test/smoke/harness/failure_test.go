@@ -22,6 +22,7 @@ import (
 )
 
 func TestDeleteFileAlreadyGone(t *testing.T) {
+	pinSynthetic(t)
 	for _, code := range []string{"", "file_deleted", "file_not_found", "invalid_auth"} {
 		t.Run(code, func(t *testing.T) {
 			r := NewRoots(t.TempDir())
@@ -61,12 +62,13 @@ func TestDeleteFileAlreadyGone(t *testing.T) {
 }
 
 func TestCheckWorkspaceAcceptsOnlyThePinnedHost(t *testing.T) {
-	for _, arg := range []string{"smokeworkspace", "SmokeWorkspace.slack.com", "https://smokeworkspace.slack.com/"} {
+	pinSynthetic(t)
+	for _, arg := range []string{"sim-smoke", "SIM-Smoke.slack.com", "https://sim-smoke.slack.com/"} {
 		host, err := CheckWorkspace(arg)
 		require.NoError(t, err, arg)
 		assert.Equal(t, Workspace, host)
 	}
-	for _, arg := range []string{"", "acme", "acme.slack.com", "smokeworkspace.enterprise.slack.com", "smokeworkspace0"} {
+	for _, arg := range []string{"", "acme", "acme.slack.com", "sim-smoke.enterprise.slack.com", "sim-smoke0"} {
 		_, err := CheckWorkspace(arg)
 		require.ErrorContains(t, err, "refusing to log in", arg)
 	}

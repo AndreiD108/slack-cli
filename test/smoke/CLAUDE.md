@@ -27,7 +27,7 @@ harness/            lane API and run lifecycle; untagged, its unit tests run in 
   redact.go         Redactor: run secrets (raw, URL-encoded), tokens, cookies, websocket URLs, JSON body fields
   runid.go          RunID per run; Name prefixes fixture names
   stream.go         Lane.Stream: stream command as a process; Next record, Interrupt (SIGINT → exit code, stderr)
-  team.go           pinned SmokeWorkspace host and team id, CheckWorkspace (before login), CheckTeam
+  team.go           SHA-256 pins of the smoke host and team id; CheckWorkspace (before login), CheckTeam
 drafts_test.go       ordinary draft CLI lifecycle, private attachment, local reads, occupied composer and stale conflicts
 drafts_probe_test.go native version fence and scheduled transition regression
 drafts_files_probe_test.go private attachment and native schedule regression, no file sharing

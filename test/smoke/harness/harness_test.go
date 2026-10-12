@@ -52,8 +52,17 @@ func TestRedactorScrubsSecretsTokensURLsAndBodies(t *testing.T) {
 	assert.Contains(t, out, `"kind":"message"`)
 }
 
+// pinSynthetic swaps the committed pins for a synthetic workspace and team.
+func pinSynthetic(t *testing.T) {
+	t.Helper()
+	pins, host, team := [2]string{workspacePin, teamPin}, Workspace, TeamID
+	Workspace, TeamID = "sim-smoke.slack.com", "T0SIMSMOKE1"
+	workspacePin, teamPin = digest(Workspace), digest(TeamID)
+	t.Cleanup(func() { workspacePin, teamPin, Workspace, TeamID = pins[0], pins[1], host, team })
+}
+
 func TestCheckTeamAcceptsOnlyThePinnedTeam(t *testing.T) {
-	require.NotEmpty(t, TeamID)
+	pinSynthetic(t)
 	require.NoError(t, CheckTeam(TeamID))
 	for _, observed := range []string{"", "T0000000001", strings.ToLower(TeamID)} {
 		err := CheckTeam(observed)

@@ -106,6 +106,7 @@ func setup(ctx context.Context) (*Harness, error) {
 	if err != nil {
 		return nil, err
 	}
+	Workspace = workspace
 
 	dir, err := os.MkdirTemp("", "slack-cli-smoke-")
 	if err != nil {
@@ -149,7 +150,8 @@ func (h *Harness) start(ctx context.Context) error {
 	if err != nil || h.Login.Exit != 0 {
 		return fmt.Errorf("auth login %s: %s", h.Workspace, h.describe(h.Login, err))
 	}
-	return h.RequireTeam(ctx)
+	TeamID, err = h.team(ctx)
+	return err
 }
 
 // launchDaemon starts the run's daemon and registers its stop; a daemon
@@ -247,17 +249,23 @@ func (h *Harness) Daemon() *client.Client { return client.New(h.Roots.Socket) }
 // RequireTeam fails unless the active login's team is the pinned one.
 // Every mutation runs it first.
 func (h *Harness) RequireTeam(ctx context.Context) error {
+	_, err := h.team(ctx)
+	return err
+}
+
+// team is the active login's team id once it matches the pin.
+func (h *Harness) team(ctx context.Context) (string, error) {
 	res, err := runCLI(ctx, h.bin, h.Roots.Env(), "auth", "status")
 	if err != nil || res.Exit != 0 {
-		return fmt.Errorf("auth status: %s", h.describe(res, err))
+		return "", fmt.Errorf("auth status: %s", h.describe(res, err))
 	}
 	var status struct {
 		TeamID string `json:"team_id"`
 	}
 	if err := json.Unmarshal(res.Stdout, &status); err != nil {
-		return fmt.Errorf("auth status: %w", err)
+		return "", fmt.Errorf("auth status: %w", err)
 	}
-	return CheckTeam(status.TeamID)
+	return status.TeamID, CheckTeam(status.TeamID)
 }
 
 // describe is a redacted one-line account of a failed run.
