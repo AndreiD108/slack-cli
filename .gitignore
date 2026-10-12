@@ -3,3 +3,4 @@
 *.env
 .env*
 .flip-journal.json
+.claude/work/
