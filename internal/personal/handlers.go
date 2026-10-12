@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func decode(ev apply.Event, out any) error {
@@ -29,9 +30,9 @@ func savedEvent(env apply.Env, ev apply.Event) (apply.Result, error) {
 		return apply.Result{}, nil
 	}
 	if ev.Kind == KindSavedDeleted {
-		return apply.Result{}, env.Tx.DeleteSaved(it.Key(), it.DateUpdated)
+		return apply.Result{}, userstate.DeleteSaved(env.Tx, it.Key(), it.DateUpdated)
 	}
-	return apply.Result{}, env.Tx.UpsertSaved(it)
+	return apply.Result{}, userstate.UpsertSaved(env.Tx, it)
 }
 
 // marked moves a conversation's read marker, forward or back.
@@ -43,7 +44,7 @@ func marked(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if err := decode(ev, &e); err != nil || e.Channel == "" || e.TS == "" {
 		return apply.Result{}, err
 	}
-	return apply.Result{}, env.Tx.SetReadMarker(e.Channel, "", e.TS)
+	return apply.Result{}, userstate.SetReadMarker(env.Tx, e.Channel, "", e.TS)
 }
 
 // threadMarked moves a thread's read marker.
@@ -62,7 +63,7 @@ func threadMarked(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if s.Channel == "" || s.ThreadTS == "" || s.LastRead == "" {
 		return apply.Result{}, nil
 	}
-	return apply.Result{}, env.Tx.SetReadMarker(s.Channel, s.ThreadTS, s.LastRead)
+	return apply.Result{}, userstate.SetReadMarker(env.Tx, s.Channel, s.ThreadTS, s.LastRead)
 }
 
 // sectionUpserted stores a section's own fields. Slack sends only the
@@ -79,11 +80,11 @@ func sectionUpserted(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if err := decode(ev, &e); err != nil || e.ID == "" {
 		return apply.Result{}, err
 	}
-	s := store.Section{ID: e.ID, Name: e.Name, Type: e.Type, Emoji: e.Emoji, LastUpdated: e.LastUpdate}
+	s := userstate.Section{ID: e.ID, Name: e.Name, Type: e.Type, Emoji: e.Emoji, LastUpdated: e.LastUpdate}
 	if e.Next != nil {
 		s.NextID = *e.Next
 	}
-	return apply.Result{}, env.Tx.UpsertSection(s)
+	return apply.Result{}, userstate.UpsertSection(env.Tx, s)
 }
 
 func sectionDeleted(env apply.Env, ev apply.Event) (apply.Result, error) {
@@ -93,7 +94,7 @@ func sectionDeleted(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if err := decode(ev, &e); err != nil || e.ID == "" {
 		return apply.Result{}, err
 	}
-	return apply.Result{}, env.Tx.DeleteSection(e.ID)
+	return apply.Result{}, userstate.DeleteSection(env.Tx, e.ID)
 }
 
 // sectionChannels moves conversations into or out of a section. A section
@@ -106,13 +107,13 @@ func sectionChannels(env apply.Env, ev apply.Event, insert bool) (apply.Result, 
 	if err := decode(ev, &e); err != nil || e.ID == "" {
 		return apply.Result{}, err
 	}
-	known, err := env.Tx.HasSection(e.ID)
+	known, err := userstate.HasSection(env.Tx, e.ID)
 	if err != nil {
 		return apply.Result{}, err
 	}
-	write := env.Tx.RemoveSectionChannels
+	write := userstate.RemoveSectionChannels
 	if insert {
-		write = env.Tx.AddSectionChannels
+		write = userstate.AddSectionChannels
 	}
-	return apply.Result{Refresh: !known}, write(e.ID, e.Channels)
+	return apply.Result{Refresh: !known}, write(env.Tx, e.ID, e.Channels)
 }

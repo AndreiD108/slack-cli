@@ -4,22 +4,24 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-func (f *fixture) sidebar() []store.Section {
+func (f *fixture) sidebar() []userstate.Section {
 	f.t.Helper()
-	rows, err := f.st.Sections(f.t.Context(), team)
+	rows, err := userstate.Sections(f.st, f.t.Context(), team)
 	require.NoError(f.t, err)
 	return rows
 }
 
-func sectionIDs(rows []store.Section) []string {
+func sectionIDs(rows []userstate.Section) []string {
 	out := make([]string, len(rows))
 	for i, s := range rows {
 		out[i] = s.ID
@@ -115,7 +117,7 @@ func TestSectionChannelsMismatchIsConflict(t *testing.T) {
 	fe := failed(t, err)
 	assert.Equal(t, failure.Conflict, fe.Class)
 	assert.Equal(t, 1, f.waits, "rechecked once")
-	assert.Equal(t, store.AttemptFailed, f.attempt("attempt-sm-2").State)
+	assert.Equal(t, attempts.AttemptFailed, f.attempt("attempt-sm-2").State)
 }
 
 func TestSectionRemoveOnTruncatedPageIsUnchecked(t *testing.T) {
@@ -128,5 +130,5 @@ func TestSectionRemoveOnTruncatedPageIsUnchecked(t *testing.T) {
 		wire.SectionChannelsRequest{AttemptID: "attempt-st-2", Section: s.Section.ID, Conversations: []string{"C1"}}, false)
 	fe := failed(t, err)
 	assert.Equal(t, failure.Remote, fe.Class)
-	assert.Equal(t, string(store.AttemptUncertain), fe.Details[wire.DetailAttemptState], "absence from a truncated page is not proof")
+	assert.Equal(t, string(attempts.AttemptUncertain), fe.Details[wire.DetailAttemptState], "absence from a truncated page is not proof")
 }

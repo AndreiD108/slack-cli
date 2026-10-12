@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
@@ -162,9 +164,9 @@ func (f *fixture) seed(conv, user, text, parent string, stored bool) string {
 	return ts
 }
 
-func (f *fixture) attempt(id string) store.Attempt {
+func (f *fixture) attempt(id string) attempts.Attempt {
 	f.t.Helper()
-	a, err := f.st.Attempt(f.t.Context(), id)
+	a, err := attempts.Get(f.st, f.t.Context(), id)
 	require.NoError(f.t, err)
 	return a
 }

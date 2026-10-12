@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
@@ -102,11 +104,11 @@ func (m *Mutator) run(ctx context.Context, l Login, id string, op operation) (an
 	if err != nil {
 		return nil, err
 	}
-	var stored store.Attempt
+	var stored attempts.Attempt
 	var created bool
 	if err := m.Store.WriteTeam(ctx, l.Scope, func(tx *store.TeamTx) error {
 		var err error
-		stored, created, err = tx.ReserveAttempt(store.Attempt{ID: id, Login: l.Name, Operation: op.name, Target: target})
+		stored, created, err = attempts.ReserveAttempt(tx, attempts.Attempt{ID: id, Login: l.Name, Operation: op.name, Target: target})
 		return err
 	}); err != nil {
 		if errors.Is(err, store.ErrStaleGeneration) {
@@ -138,7 +140,7 @@ func (m *Mutator) run(ctx context.Context, l Login, id string, op operation) (an
 	if err != nil {
 		return nil, err
 	}
-	if err := m.move(ctx, id, store.AttemptSent, slack, nil); err != nil {
+	if err := m.move(ctx, id, attempts.AttemptSent, slack, nil); err != nil {
 		m.Log.Error("cannot record a sent mutation", "login", l.Name, "attempt", id, "error", err)
 		return nil, uncertain(id, fmt.Sprintf("Slack accepted %s but the daemon could not record it", op.name), op.verify)
 	}
@@ -150,9 +152,9 @@ func (m *Mutator) run(ctx context.Context, l Login, id string, op operation) (an
 	}
 	if err != nil {
 		f := checkFailure(err, l, id, op)
-		state := store.AttemptUncertain
+		state := attempts.AttemptUncertain
 		if _, ok := errors.AsType[*mismatch](err); ok {
-			state = store.AttemptFailed
+			state = attempts.AttemptFailed
 		}
 		return nil, m.fail(ctx, l, id, state, nil, f)
 	}
@@ -177,18 +179,18 @@ func (m *Mutator) run(ctx context.Context, l Login, id string, op operation) (an
 func (m *Mutator) sendFailed(ctx context.Context, l Login, id string, op operation, err error) error {
 	if _, ok := errors.AsType[*slackapi.AmbiguousError](err); ok {
 		f := uncertain(id, fmt.Sprintf("Slack may or may not have applied %s: its reply was lost", op.name), op.verify)
-		return m.fail(ctx, l, id, store.AttemptUncertain, nil, f)
+		return m.fail(ctx, l, id, attempts.AttemptUncertain, nil, f)
 	}
 	f := slackFailure(err, l, op.name)
 	var slack json.RawMessage
 	if se, ok := errors.AsType[*slackapi.SlackError](err); ok {
 		slack, _ = json.Marshal(map[string]any{"ok": false, "error": se.Code})
 	}
-	return m.fail(ctx, l, id, store.AttemptFailed, slack, withAttempt(f, id, store.AttemptFailed))
+	return m.fail(ctx, l, id, attempts.AttemptFailed, slack, withAttempt(f, id, attempts.AttemptFailed))
 }
 
 // fail records f as the attempt's outcome in state and returns it.
-func (m *Mutator) fail(ctx context.Context, l Login, id string, state store.AttemptState, slack json.RawMessage, f *failure.Error) error {
+func (m *Mutator) fail(ctx context.Context, l Login, id string, state attempts.AttemptState, slack json.RawMessage, f *failure.Error) error {
 	f = m.withUploadProgress(ctx, id, f)
 	body, err := json.Marshal(wire.ErrorBody{Class: f.Class, Message: f.Message, NextStep: f.NextStep, Details: f.Details})
 	if err != nil {
@@ -202,16 +204,16 @@ func (m *Mutator) fail(ctx context.Context, l Login, id string, state store.Atte
 	return f
 }
 
-func (m *Mutator) move(ctx context.Context, id string, state store.AttemptState, slack, result json.RawMessage) error {
+func (m *Mutator) move(ctx context.Context, id string, state attempts.AttemptState, slack, result json.RawMessage) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordBudget)
 	defer cancel()
 	return m.Store.Write(ctx, func(tx *store.Tx) error {
-		return tx.MoveAttempt(id, state, slack, result)
+		return attempts.MoveAttempt(tx, id, state, slack, result)
 	})
 }
 
 // replay answers a request whose attempt id is already recorded.
-func (m *Mutator) replay(ctx context.Context, a store.Attempt, l Login, op string, target json.RawMessage, verify string) (any, error) {
+func (m *Mutator) replay(ctx context.Context, a attempts.Attempt, l Login, op string, target json.RawMessage, verify string) (any, error) {
 	if a.Login != l.Name || a.TeamID != l.Scope.TeamID || a.Operation != op || !sameJSON(a.Target, target) {
 		return nil, failure.New(failure.Usage,
 			fmt.Sprintf("attempt id %s belongs to %s on another target, login, or workspace", a.ID, a.Operation),
@@ -219,12 +221,12 @@ func (m *Mutator) replay(ctx context.Context, a store.Attempt, l Login, op strin
 			WithDetails(map[string]any{wire.DetailAttemptID: a.ID})
 	}
 	switch a.State {
-	case store.AttemptConfirmed:
+	case attempts.AttemptConfirmed:
 		if a.Local != nil {
 			return m.retryLocal(ctx, l, a)
 		}
 		return a.Outcome, nil
-	case store.AttemptFailed:
+	case attempts.AttemptFailed:
 		return nil, storedFailure(a)
 	}
 	return nil, uncertain(a.ID, fmt.Sprintf("attempt %s of %s never got a confirmed outcome; Slack may or may not have applied it", a.ID, op), verify)

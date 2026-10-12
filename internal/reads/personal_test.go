@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,10 +16,10 @@ import (
 func TestSavedListMapsStatesTimesAndPages(t *testing.T) {
 	r, s := seeded(t)
 	write(t, r.Store, func(tx *store.TeamTx) error {
-		return tx.ReplaceSaved([]store.SavedItem{
-			{ItemType: store.SavedMessage, ItemID: "C1", TS: "1700000001.000100", State: "in_progress", DateCreated: 1700000300},
-			{ItemType: store.SavedReminder, ItemID: "Sa1", State: "completed", Text: "call", DateCreated: 1700000200, DateDue: 1700000900, DateCompleted: 1700000950},
-			{ItemType: store.SavedMessage, ItemID: "C2", TS: "1700000002.000100", State: "archived", DateCreated: 1700000100},
+		return userstate.ReplaceSaved(tx, []userstate.SavedItem{
+			{ItemType: userstate.SavedMessage, ItemID: "C1", TS: "1700000001.000100", State: "in_progress", DateCreated: 1700000300},
+			{ItemType: userstate.SavedReminder, ItemID: "Sa1", State: "completed", Text: "call", DateCreated: 1700000200, DateDue: 1700000900, DateCompleted: 1700000950},
+			{ItemType: userstate.SavedMessage, ItemID: "C2", TS: "1700000002.000100", State: "archived", DateCreated: 1700000100},
 		}, time.Now())
 	})
 	ctx := t.Context()
@@ -62,7 +64,7 @@ func TestOrganizationFreshnessFollowsEachResourceRefresh(t *testing.T) {
 	s.FeedLive, s.LiveSince = true, live
 	s.Refreshed = map[string]time.Time{wire.ScopeSections: live.Add(time.Minute), wire.ScopeSaved: live.Add(-time.Minute)}
 	write(t, r.Store, func(tx *store.TeamTx) error {
-		return tx.ReplaceSections([]store.Section{{ID: "S1", Type: "standard", Name: "work", Channels: []string{"C1"}}, {ID: "Lstars", Type: "stars"}}, time.Now())
+		return userstate.ReplaceSections(tx, []userstate.Section{{ID: "S1", Type: "standard", Name: "work", Channels: []string{"C1"}}, {ID: "Lstars", Type: "stars"}}, time.Now())
 	})
 	secs, err := r.Sections(t.Context(), s)
 	require.NoError(t, err)
@@ -82,10 +84,10 @@ func TestOrganizationFreshnessFollowsEachResourceRefresh(t *testing.T) {
 func TestLastReadOnConversationAndThread(t *testing.T) {
 	r, s := threaded(t)
 	write(t, r.Store, func(tx *store.TeamTx) error {
-		if err := tx.SetReadMarker("C1", "", ts(5)); err != nil {
+		if err := userstate.SetReadMarker(tx, "C1", "", ts(5)); err != nil {
 			return err
 		}
-		return tx.SetReadMarker("C1", ts(8), ts(9))
+		return userstate.SetReadMarker(tx, "C1", ts(8), ts(9))
 	})
 	got, err := r.Conversation(t.Context(), s, "C1")
 	require.NoError(t, err)

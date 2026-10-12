@@ -8,11 +8,12 @@ import (
 	"maps"
 	"math"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // notFoundCodes are Slack errors that mean the target does not exist or is
@@ -95,7 +96,7 @@ func slackFailure(err error, l Login, op string) *failure.Error {
 }
 
 // withAttempt returns f with the attempt id and state added to its details.
-func withAttempt(f *failure.Error, id string, state store.AttemptState) *failure.Error {
+func withAttempt(f *failure.Error, id string, state attempts.AttemptState) *failure.Error {
 	d := map[string]any{wire.DetailAttemptID: id, wire.DetailAttemptState: string(state)}
 	maps.Copy(d, f.Details)
 	return f.WithDetails(d)
@@ -104,7 +105,7 @@ func withAttempt(f *failure.Error, id string, state store.AttemptState) *failure
 // uncertain is the failure for a write Slack may or may not have applied.
 func uncertain(id, message, verify string) *failure.Error {
 	return withAttempt(failure.New(failure.Remote, message,
-		"do not resend blindly: "+verify+"; resend only after that shows the change is missing"), id, store.AttemptUncertain)
+		"do not resend blindly: "+verify+"; resend only after that shows the change is missing"), id, attempts.AttemptUncertain)
 }
 
 // checkFailure maps a postcondition that contradicted the write or could
@@ -113,18 +114,18 @@ func checkFailure(err error, l Login, id string, op operation) *failure.Error {
 	if mm, ok := errors.AsType[*mismatch](err); ok {
 		f := failure.New(failure.Conflict, fmt.Sprintf("Slack accepted %s but its state contradicts it: %s", op.name, mm.message),
 			"read the observed state in details and decide; another client may have changed it at the same time")
-		return withAttempt(f.WithDetails(map[string]any{"observed": mm.observed}), id, store.AttemptFailed)
+		return withAttempt(f.WithDetails(map[string]any{"observed": mm.observed}), id, attempts.AttemptFailed)
 	}
 	if _, ok := errors.AsType[*slackapi.SessionInvalidError](err); ok {
 		return withAttempt(failure.New(failure.Auth,
 			fmt.Sprintf("Slack accepted %s, then rejected the login's session before the result could be checked", op.name),
-			auth.LoginStep(l.Workspace)), id, store.AttemptUncertain)
+			auth.LoginStep(l.Workspace)), id, attempts.AttemptUncertain)
 	}
 	return uncertain(id, fmt.Sprintf("Slack accepted %s but reading it back failed, so the result is unchecked", op.name), op.verify)
 }
 
 // storedFailure rebuilds the failure a failed attempt returned.
-func storedFailure(a store.Attempt) error {
+func storedFailure(a attempts.Attempt) error {
 	var b wire.ErrorBody
 	if err := json.Unmarshal(a.Outcome, &b); err != nil || b.Message == "" || b.NextStep == "" {
 		return withAttempt(failure.New(failure.Remote, fmt.Sprintf("attempt %s of %s failed", a.ID, a.Operation),

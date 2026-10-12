@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/bus"
@@ -72,7 +74,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer func() { _ = db.Close() }()
 	if err := db.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
-		n, err := tx.UncertainOpenAttempts()
+		n, err := attempts.UncertainOpenAttempts(tx)
 		if n > 0 {
 			opts.Log.Warn("mutation attempts left open by the last run are now uncertain", "count", n)
 		}

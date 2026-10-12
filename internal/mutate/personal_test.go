@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -11,19 +14,18 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/personal"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-func (f *fixture) saved() []store.SavedItem {
+func (f *fixture) saved() []userstate.SavedItem {
 	f.t.Helper()
-	rows, err := f.st.SavedItems(f.t.Context(), team, store.SavedFilter{})
+	rows, err := userstate.SavedItems(f.st, f.t.Context(), team, userstate.SavedFilter{})
 	require.NoError(f.t, err)
 	return rows
 }
 
 func (f *fixture) marker(conv, thread string) string {
 	f.t.Helper()
-	m, _, err := f.st.ReadMarker(f.t.Context(), team, conv, thread)
+	m, _, err := userstate.GetReadMarker(f.st, f.t.Context(), team, conv, thread)
 	require.NoError(f.t, err)
 	return m.LastRead
 }
@@ -54,7 +56,7 @@ func TestSavedAddCompleteRemove(t *testing.T) {
 	assert.Equal(t, wire.SavedRemoved{AttemptID: "attempt-save-3", Type: "message", Conversation: "C1", TS: ts}, removed)
 	assert.Empty(t, f.saved())
 	assert.Len(t, f.srv.RequestsFor("saved.delete"), 1)
-	assert.Equal(t, store.AttemptConfirmed, f.attempt("attempt-save-3").State)
+	assert.Equal(t, attempts.AttemptConfirmed, f.attempt("attempt-save-3").State)
 }
 
 func TestSavedRemoveMissingSendsNothing(t *testing.T) {
@@ -64,7 +66,7 @@ func TestSavedRemoveMissingSendsNothing(t *testing.T) {
 	fe := failed(t, err)
 	assert.Equal(t, failure.NotFound, fe.Class)
 	assert.Contains(t, fe.NextStep, "saved list")
-	assert.Equal(t, string(store.AttemptFailed), fe.Details[wire.DetailAttemptState])
+	assert.Equal(t, string(attempts.AttemptFailed), fe.Details[wire.DetailAttemptState])
 	assert.Empty(t, f.srv.RequestsFor("saved.delete"))
 }
 
@@ -141,7 +143,7 @@ func TestUnsupportedMethodNamesIt(t *testing.T) {
 	assert.Equal(t, failure.Remote, fe.Class)
 	assert.Equal(t, true, fe.Details["unsupported"])
 	assert.Equal(t, "reminders.add", fe.Details["slack_method"])
-	assert.Equal(t, string(store.AttemptFailed), fe.Details[wire.DetailAttemptState])
+	assert.Equal(t, string(attempts.AttemptFailed), fe.Details[wire.DetailAttemptState])
 }
 
 func TestMarkConversationReadThenUnread(t *testing.T) {

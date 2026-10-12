@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/reads"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // savedTarget is the stored target of a Later write.
@@ -78,7 +79,7 @@ func (m *Mutator) ReminderAdd(ctx context.Context, l Login, req wire.ReminderAdd
 	}
 	return m.run(ctx, l, req.AttemptID, operation{
 		name:   wire.OpReminderAdd,
-		target: savedTarget{Type: store.SavedReminder, Due: req.AtUnix, Text: text},
+		target: savedTarget{Type: userstate.SavedReminder, Due: req.AtUnix, Text: text},
 		verify: "wait a few seconds for the live feed, then look for the reminder in `slack-cli reminders list`",
 		send: func(ctx context.Context) (any, error) {
 			r, err := l.Slack.AddReminder(ctx, text, req.AtUnix)
@@ -122,7 +123,7 @@ func reminderRef(id string) (slackapi.SavedRef, error) {
 	if strings.TrimSpace(id) == "" {
 		return slackapi.SavedRef{}, failure.New(failure.Usage, "no reminder id", "pass the id field of a reminder from `slack-cli reminders list`")
 	}
-	return slackapi.SavedRef{Type: store.SavedReminder, ID: id}, nil
+	return slackapi.SavedRef{Type: userstate.SavedReminder, ID: id}, nil
 }
 
 func (m *Mutator) savedMessage(ctx context.Context, l Login, conversation, ts string) (slackapi.SavedRef, error) {
@@ -133,7 +134,7 @@ func (m *Mutator) savedMessage(ctx context.Context, l Login, conversation, ts st
 	if err != nil {
 		return slackapi.SavedRef{}, err
 	}
-	return slackapi.SavedRef{Type: store.SavedMessage, ID: c.ID, TS: ts}, nil
+	return slackapi.SavedRef{Type: userstate.SavedMessage, ID: c.ID, TS: ts}, nil
 }
 
 func (m *Mutator) addSaved(ctx context.Context, l Login, id, op string, ref slackapi.SavedRef, due int64) (any, error) {
@@ -219,7 +220,7 @@ func (m *Mutator) removeSaved(ctx context.Context, l Login, id, op string, ref s
 				return nil, nil, &mismatch{message: "the item is still in Slack's Later list", observed: map[string]any{"state": it.State}}
 			}
 			reply := wire.SavedRemoved{AttemptID: id, Type: ref.Type}
-			if ref.Type == store.SavedMessage {
+			if ref.Type == userstate.SavedMessage {
 				reply.Conversation, reply.TS = ref.ID, ref.TS
 			} else {
 				reply.ID = ref.ID
@@ -239,14 +240,14 @@ func savedWritten(l Login, id string, it slackapi.SavedItem, kind string) (any, 
 }
 
 func describeSaved(ref slackapi.SavedRef) string {
-	if ref.Type == store.SavedMessage {
+	if ref.Type == userstate.SavedMessage {
 		return fmt.Sprintf("message %s in %s", ref.TS, ref.ID)
 	}
 	return "reminder " + ref.ID
 }
 
 func verifySaved(ref slackapi.SavedRef) string {
-	if ref.Type == store.SavedMessage {
+	if ref.Type == userstate.SavedMessage {
 		return "wait a few seconds for the live feed, then look for the message in `slack-cli saved list --conversation " + ref.ID + "`"
 	}
 	return "wait a few seconds for the live feed, then look for " + ref.ID + " in `slack-cli reminders list`"
@@ -258,7 +259,7 @@ func findSaved(ctx context.Context, c *slackapi.Client, ref slackapi.SavedRef, f
 	var out slackapi.SavedItem
 	found := false
 	err := walkSaved(ctx, c, filters, func(it slackapi.SavedItem) bool {
-		if it.ItemType == ref.Type && it.ItemID == ref.ID && (ref.Type != store.SavedMessage || it.TS == ref.TS) {
+		if it.ItemType == ref.Type && it.ItemID == ref.ID && (ref.Type != userstate.SavedMessage || it.TS == ref.TS) {
 			out, found = it, true
 		}
 		return found
@@ -271,7 +272,7 @@ func findReminder(ctx context.Context, c *slackapi.Client, text string, at int64
 	var out slackapi.SavedItem
 	found := false
 	err := walkSaved(ctx, c, []string{openFilter}, func(it slackapi.SavedItem) bool {
-		if it.ItemType == store.SavedReminder && it.DateDue == at &&
+		if it.ItemType == userstate.SavedReminder && it.DateDue == at &&
 			strings.TrimSpace(personal.SavedItem(&it).Text) == text && (!found || it.DateCreated > out.DateCreated) {
 			out, found = it, true
 		}

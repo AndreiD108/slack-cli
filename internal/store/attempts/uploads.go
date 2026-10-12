@@ -1,8 +1,10 @@
-package store
+package attempts
 
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Upload stages describe confirmed progress, not a claim that a failed next
@@ -22,10 +24,10 @@ type AttemptUpload struct {
 
 // RecordAttemptUpload records allocation before bytes leave, then each confirmed
 // stage. It must succeed before the caller begins another remote step.
-func (t *Tx) RecordAttemptUpload(id string, file AttemptUpload) error {
+func RecordAttemptUpload(t *store.Tx, id string, file AttemptUpload) error {
 	var raw string
 	var state AttemptState
-	if err := t.queryRow(`SELECT uploads,state FROM attempts WHERE id=?`, id).Scan(&raw, &state); err != nil {
+	if err := t.SQL().QueryRowContext(t.Context(), `SELECT uploads,state FROM attempts WHERE id=?`, id).Scan(&raw, &state); err != nil {
 		return err
 	}
 	if state != AttemptReserved {
@@ -50,6 +52,6 @@ func (t *Tx) RecordAttemptUpload(id string, file AttemptUpload) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.exec(`UPDATE attempts SET uploads=?, updated_at=? WHERE id=?`, string(data), t.now.UnixMilli(), id)
+	_, err = t.SQL().ExecContext(t.Context(), `UPDATE attempts SET uploads=?, updated_at=? WHERE id=?`, string(data), t.Now().UnixMilli(), id)
 	return err
 }

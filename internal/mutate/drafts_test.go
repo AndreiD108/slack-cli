@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -13,7 +16,6 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/normalize"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func draftText(text string) wire.DraftContent { return wire.DraftContent{Text: &text} }
@@ -66,7 +68,7 @@ func TestDraftLifecyclePrivateFilesAndReplay(t *testing.T) {
 	assert.Equal(t, made.Draft.ID, deleted.ID)
 	_, err = f.login.Slack.FileInfo(t.Context(), made.Draft.Files[0].ID)
 	require.NoError(t, err, "removing references does not delete files")
-	row, err := f.st.Draft(t.Context(), team, self, made.Draft.ID)
+	row, err := userstate.GetDraft(f.st, t.Context(), team, self, made.Draft.ID)
 	require.NoError(t, err)
 	assert.True(t, row.Deleted)
 	assert.Empty(t, row.Raw)
@@ -107,7 +109,7 @@ func TestHumanDraftRevisionAndScheduleProtection(t *testing.T) {
 					want = failure.NotFound
 				}
 				assert.Equal(t, want, failed(t, err).Class)
-				assert.Equal(t, store.AttemptFailed, f.attempt(id).State)
+				assert.Equal(t, attempts.AttemptFailed, f.attempt(id).State)
 			}
 			assert.Empty(t, f.srv.RequestsFor("drafts.update"))
 			assert.Empty(t, f.srv.RequestsFor("drafts.delete"))

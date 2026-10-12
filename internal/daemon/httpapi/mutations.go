@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/mutate"
@@ -89,7 +91,7 @@ func mutation[T any](m *Mutations, run func(context.Context, mutate.Login, T) (a
 
 func (m *Mutations) attempt(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	a, err := m.Mutator.Store.Attempt(r.Context(), id)
+	a, err := attempts.Get(m.Mutator.Store, r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		wire.WriteError(w, failure.New(failure.NotFound, fmt.Sprintf("no attempt %q is recorded", id),
 			"pass the attempt_id from a mutation's reply or error details; attempts of a purged workspace are gone"))

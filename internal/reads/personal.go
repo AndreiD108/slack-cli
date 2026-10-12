@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -17,7 +19,7 @@ var savedStates = map[string]string{
 // Saved answers `saved list`: the Later list newest first, reminders
 // included.
 func (r *Reader) Saved(ctx context.Context, s Scope, q wire.SavedQuery) (wire.SavedList, error) {
-	f := store.SavedFilter{}
+	f := userstate.SavedFilter{}
 	if q.Conversation != "" {
 		c, err := r.OneConversation(ctx, s, q.Conversation)
 		if err != nil {
@@ -31,10 +33,10 @@ func (r *Reader) Saved(ctx context.Context, s Scope, q wire.SavedQuery) (wire.Sa
 // Reminders answers `reminders list`: Later items with a due time, newest
 // first.
 func (r *Reader) Reminders(ctx context.Context, s Scope, q wire.SavedQuery) (wire.SavedList, error) {
-	return r.savedPage(ctx, s, q, wire.CommandRemindersList, store.SavedFilter{DueOnly: true})
+	return r.savedPage(ctx, s, q, wire.CommandRemindersList, userstate.SavedFilter{DueOnly: true})
 }
 
-func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, command string, f store.SavedFilter) (wire.SavedList, error) {
+func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, command string, f userstate.SavedFilter) (wire.SavedList, error) {
 	scope := f.Conversation
 	cur, err := cursor(q.Cursor, command, scope)
 	if err != nil {
@@ -47,13 +49,13 @@ func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, comm
 			_, err = wire.DecodeCursor("", command, scope)
 			return wire.SavedList{}, err
 		}
-		f.After, f.AfterCreated = &store.SavedKey{ItemType: k[0], ItemID: k[1], TS: k[2]}, created
+		f.After, f.AfterCreated = &userstate.SavedKey{ItemType: k[0], ItemID: k[1], TS: k[2]}, created
 	}
 	for _, st := range q.States {
 		f.States = append(f.States, savedStates[st])
 	}
 	f.Limit = q.Limit + 1
-	rows, err := r.Store.SavedItems(ctx, s.TeamID, f)
+	rows, err := userstate.SavedItems(r.Store, ctx, s.TeamID, f)
 	if err != nil {
 		return wire.SavedList{}, err
 	}
@@ -73,14 +75,14 @@ func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, comm
 }
 
 // SavedRecord maps a Later item to its wire record.
-func SavedRecord(s Scope, it store.SavedItem) wire.SavedItem {
+func SavedRecord(s Scope, it userstate.SavedItem) wire.SavedItem {
 	out := wire.SavedItem{Type: it.ItemType, State: wire.SavedOpen, Text: it.Text}
 	for w, slack := range savedStates {
 		if slack == it.State {
 			out.State = w
 		}
 	}
-	if it.ItemType == store.SavedMessage {
+	if it.ItemType == userstate.SavedMessage {
 		out.Conversation, out.TS = it.ItemID, it.TS
 		out.Permalink = permalink(s, store.Message{Conversation: it.ItemID, TS: it.TS})
 	} else {
@@ -92,7 +94,7 @@ func SavedRecord(s Scope, it store.SavedItem) wire.SavedItem {
 
 // Sections answers `sections list`: the sidebar in order.
 func (r *Reader) Sections(ctx context.Context, s Scope) (wire.SectionList, error) {
-	rows, err := r.Store.Sections(ctx, s.TeamID)
+	rows, err := userstate.Sections(r.Store, ctx, s.TeamID)
 	if err != nil {
 		return wire.SectionList{}, err
 	}
@@ -104,7 +106,7 @@ func (r *Reader) Sections(ctx context.Context, s Scope) (wire.SectionList, error
 }
 
 // SectionRecord maps a section row to its wire record.
-func SectionRecord(sec store.Section) wire.Section {
+func SectionRecord(sec userstate.Section) wire.Section {
 	out := wire.Section{
 		ID: sec.ID, Name: sec.Name, Type: sec.Type, Emoji: sec.Emoji, Conversations: sec.Channels,
 		ConversationsTruncated: sec.Truncated,
@@ -118,6 +120,6 @@ func SectionRecord(sec store.Section) wire.Section {
 // lastRead reads the login's marker in a conversation or thread; "" when
 // the archive has none.
 func (r *Reader) lastRead(ctx context.Context, s Scope, conversation, threadTS string) (string, error) {
-	m, _, err := r.Store.ReadMarker(ctx, s.TeamID, conversation, threadTS)
+	m, _, err := userstate.GetReadMarker(r.Store, ctx, s.TeamID, conversation, threadTS)
 	return m.LastRead, err
 }

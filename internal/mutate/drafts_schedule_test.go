@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -13,7 +16,6 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func TestDraftScheduleAcceptanceRescheduleAndReplay(t *testing.T) {
@@ -29,7 +31,7 @@ func TestDraftScheduleAcceptanceRescheduleAndReplay(t *testing.T) {
 	assert.Empty(t, f.srv.RequestsFor("chat.postMessage"))
 	assert.Empty(t, f.eventKinds())
 	a := f.attempt(req.AttemptID)
-	assert.Equal(t, store.AttemptConfirmed, a.State)
+	assert.Equal(t, attempts.AttemptConfirmed, a.State)
 	var snapshot slackapi.Draft
 	require.NoError(t, json.Unmarshal(a.Snapshot, &snapshot))
 	assert.Equal(t, d.Version, snapshot.Version)
@@ -66,8 +68,8 @@ func TestDraftScheduleAcceptedBeforeDeliveryReadBack(t *testing.T) {
 	}))
 	got := decode[wire.DraftWritten](t)(f.m.ScheduleDraft(t.Context(), f.login, wire.DraftScheduleRequest{DraftTarget: wire.DraftTarget{AttemptID: "accepted-then-sent", ID: d.ID, Version: version}, At: at}))
 	assert.Equal(t, "scheduled", got.Draft.State)
-	assert.Equal(t, store.AttemptConfirmed, f.attempt("accepted-then-sent").State)
-	row, err := f.st.Draft(t.Context(), team, self, d.ID)
+	assert.Equal(t, attempts.AttemptConfirmed, f.attempt("accepted-then-sent").State)
+	row, err := userstate.GetDraft(f.st, t.Context(), team, self, d.ID)
 	require.NoError(t, err)
 	assert.True(t, row.Sent)
 }

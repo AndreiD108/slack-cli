@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -25,7 +27,7 @@ func (r *draftsRefresh) failed(ctx context.Context, write Writer, cause error) (
 	r.reset()
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := write(record, func(tx *store.TeamTx) error { return tx.StaleDrafts(r.user) })
+	err := write(record, func(tx *store.TeamTx) error { return userstate.StaleDrafts(tx, r.user) })
 	return false, errors.Join(cause, err)
 }
 
@@ -35,7 +37,7 @@ func (r *draftsRefresh) Step(ctx context.Context, c *slackapi.Client, write Writ
 		r.seen = map[string]bool{}
 		r.drafts = map[string]slackapi.Draft{}
 		r.files = map[string]slackapi.FileObject{}
-		if err := write(ctx, func(tx *store.TeamTx) error { return tx.BeginDraftRefresh(r.user, r.started) }); err != nil {
+		if err := write(ctx, func(tx *store.TeamTx) error { return userstate.BeginDraftRefresh(tx, r.user, r.started) }); err != nil {
 			return r.failed(ctx, write, err)
 		}
 	}
@@ -74,7 +76,7 @@ func (r *draftsRefresh) Step(ctx context.Context, c *slackapi.Client, write Writ
 		files = append(files, f)
 	}
 	err = write(ctx, func(tx *store.TeamTx) error {
-		rows := make([]store.Draft, 0, len(r.drafts))
+		rows := make([]userstate.Draft, 0, len(r.drafts))
 		for _, d := range r.drafts {
 			row, err := DraftRow(d, files, tx.Team(), r.user, r.started)
 			if err != nil {
@@ -82,9 +84,9 @@ func (r *draftsRefresh) Step(ctx context.Context, c *slackapi.Client, write Writ
 			}
 			rows = append(rows, row)
 		}
-		return tx.ReplaceDrafts(r.user, rows, r.started)
+		return userstate.ReplaceDrafts(tx, r.user, rows, r.started)
 	})
-	if errors.Is(err, store.ErrRefreshRaced) {
+	if errors.Is(err, userstate.ErrRefreshRaced) {
 		r.reset()
 		return false, nil
 	}

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -25,10 +27,10 @@ func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, wire.FreshStale, list().Freshness[0].State)
-	write(t, r.Store, func(tx *store.TeamTx) error { return tx.BeginDraftRefresh(s.UserID, time.Now()) })
+	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.BeginDraftRefresh(tx, s.UserID, time.Now()) })
 	assert.Equal(t, wire.FreshHydrating, list().Freshness[0].State)
 	started := time.Now()
-	rows := []store.Draft{}
+	rows := []userstate.Draft{}
 	for _, id := range []string{"Df1", "Df2"} {
 		d := slackapi.Draft{ID: id, TeamID: s.TeamID, UserID: s.UserID, Version: "1700000000.000001", Blocks: json.RawMessage(`[]`), Destinations: json.RawMessage(`[{"user_ids":["UPEER"]}]`)}
 		if id == "Df2" {
@@ -38,7 +40,7 @@ func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 		require.NoError(t, err)
 		rows = append(rows, row)
 	}
-	write(t, r.Store, func(tx *store.TeamTx) error { return tx.ReplaceDrafts(s.UserID, rows, started) })
+	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.ReplaceDrafts(tx, s.UserID, rows, started) })
 	first := list()
 	assert.Equal(t, wire.FreshCurrent, first.Freshness[0].State)
 	require.Len(t, first.Items, 1)
@@ -65,6 +67,6 @@ func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 	s.LiveSince = time.Now().Add(time.Second)
 	assert.Equal(t, wire.FreshStale, list().Freshness[0].State, "a pre-reconnect listing cannot be current")
 	s.LiveSince = started.Add(-time.Second)
-	write(t, r.Store, func(tx *store.TeamTx) error { return tx.StaleDrafts(s.UserID) })
+	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.StaleDrafts(tx, s.UserID) })
 	assert.Equal(t, wire.FreshStale, list().Freshness[0].State)
 }

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -20,7 +22,7 @@ func TestDraftRefreshKeepsRowsUntilComplete(t *testing.T) {
 	f.srv.ServeDrafts(f.ws)
 	old := f.ws.PutDraft(fakeslack.SimDraft{ID: "DfOld", Blocks: json.RawMessage(`[]`), Destinations: json.RawMessage(`[{"channel_id":"C1"}]`)})
 	f.refresh(t, st, Drafts)
-	status, err := st.DraftRefresh(t.Context(), team, self)
+	status, err := userstate.GetDraftRefresh(st, t.Context(), team, self)
 	require.NoError(t, err)
 	assert.Equal(t, "current", status.State)
 	started := status.ListedAt
@@ -44,26 +46,26 @@ func TestDraftRefreshKeepsRowsUntilComplete(t *testing.T) {
 	done, err := refresh.Step(t.Context(), f.client, write)
 	require.NoError(t, err)
 	require.False(t, done)
-	rows, err := st.Drafts(t.Context(), team, self, "", "", 100)
+	rows, err := userstate.Drafts(st, t.Context(), team, self, "", "", 100)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "DfOld", rows[0].ID)
 	_, err = refresh.Step(t.Context(), f.client, write)
 	require.Error(t, err)
-	status, err = st.DraftRefresh(t.Context(), team, self)
+	status, err = userstate.GetDraftRefresh(st, t.Context(), team, self)
 	require.NoError(t, err)
 	assert.Equal(t, "stale", status.State)
 	assert.Equal(t, started, status.ListedAt)
-	row, err := st.Draft(t.Context(), team, self, "DfOld")
+	row, err := userstate.GetDraft(st, t.Context(), team, self, "DfOld")
 	require.NoError(t, err)
 	assert.True(t, row.Present)
 	f.srv.ServeDrafts(f.ws)
 	f.refresh(t, st, Drafts)
-	row, err = st.Draft(t.Context(), team, self, "DfOld")
+	row, err = userstate.GetDraft(st, t.Context(), team, self, "DfOld")
 	require.NoError(t, err)
 	assert.False(t, row.Present)
 	assert.Empty(t, row.Raw)
-	rows, err = st.Drafts(t.Context(), team, self, "", "", 100)
+	rows, err = userstate.Drafts(st, t.Context(), team, self, "", "", 100)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "DfNew", rows[0].ID)
@@ -81,13 +83,13 @@ func TestDraftRefreshRestartsAfterNativeEvent(t *testing.T) {
 	done, err := refresh.Step(t.Context(), f.client, write)
 	require.NoError(t, err)
 	require.False(t, done)
-	require.NoError(t, write(t.Context(), func(tx *store.TeamTx) error { return tx.DraftsChanged(self) }))
+	require.NoError(t, write(t.Context(), func(tx *store.TeamTx) error { return userstate.DraftsChanged(tx, self) }))
 	f.srv.Reply("drafts.list", []byte(`{"ok":true,"drafts":[],"has_more":false}`))
 	done, err = refresh.Step(t.Context(), f.client, write)
 	require.NoError(t, err)
 	assert.False(t, done, "a raced snapshot must not commit")
 	f.refresh(t, st, Drafts)
-	rows, err := st.Drafts(t.Context(), team, self, "", "", 100)
+	rows, err := userstate.Drafts(st, t.Context(), team, self, "", "", 100)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }

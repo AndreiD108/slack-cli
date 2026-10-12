@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -30,14 +32,14 @@ func TestSavedRefreshWalksEveryFilterAndDropsVanishedItems(t *testing.T) {
 	_, err = f.client.AddReminder(t.Context(), "stretch", 2000000000)
 	require.NoError(t, err)
 	require.NoError(t, st.WriteTeam(t.Context(), scope, func(tx *store.TeamTx) error {
-		return tx.UpsertSaved(store.SavedItem{ItemType: "message", ItemID: "C9", TS: "9.000000", State: "in_progress"})
+		return userstate.UpsertSaved(tx, userstate.SavedItem{ItemType: "message", ItemID: "C9", TS: "9.000000", State: "in_progress"})
 	}))
 
 	f.refresh(t, st, Saved)
 	states := map[string]string{}
 	for _, it := range saved(t, st) {
 		states[it.ItemID+"/"+it.TS] = it.State
-		if it.ItemType == store.SavedReminder {
+		if it.ItemType == userstate.SavedReminder {
 			assert.Equal(t, "stretch", it.Text)
 			assert.Equal(t, int64(2000000000), it.DateDue)
 		}
@@ -89,7 +91,7 @@ func TestMarkersRefreshReadsCountsAndSubscribedThreads(t *testing.T) {
 	require.NoError(t, f.client.MarkConversation(t.Context(), "C1", "1.000001"))
 	require.NoError(t, f.client.MarkThread(t.Context(), "C1", "1.000001", "1.000005", false))
 	require.NoError(t, st.WriteTeam(t.Context(), scope, func(tx *store.TeamTx) error {
-		return tx.SetReadMarker("C7", "", "7.000000")
+		return userstate.SetReadMarker(tx, "C7", "", "7.000000")
 	}))
 
 	assert.Equal(t, 2, f.refresh(t, st, Markers), "client.counts, then the thread view")
@@ -107,7 +109,7 @@ func TestSectionsRefreshReplacesTheSidebar(t *testing.T) {
 	require.NoError(t, f.client.SectionChannels(t.Context(), id, []string{"C1"}, nil))
 	require.NoError(t, f.client.SetSection(t.Context(), id, "work", "", "Lchannels"))
 	require.NoError(t, st.WriteTeam(t.Context(), scope, func(tx *store.TeamTx) error {
-		return tx.UpsertSection(store.Section{ID: "Sgone", Type: "standard"})
+		return userstate.UpsertSection(tx, userstate.Section{ID: "Sgone", Type: "standard"})
 	}))
 
 	f.refresh(t, st, Sections)

@@ -1,4 +1,4 @@
-package store
+package userstate
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // Saved item types: a saved message or a reminder.
@@ -52,19 +54,19 @@ const fenceTTL = time.Hour
 // team's whole Later list; ErrRefreshRaced when the list changed after
 // since. A listed item drops its deletion fence; fences older than
 // fenceTTL are pruned.
-func (t *TeamTx) ReplaceSaved(items []SavedItem, since time.Time) error {
-	if err := t.refreshFence(ResourceSaved, since); err != nil {
+func ReplaceSaved(t *store.TeamTx, items []SavedItem, since time.Time) error {
+	if err := refreshFence(t, ResourceSaved, since); err != nil {
 		return err
 	}
-	if _, err := t.exec(`DELETE FROM saved_items WHERE team_id = ?`, t.team); err != nil {
+	if _, err := t.SQL().ExecContext(t.Context(), `DELETE FROM saved_items WHERE team_id = ?`, t.Team()); err != nil {
 		return fmt.Errorf("replace saved items: %w", err)
 	}
-	if _, err := t.exec(`DELETE FROM saved_deleted WHERE team_id = ? AND deleted_at < ?`,
-		t.team, time.Now().Add(-fenceTTL).Unix()); err != nil {
+	if _, err := t.SQL().ExecContext(t.Context(), `DELETE FROM saved_deleted WHERE team_id = ? AND deleted_at < ?`,
+		t.Team(), time.Now().Add(-fenceTTL).Unix()); err != nil {
 		return fmt.Errorf("prune saved deletion fences: %w", err)
 	}
 	for i := range items {
-		if err := t.putSaved(items[i]); err != nil {
+		if err := putSaved(t, items[i]); err != nil {
 			return err
 		}
 	}
@@ -72,13 +74,13 @@ func (t *TeamTx) ReplaceSaved(items []SavedItem, since time.Time) error {
 }
 
 // UpsertSaved stores one item unless the stored copy was updated later.
-func (t *TeamTx) UpsertSaved(s SavedItem) error {
-	if err := t.touch(ResourceSaved); err != nil {
+func UpsertSaved(t *store.TeamTx, s SavedItem) error {
+	if err := touch(t, ResourceSaved); err != nil {
 		return err
 	}
 	var updated int64
-	err := t.queryRow(`SELECT date_updated FROM saved_items WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
-		t.team, s.ItemType, s.ItemID, s.TS).Scan(&updated)
+	err := t.SQL().QueryRowContext(t.Context(), `SELECT date_updated FROM saved_items WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
+		t.Team(), s.ItemType, s.ItemID, s.TS).Scan(&updated)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -86,8 +88,8 @@ func (t *TeamTx) UpsertSaved(s SavedItem) error {
 	case updated > s.DateUpdated:
 		return nil
 	}
-	err = t.queryRow(`SELECT date_updated FROM saved_deleted WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
-		t.team, s.ItemType, s.ItemID, s.TS).Scan(&updated)
+	err = t.SQL().QueryRowContext(t.Context(), `SELECT date_updated FROM saved_deleted WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
+		t.Team(), s.ItemType, s.ItemID, s.TS).Scan(&updated)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -95,21 +97,21 @@ func (t *TeamTx) UpsertSaved(s SavedItem) error {
 	case updated >= s.DateUpdated:
 		return nil
 	}
-	return t.putSaved(s)
+	return putSaved(t, s)
 }
 
-func (t *TeamTx) putSaved(s SavedItem) error {
-	if _, err := t.exec(`DELETE FROM saved_deleted WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
-		t.team, s.ItemType, s.ItemID, s.TS); err != nil {
+func putSaved(t *store.TeamTx, s SavedItem) error {
+	if _, err := t.SQL().ExecContext(t.Context(), `DELETE FROM saved_deleted WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?`,
+		t.Team(), s.ItemType, s.ItemID, s.TS); err != nil {
 		return fmt.Errorf("clear saved deletion fence: %w", err)
 	}
-	if _, err := t.exec(`INSERT INTO saved_items (team_id, `+savedColumns+`)
+	if _, err := t.SQL().ExecContext(t.Context(), `INSERT INTO saved_items (team_id, `+savedColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (team_id, item_type, item_id, ts) DO UPDATE SET state = excluded.state,
 			todo_state = excluded.todo_state, is_archived = excluded.is_archived, text = excluded.text,
 			date_created = excluded.date_created, date_due = excluded.date_due,
 			date_completed = excluded.date_completed, date_updated = excluded.date_updated, raw = excluded.raw`,
-		t.team, s.ItemType, s.ItemID, s.TS, s.State, s.TodoState, boolInt(s.Archived), s.Text, s.DateCreated,
+		t.Team(), s.ItemType, s.ItemID, s.TS, s.State, s.TodoState, boolInt(s.Archived), s.Text, s.DateCreated,
 		s.DateDue, s.DateCompleted, s.DateUpdated, rawJSON(s.Raw)); err != nil {
 		return fmt.Errorf("store saved item %s %s: %w", s.ItemID, s.TS, err)
 	}
@@ -119,19 +121,19 @@ func (t *TeamTx) putSaved(s SavedItem) error {
 // DeleteSaved removes one item last updated at updated (Unix seconds) and
 // fences it: a later event no newer than updated does not restore it. A
 // stored row updated after that is kept.
-func (t *TeamTx) DeleteSaved(k SavedKey, updated int64) error {
-	if err := t.touch(ResourceSaved); err != nil {
+func DeleteSaved(t *store.TeamTx, k SavedKey, updated int64) error {
+	if err := touch(t, ResourceSaved); err != nil {
 		return err
 	}
-	if _, err := t.exec(`DELETE FROM saved_items WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?
-		AND date_updated <= ?`, t.team, k.ItemType, k.ItemID, k.TS, updated); err != nil {
+	if _, err := t.SQL().ExecContext(t.Context(), `DELETE FROM saved_items WHERE team_id = ? AND item_type = ? AND item_id = ? AND ts = ?
+		AND date_updated <= ?`, t.Team(), k.ItemType, k.ItemID, k.TS, updated); err != nil {
 		return fmt.Errorf("delete saved item: %w", err)
 	}
-	if _, err := t.exec(`INSERT INTO saved_deleted (team_id, item_type, item_id, ts, date_updated, deleted_at)
+	if _, err := t.SQL().ExecContext(t.Context(), `INSERT INTO saved_deleted (team_id, item_type, item_id, ts, date_updated, deleted_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (team_id, item_type, item_id, ts) DO UPDATE SET
 			date_updated = MAX(date_updated, excluded.date_updated), deleted_at = excluded.deleted_at`,
-		t.team, k.ItemType, k.ItemID, k.TS, updated, time.Now().Unix()); err != nil {
+		t.Team(), k.ItemType, k.ItemID, k.TS, updated, time.Now().Unix()); err != nil {
 		return fmt.Errorf("fence deleted saved item: %w", err)
 	}
 	return nil
@@ -151,7 +153,7 @@ type SavedFilter struct {
 }
 
 // SavedItems reads the team's saved items.
-func (s *Store) SavedItems(ctx context.Context, team string, f SavedFilter) ([]SavedItem, error) {
+func SavedItems(s *store.Store, ctx context.Context, team string, f SavedFilter) ([]SavedItem, error) {
 	q := `SELECT ` + savedColumns + ` FROM saved_items WHERE team_id = ?`
 	args := []any{team}
 	in := func(col string, vals []string) {
@@ -185,7 +187,7 @@ func (s *Store) SavedItems(ctx context.Context, team string, f SavedFilter) ([]S
 		q += ` LIMIT ?`
 		args = append(args, f.Limit)
 	}
-	rows, err := s.reader.QueryContext(ctx, q, args...)
+	rows, err := s.Reader().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read saved items: %w", err)
 	}
@@ -206,4 +208,11 @@ func (s *Store) SavedItems(ctx context.Context, team string, f SavedFilter) ([]S
 		out = append(out, it)
 	}
 	return out, rows.Err()
+}
+
+func rawJSON(b json.RawMessage) string {
+	if len(b) == 0 {
+		return "{}"
+	}
+	return string(b)
 }

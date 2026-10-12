@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -51,23 +53,23 @@ func applyAll(t *testing.T, st *store.Store, events ...string) []apply.Result {
 	return out
 }
 
-func saved(t *testing.T, st *store.Store) []store.SavedItem {
+func saved(t *testing.T, st *store.Store) []userstate.SavedItem {
 	t.Helper()
-	items, err := st.SavedItems(t.Context(), team, store.SavedFilter{})
+	items, err := userstate.SavedItems(st, t.Context(), team, userstate.SavedFilter{})
 	require.NoError(t, err)
 	return items
 }
 
 func marker(t *testing.T, st *store.Store, conv, thread string) string {
 	t.Helper()
-	m, _, err := st.ReadMarker(t.Context(), team, conv, thread)
+	m, _, err := userstate.GetReadMarker(st, t.Context(), team, conv, thread)
 	require.NoError(t, err)
 	return m.LastRead
 }
 
 func sectionIDs(t *testing.T, st *store.Store) ([]string, map[string][]string) {
 	t.Helper()
-	secs, err := st.Sections(t.Context(), team)
+	secs, err := userstate.Sections(st, t.Context(), team)
 	require.NoError(t, err)
 	var ids []string
 	channels := map[string][]string{}
@@ -101,7 +103,7 @@ func TestSavedEventsAddUpdateAndDelete(t *testing.T) {
 	)
 	items := saved(t, st)
 	require.Len(t, items, 2)
-	byID := map[string]store.SavedItem{}
+	byID := map[string]userstate.SavedItem{}
 	for _, it := range items {
 		byID[it.ItemID] = it
 	}
@@ -131,7 +133,7 @@ func TestMarkEventsMoveConversationAndThreadMarkers(t *testing.T) {
 func TestSectionEventsRelinkAndMoveChannels(t *testing.T) {
 	st := openStore(t)
 	require.NoError(t, st.WriteTeam(t.Context(), scope, func(tx *store.TeamTx) error {
-		return tx.ReplaceSections([]store.Section{
+		return userstate.ReplaceSections(tx, []userstate.Section{
 			{ID: "Lstars", Type: "stars", NextID: "Lchannels"},
 			{ID: "Lchannels", Type: "channels", Channels: []string{"C1"}},
 		}, time.Now())
@@ -166,7 +168,7 @@ func TestSectionMapsTruncationFromThePageCursor(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"channel_section_id":"S1","name":"n","type":"standard","emoji":"x",
 		"next_channel_section_id":null,"last_updated":3,"channel_ids_page":{"channel_ids":["C1"],"count":7,"cursor":"abc"}}`), &s))
 	got := Section(&s)
-	assert.Equal(t, store.Section{ID: "S1", Name: "n", Type: "standard", Emoji: "x", Truncated: true, LastUpdated: 3, Channels: []string{"C1"}}, got)
+	assert.Equal(t, userstate.Section{ID: "S1", Name: "n", Type: "standard", Emoji: "x", Truncated: true, LastUpdated: 3, Channels: []string{"C1"}}, got)
 }
 
 func TestRichTextFlattensBlocksAndElements(t *testing.T) {

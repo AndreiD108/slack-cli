@@ -6,7 +6,8 @@ read-only pool, embedded forward-only migrations, typed repos, team bindings, pu
 
 ## Scope
 
-Everything under `internal/store/`. No nested CLAUDE.md. Coverage state lives in `internal/coverage`,
+Everything under `internal/store/`, including `attempts/` and `userstate/`. No nested CLAUDE.md.
+Coverage state lives in `internal/coverage`,
 which this package calls inside its transactions.
 
 ## File tree
@@ -15,6 +16,21 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
+attempts/                   mutation ledger, inspected snapshots and private upload progress; caller-owned transactions
+  snapshot.go               pin inspected remote content once before a reserved attempt writes
+  uploads.go                private file IDs and confirmed upload stages retained on each attempt
+  attempts.go               reserve/replay, guarded moves, local events, restart uncertainty, Get
+  attempts_test.go          reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
+userstate/                  saved items, read markers, sidebar sections and drafts; refresh and observation fences
+  saved.go                  Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
+  markers.go                conversation/thread read markers: ReplaceReadMarkers, SetReadMarker, GetReadMarker
+  sections.go               sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
+  drafts.go                 native draft snapshots, active paging, terminal/absence observation fences
+  drafts_refresh.go         durable draft polling state: start, stale, complete-list timestamp
+  changes.go                per-resource last change time; refresh commits begun earlier refused (ErrRefreshRaced)
+  userstate_test.go         saved/deletion fences, replace/filters/paging, markers replace, raced refreshes, section order, relink
+  drafts_test.go            complete-snapshot fence rejects delayed unseen-ID replay, user scope and later observations
+  helpers_test.go           bound store fixtures for user-state repository tests
 migrations/                 numbered schema steps, embedded; append only
   0001_initial.sql          workspaces, bindings, conversations, members, users, messages, reactions, files, coverage, ...
   0002_live.sql             gaps.from_ts (where reconciliation pages from), thread-parent partial index
@@ -40,15 +56,8 @@ journal_content.go          semantic message/attachment comparison; excludes der
 journal_identity_test.go    time ties, restart, scoped counts/cursor fences, purge/rebind and migration without invented history
 journal_test.go             semantic edits, reaction diffs, replay suppression, rollback, signals and permanent retention
 reactions_repo.go           snapshot reaction differences through individual add/remove transitions
-drafts_repo.go              native draft snapshots, active paging, terminal/absence observation fences
-drafts_repo_test.go         complete-snapshot fence rejects delayed unseen-ID replay, user scope and later observations
-drafts_refresh.go           durable draft polling state: start, stale, complete-list timestamp
-attempt_uploads.go          private file IDs and confirmed upload stages retained on each attempt
-attempt_snapshot.go         pin inspected remote content once before a reserved attempt writes
 enumerate_repo.go           ListMessages: cross-conversation filters, ts/conversation keyset, replies included
 enumerate_repo_test.go      all-scope defaults, intersections, timestamp ties, tombstones, reply timestamps
-attempts_repo.go            ReserveAttempt (insert or return), MoveAttempt (guarded states), SetAttemptLocal, UncertainOpenAttempts, Attempt
-attempts_repo_test.go       reserve dedupe, stale generation writes nothing, state order, open → uncertain after reopen
 backfill.go                 0011's Go step: text with blocks folded in, bot_name, attachments from raw, batched by rowid, resumable
 backfill_test.go            interrupted backfill resumes from its progress row; columns filled, raw and blocks dropped, tombstone empty
 bindings.go                 Bind: one user per team, generation update, BindingConflictError
@@ -63,7 +72,6 @@ membership.go               Kind, Tier, TierOf (only tier derivation: monitoring
 membership_test.go          tier table, repeat no-op, join/leave public/private outcomes, kind change
 messages_repo.go            Message upsert/WriteMessage (idempotent on the content columns, edit order, revision), tombstones, children, ThreadTargets
 live_repo.go                LiveCheckpoint; live writes: EditMessage, NoteReply, NoteLatestReply, SetThreadState, reactions; TimelineTS/ReplyTS
-markers_repo.go             read markers per conversation ("" thread) and thread: ReplaceReadMarkers (whole set), SetReadMarker, ReadMarker
 measure_test.go             (build tag measure) migrates the archive copy at ~/tmp/slack-cli-measure (destructive) and vacuums it, timing both
 messages_repo_test.go       idempotency, edit ordering, revision, tombstones, pending row in the change's tx
 migrate.go                  embedded migrations, optional Go step per version (own transactions, resumable), refuse a newer database
@@ -74,13 +82,9 @@ open.go                     Open: private dir/file, archive flock, escaped URI, 
 open_test.go                migrate, permissions, URI chars in path, second owner refused, panic rollback, newer schema, FTS5
 pending.go                  Op (user: names changed), enqueue in change tx, Changed, PendingChanges, Ack/RequireChanges, Collapse
 pending_test.go             per-container collapse, consumer writing during drain, drain after a crash, user name changes
-personal_changes.go         per-resource last change time; refresh commits begun earlier refused (ErrRefreshRaced)
-personal_repo_test.go       saved/deletion fences, replace/filters/paging, markers replace, raced refreshes, section order, relink
 purge.go                    Purge: delete a team from every table with team_id, counts per table, then a backlog reset
 search_repo.go              search reads: TopLevelTS, indexed ThreadTS, MessagesAt and ArchiveID
 search_repo_test.go         thread parent inclusion, deduplication, reply ordering and tombstones
-saved_repo.go               Later items: ReplaceSaved, UpsertSaved (date_updated fence), DeleteSaved (fenced), SavedItems (filters, paging)
-sections_repo.go            sidebar sections: Replace, Upsert (last_updated fence, Slack-style relink), Delete (tombstone), channels, order
 users_repo.go               UpsertUser (new/renamed → user change), Users (filters, handle/id paging), User, MissingUsers (authors without a row)
 vacuum.go                   Vacuum (`slack-cli vacuum`): lock, free-space and schema checks, VACUUM, file size before/after
 vacuum_test.go              refusals (no archive, daemon holds the lock, low disk, unmigrated), freed pages returned
@@ -88,6 +92,11 @@ wal_integration_test.go     (integration) readers see whole batches during a wri
 writer.go                   Write (single slot, rollback on panic), WriteTeam (binding generation check), Tx, TeamTx, Scope
 ```
 <!-- END FILE TREE -->
+
+## Repository ownership
+
+- `attempts` owns the mutation ledger. Reservation uses `*store.TeamTx`; completion and restart recovery use ungated `*store.Tx` so re-login cannot prevent recording a sent write.
+- `userstate` owns saved items, markers, sections, drafts and refresh fences. Both subpackages use caller-owned transactions; migrations, purge, journal and search writes stay in `store`.
 
 ## Write rules
 

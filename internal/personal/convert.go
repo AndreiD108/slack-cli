@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // SavedItem maps a Later item to its row; a reminder's text comes from its
 // rich-text description.
-func SavedItem(s *slackapi.SavedItem) store.SavedItem {
-	return store.SavedItem{
+func SavedItem(s *slackapi.SavedItem) userstate.SavedItem {
+	return userstate.SavedItem{
 		ItemType: s.ItemType, ItemID: s.ItemID, TS: s.TS, State: s.State, TodoState: s.TodoState,
 		Archived: s.IsArchived, Text: richText(s.Description), DateCreated: s.DateCreated, DateDue: s.DateDue,
 		DateCompleted: s.DateCompleted, DateUpdated: s.DateUpdated, Raw: s.Raw,
@@ -20,8 +21,8 @@ func SavedItem(s *slackapi.SavedItem) store.SavedItem {
 
 // Section maps a listed section to its row; Truncated when Slack's page of
 // its channels has more after it.
-func Section(s *slackapi.ChannelSection) store.Section {
-	out := store.Section{
+func Section(s *slackapi.ChannelSection) userstate.Section {
+	out := userstate.Section{
 		ID: s.ID, Name: s.Name, Type: s.Type, Emoji: s.Emoji, LastUpdated: s.LastUpdated,
 		Truncated: s.ChannelIDs.Cursor != "", Channels: s.ChannelIDs.IDs,
 	}

@@ -75,34 +75,19 @@ func fill(t *testing.T, s *Store, team string) {
 		if err := tx.SetCheckpoint("", "users", "cursor"); err != nil {
 			return err
 		}
-		if _, _, err := tx.ReserveAttempt(Attempt{ID: "attempt-" + team, Login: "l", Operation: "op"}); err != nil {
-			return err
-		}
-		if err := tx.UpsertSaved(SavedItem{ItemType: SavedMessage, ItemID: "C1", TS: "1.000001", State: "in_progress"}); err != nil {
-			return err
-		}
-		if err := tx.DeleteSaved(SavedKey{SavedReminder, "Sa1", ""}, 1); err != nil {
-			return err
-		}
-		if err := tx.DeleteSection("S9"); err != nil {
-			return err
-		}
-		if err := tx.SetReadMarker("C1", "", "1.000001"); err != nil {
-			return err
-		}
-		if err := tx.UpsertSection(Section{ID: "S1", Name: "s", Type: "standard"}); err != nil {
-			return err
-		}
-		if err := tx.AddSectionChannels("S1", []string{"C1"}); err != nil {
-			return err
-		}
-		if err := tx.UpsertDraft(Draft{ID: "Dr1", UserID: "U1", Version: "1.000001", ObservedAt: tx.now, Present: true}); err != nil {
-			return err
-		}
-		if err := tx.BeginDraftRefresh("U1", tx.now); err != nil {
-			return err
-		}
 		for _, q := range []string{
+			`INSERT INTO attempts (id,team_id,login,operation,target,state,created_at,updated_at)
+				VALUES ('attempt-' || ?1,?1,'l','op','{}','reserved',0,0)`,
+			`INSERT INTO saved_items (team_id,item_type,item_id,ts,state) VALUES (?,'message','C1','1.000001','in_progress')`,
+			`INSERT INTO saved_deleted (team_id,item_type,item_id,date_updated,deleted_at) VALUES (?,'reminder','Sa1',1,0)`,
+			`INSERT INTO sections_deleted (team_id,id,deleted_at) VALUES (?,'S9',0)`,
+			`INSERT INTO read_markers (team_id,conversation_id,last_read,updated_at) VALUES (?,'C1','1.000001',0)`,
+			`INSERT INTO sections (team_id,id,name,type) VALUES (?,'S1','s','standard')`,
+			`INSERT INTO section_channels (team_id,section_id,conversation_id) VALUES (?,'S1','C1')`,
+			`INSERT INTO drafts (team_id,user_id,id,version,observed_at,present,deleted,sent,data,files)
+				VALUES (?,'U1','Dr1','1.000001',0,1,0,0,'','')`,
+			`INSERT INTO draft_refreshes (team_id,user_id,state) VALUES (?,'U1','refreshing')`,
+			`INSERT INTO personal_changes (team_id,resource,changed_at) VALUES (?,'drafts',0)`,
 			`INSERT INTO inboxes (team_id,user_id,epoch,name,generation,acknowledged_sequence,start_sequence,start_json,event_types,created_at,updated_at)
 				SELECT team_id,user_id,epoch,'test','g1',0,0,'{"mode":"now"}','["message_created"]',0,0
 				FROM journal_scopes WHERE team_id = ?`,

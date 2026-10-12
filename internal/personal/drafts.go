@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // DraftRefreshInterval is the delay between completed draft polls.
@@ -37,16 +38,16 @@ func DraftEvent(reply slackapi.DraftReply, observed time.Time) (apply.Event, err
 }
 
 // DraftRow validates ownership and keeps only the draft's referenced file metadata.
-func DraftRow(d slackapi.Draft, files []slackapi.FileObject, team, user string, observed time.Time) (store.Draft, error) {
+func DraftRow(d slackapi.Draft, files []slackapi.FileObject, team, user string, observed time.Time) (userstate.Draft, error) {
 	if d.ID == "" || d.TeamID != team || d.UserID != user {
-		return store.Draft{}, fmt.Errorf("draft identity does not match the selected login")
+		return userstate.Draft{}, fmt.Errorf("draft identity does not match the selected login")
 	}
 	if _, err := slackapi.DraftSuccessor(d.Version); err != nil {
-		return store.Draft{}, err
+		return userstate.Draft{}, err
 	}
 	if d.Active() {
 		if _, err := d.Destination(); err != nil {
-			return store.Draft{}, err
+			return userstate.Draft{}, err
 		}
 	}
 	byID := map[string]slackapi.FileObject{}
@@ -63,16 +64,16 @@ func DraftRow(d slackapi.Draft, files []slackapi.FileObject, team, user string, 
 	}
 	metadata, err := json.Marshal(attached)
 	if err != nil {
-		return store.Draft{}, err
+		return userstate.Draft{}, err
 	}
 	raw := d.Raw
 	if len(raw) == 0 {
 		raw, err = json.Marshal(d)
 		if err != nil {
-			return store.Draft{}, err
+			return userstate.Draft{}, err
 		}
 	}
-	return store.Draft{ID: d.ID, UserID: user, Version: d.Version, ObservedAt: observed, Present: d.Active(), Deleted: d.Deleted, Sent: d.Sent, Raw: raw, Files: metadata}, nil
+	return userstate.Draft{ID: d.ID, UserID: user, Version: d.Version, ObservedAt: observed, Present: d.Active(), Deleted: d.Deleted, Sent: d.Sent, Raw: raw, Files: metadata}, nil
 }
 
 func draftObserved(env apply.Env, ev apply.Event) (apply.Result, error) {
@@ -91,7 +92,7 @@ func draftObserved(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if err != nil {
 		return apply.Result{}, err
 	}
-	return apply.Result{}, env.Tx.UpsertDraft(row)
+	return apply.Result{}, userstate.UpsertDraft(env.Tx, row)
 }
 
 func draftChanged(env apply.Env, ev apply.Event) (apply.Result, error) {
@@ -104,5 +105,5 @@ func draftChanged(env apply.Env, ev apply.Event) (apply.Result, error) {
 	if who.User != "" && who.User != env.Self {
 		return apply.Result{}, nil
 	}
-	return apply.Result{Refresh: true}, env.Tx.DraftsChanged(env.Self)
+	return apply.Result{Refresh: true}, userstate.DraftsChanged(env.Tx, env.Self)
 }

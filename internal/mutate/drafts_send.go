@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/normalize"
@@ -64,7 +66,7 @@ func (m *Mutator) SendDraft(ctx context.Context, l Login, req wire.DraftTarget) 
 			if err != nil {
 				return nil, err
 			}
-			if err := m.Store.Write(ctx, func(tx *store.Tx) error { return tx.SetAttemptSnapshot(req.AttemptID, snapshot) }); err != nil {
+			if err := m.Store.Write(ctx, func(tx *store.Tx) error { return attempts.SetAttemptSnapshot(tx, req.AttemptID, snapshot) }); err != nil {
 				return nil, err
 			}
 			ts, err = l.Slack.PublishDraft(ctx, source, dest, clientID, normalize.FlattenBlocks(source.Blocks))

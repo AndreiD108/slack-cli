@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/attach"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
@@ -27,7 +29,7 @@ func (m *Mutator) prepareDraftFiles(ctx context.Context, id string, content wire
 	if len(content.FileTitles) > len(content.Files) {
 		return nil, failure.New(failure.Usage, "a file title has no corresponding file", "pass at most one --file-title per --file")
 	}
-	_, err := m.Store.Attempt(ctx, id)
+	_, err := attempts.Get(m.Store, ctx, id)
 	if err == nil {
 		files := make([]attach.File, len(content.Files))
 		for i, path := range content.Files {
@@ -52,13 +54,13 @@ func (m *Mutator) uploadDraftFiles(ctx context.Context, l Login, id string, file
 	if !checked(files) {
 		return nil, nil, errUnchecked
 	}
-	return attach.Private(ctx, l.Slack, files, func(file store.AttemptUpload) error {
+	return attach.Private(ctx, l.Slack, files, func(file attempts.AttemptUpload) error {
 		if file.ID == "" {
 			return failure.New(failure.Remote, "Slack did not return an upload file ID", "inspect `slack-cli attempts get "+id+"` before starting another attempt")
 		}
 		record, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordBudget)
 		defer cancel()
-		if err := m.Store.Write(record, func(tx *store.Tx) error { return tx.RecordAttemptUpload(id, file) }); err != nil {
+		if err := m.Store.Write(record, func(tx *store.Tx) error { return attempts.RecordAttemptUpload(tx, id, file) }); err != nil {
 			return failure.Wrap(failure.Internal, "could not record private upload progress", "run `slack-cli attempts get "+id+"` and inspect the private files in Slack before any new attempt", err)
 		}
 		return nil
@@ -68,7 +70,7 @@ func (m *Mutator) uploadDraftFiles(ctx context.Context, l Login, id string, file
 func (m *Mutator) withUploadProgress(ctx context.Context, id string, f *failure.Error) *failure.Error {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordBudget)
 	defer cancel()
-	a, err := m.Store.Attempt(record, id)
+	a, err := attempts.Get(m.Store, record, id)
 	if err != nil || len(a.Uploads) == 0 {
 		return f
 	}

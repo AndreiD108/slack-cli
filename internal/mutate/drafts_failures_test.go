@@ -6,25 +6,26 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func TestDraftFailureRetainsPrivateUploadProgress(t *testing.T) {
 	for _, tc := range []struct {
 		method, stage string
 		fault         fakeslack.Fault
-		state         store.AttemptState
+		state         attempts.AttemptState
 	}{
-		{"files.upload_bytes", "allocated", fakeslack.Status(500), store.AttemptFailed},
-		{"files.completeUploadExternal", "uploaded", fakeslack.Reset(), store.AttemptUncertain},
-		{"drafts.create", "completed", fakeslack.Reset(), store.AttemptUncertain},
-		{"drafts.create", "completed", fakeslack.SlackError("attached_draft_exists"), store.AttemptFailed},
+		{"files.upload_bytes", "allocated", fakeslack.Status(500), attempts.AttemptFailed},
+		{"files.completeUploadExternal", "uploaded", fakeslack.Reset(), attempts.AttemptUncertain},
+		{"drafts.create", "completed", fakeslack.Reset(), attempts.AttemptUncertain},
+		{"drafts.create", "completed", fakeslack.SlackError("attached_draft_exists"), attempts.AttemptFailed},
 	} {
 		t.Run(tc.method+"-"+string(tc.state), func(t *testing.T) {
 			f := newFixture(t)
@@ -72,10 +73,10 @@ func TestDraftReadBackMismatchAndAmbiguity(t *testing.T) {
 		name  string
 		fault fakeslack.Fault
 		class failure.Class
-		state store.AttemptState
+		state attempts.AttemptState
 	}{
-		{"unread", fakeslack.Reset(), failure.Remote, store.AttemptUncertain},
-		{"wrong-owner", fakeslack.Before(func() {}), failure.Conflict, store.AttemptUncertain},
+		{"unread", fakeslack.Reset(), failure.Remote, attempts.AttemptUncertain},
+		{"wrong-owner", fakeslack.Before(func() {}), failure.Conflict, attempts.AttemptUncertain},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)

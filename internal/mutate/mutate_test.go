@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,14 +33,14 @@ func (f *fixture) postAt(ts string, during func()) {
 func TestReservationCommitsBeforeSlackIsContacted(t *testing.T) {
 	f := newFixture(t)
 	ts := f.seed("C1", self, "hello", "", false)
-	var seen store.AttemptState
+	var seen attempts.AttemptState
 	f.postAt(ts, func() { seen = f.attempt("attempt-reserve").State })
 
 	_, err := f.m.Send(t.Context(), f.login, wire.MessageSendRequest{AttemptID: "attempt-reserve", Conversation: "C1", Text: "hello"})
 	require.NoError(t, err)
-	assert.Equal(t, store.AttemptReserved, seen, "the reservation is readable while Slack handles the write")
+	assert.Equal(t, attempts.AttemptReserved, seen, "the reservation is readable while Slack handles the write")
 	a := f.attempt("attempt-reserve")
-	assert.Equal(t, store.AttemptConfirmed, a.State)
+	assert.Equal(t, attempts.AttemptConfirmed, a.State)
 	assert.Equal(t, wire.OpMessageSend, a.Operation)
 	assert.JSONEq(t, `{"conversation":"C1"}`, string(a.Target))
 	assert.JSONEq(t, `{"ok":true,"channel":"C1","ts":"`+ts+`"}`, string(a.Slack))
@@ -120,7 +122,7 @@ func TestLostReplyIsUncertain(t *testing.T) {
 	assert.Equal(t, failure.Remote, fe.Class)
 	assert.Equal(t, "uncertain", fe.Details[wire.DetailAttemptState])
 	assert.Contains(t, fe.NextStep, "do not resend blindly")
-	assert.Equal(t, store.AttemptUncertain, f.attempt("attempt-lost").State)
+	assert.Equal(t, attempts.AttemptUncertain, f.attempt("attempt-lost").State)
 	assert.Len(t, f.srv.RequestsFor("chat.postMessage"), 1, "a mutation is never retried")
 }
 
@@ -132,7 +134,7 @@ func TestSlackRefusalFailsTheAttempt(t *testing.T) {
 	assert.Equal(t, "not_in_channel", fe.Details["slack_error"])
 	assert.Equal(t, "failed", fe.Details[wire.DetailAttemptState])
 	a := f.attempt("attempt-refused")
-	assert.Equal(t, store.AttemptFailed, a.State)
+	assert.Equal(t, attempts.AttemptFailed, a.State)
 	assert.JSONEq(t, `{"ok":false,"error":"not_in_channel"}`, string(a.Slack))
 }
 
@@ -147,7 +149,7 @@ func TestCheckContradictionIsConflictAfterOneRecheck(t *testing.T) {
 	assert.Equal(t, map[string]any{"ts": ts, "user": peer}, fe.Details["observed"])
 	assert.Equal(t, 1, f.waits)
 	assert.Len(t, f.srv.RequestsFor("conversations.history"), 2)
-	assert.Equal(t, store.AttemptFailed, f.attempt("attempt-mismatch").State)
+	assert.Equal(t, attempts.AttemptFailed, f.attempt("attempt-mismatch").State)
 }
 
 func TestCheckThatCannotReadIsUncertain(t *testing.T) {
@@ -160,7 +162,7 @@ func TestCheckThatCannotReadIsUncertain(t *testing.T) {
 	assert.Contains(t, fe.Message, "reading it back failed")
 	assert.Zero(t, f.waits, "only a contradiction is rechecked")
 	a := f.attempt("attempt-unread")
-	assert.Equal(t, store.AttemptUncertain, a.State)
+	assert.Equal(t, attempts.AttemptUncertain, a.State)
 	assert.NotEmpty(t, a.Slack, "Slack's reply was recorded before the check")
 }
 
@@ -171,7 +173,7 @@ func TestCanceledRequestStillRecordsTheOutcome(t *testing.T) {
 	f.postAt(ts, cancel)
 	_, err := f.m.Send(ctx, f.login, wire.MessageSendRequest{AttemptID: "attempt-cancel", Conversation: "C1", Text: "late"})
 	require.NoError(t, err)
-	assert.Equal(t, store.AttemptConfirmed, f.attempt("attempt-cancel").State)
+	assert.Equal(t, attempts.AttemptConfirmed, f.attempt("attempt-cancel").State)
 }
 
 func TestRecordedOutcomeIsTheReply(t *testing.T) {
@@ -191,7 +193,7 @@ func TestReloginAfterConsentSendsNothing(t *testing.T) {
 	assert.Equal(t, failure.Conflict, fe.Class)
 	assert.Contains(t, fe.Message, "was not sent")
 	assert.Empty(t, f.srv.RequestsFor("chat.postMessage"), "the new session's credentials are never used")
-	assert.Equal(t, store.AttemptFailed, f.attempt("attempt-relogin").State)
+	assert.Equal(t, attempts.AttemptFailed, f.attempt("attempt-relogin").State)
 }
 
 func TestSpentBudgetIsStillRecorded(t *testing.T) {
@@ -203,7 +205,7 @@ func TestSpentBudgetIsStillRecorded(t *testing.T) {
 	})
 	_, err := f.m.Send(t.Context(), f.login, wire.MessageSendRequest{AttemptID: "attempt-budget", Conversation: "C1", Text: "hi"})
 	assert.Equal(t, "uncertain", failed(t, err).Details[wire.DetailAttemptState])
-	assert.Equal(t, store.AttemptUncertain, f.attempt("attempt-budget").State, "recorded after the budget ran out")
+	assert.Equal(t, attempts.AttemptUncertain, f.attempt("attempt-budget").State, "recorded after the budget ran out")
 }
 
 func TestLocalApplyFailureRecoversOnReplay(t *testing.T) {
@@ -222,7 +224,7 @@ func TestLocalApplyFailureRecoversOnReplay(t *testing.T) {
 	assert.Equal(t, true, got[wire.FieldLocalPending])
 	_, stored := f.message("C1", ts)
 	assert.False(t, stored)
-	assert.Equal(t, store.AttemptConfirmed, f.attempt("attempt-local").State)
+	assert.Equal(t, attempts.AttemptConfirmed, f.attempt("attempt-local").State)
 
 	relogged := f.login
 	relogged.Scope.Generation = 2

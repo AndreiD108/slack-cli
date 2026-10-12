@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/normalize"
@@ -44,7 +46,7 @@ func DraftRecord(d slackapi.Draft, files []slackapi.FileObject) (wire.Draft, err
 	return out, nil
 }
 
-func storedDraft(row store.Draft) (wire.Draft, error) {
+func storedDraft(row userstate.Draft) (wire.Draft, error) {
 	var d slackapi.Draft
 	if err := json.Unmarshal(row.Raw, &d); err != nil {
 		return wire.Draft{}, err
@@ -59,7 +61,7 @@ func storedDraft(row store.Draft) (wire.Draft, error) {
 }
 
 func (r *Reader) draftFreshness(ctx context.Context, s Scope) ([]wire.Freshness, error) {
-	status, err := r.Store.DraftRefresh(ctx, s.TeamID, s.UserID)
+	status, err := userstate.GetDraftRefresh(r.Store, ctx, s.TeamID, s.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +93,7 @@ func (r *Reader) Drafts(ctx context.Context, s Scope, q wire.DraftsQuery) (wire.
 			return wire.DraftList{}, failure.New(failure.Usage, "invalid draft cursor boundary", "use next_cursor from `slack-cli drafts list` for this login")
 		}
 	}
-	rows, err := r.Store.Drafts(ctx, s.TeamID, s.UserID, after.After, after.ID, q.Limit+1)
+	rows, err := userstate.Drafts(r.Store, ctx, s.TeamID, s.UserID, after.After, after.ID, q.Limit+1)
 	if err != nil {
 		return wire.DraftList{}, err
 	}
@@ -117,7 +119,7 @@ func (r *Reader) Draft(ctx context.Context, s Scope, id string) (wire.DraftReply
 	if id == "" {
 		return wire.DraftReply{}, failure.New(failure.Usage, "a draft ID is required", "pass an id from `slack-cli drafts list`")
 	}
-	row, err := r.Store.Draft(ctx, s.TeamID, s.UserID, id)
+	row, err := userstate.GetDraft(r.Store, ctx, s.TeamID, s.UserID, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && (!row.Present || row.Deleted || row.Sent)) {
 		return wire.DraftReply{}, failure.New(failure.NotFound, fmt.Sprintf("draft %q is not active in the local archive", id), "run `slack-cli drafts list`; a sent or deleted draft cannot be edited, and an incomplete refresh may not have stored it yet")
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/attach"
 	"github.com/AndreiD108/slack-cli/internal/config"
 	"github.com/AndreiD108/slack-cli/internal/failure"
@@ -56,7 +58,7 @@ func (m *Mutator) prepareFiles(ctx context.Context, req wire.MessageSendRequest)
 		return nil, failure.New(failure.Usage, "--file cannot go with --broadcast: Slack shares uploaded files in the thread only",
 			"reply with the files, then post a link to the reply with `slack-cli messages send`")
 	}
-	if _, err := m.Store.Attempt(ctx, req.AttemptID); err == nil {
+	if _, err := attempts.Get(m.Store, ctx, req.AttemptID); err == nil {
 		files := make([]attach.File, len(req.Files))
 		for i, p := range req.Files {
 			files[i].Path = p

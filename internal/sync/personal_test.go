@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -161,7 +163,7 @@ func TestDraftTransientRefusalRemainsRetryable(t *testing.T) {
 
 func (e *env) marker(conv string) string {
 	e.t.Helper()
-	m, _, err := e.store.ReadMarker(e.t.Context(), testTeam, conv, "")
+	m, _, err := userstate.GetReadMarker(e.store, e.t.Context(), testTeam, conv, "")
 	require.NoError(e.t, err)
 	return m.LastRead
 }

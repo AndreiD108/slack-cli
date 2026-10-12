@@ -1,4 +1,4 @@
-package store
+package attempts
 
 import (
 	"context"
@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // AttemptState is where a remote mutation attempt stands.
 type AttemptState string
 
-// Attempt states. reserved: recorded, Slack maybe not contacted; sent:
+// Get states. reserved: recorded, Slack maybe not contacted; sent:
 // Slack's reply is stored, the postcondition has not finished; confirmed and
 // failed are final; uncertain: Slack may or may not have applied it.
 const (
@@ -50,10 +52,10 @@ var nextStates = map[AttemptState][]AttemptState{
 
 // ReserveAttempt records a as reserved. When the id is already recorded it
 // returns that row with created false and writes nothing.
-func (t *TeamTx) ReserveAttempt(a Attempt) (Attempt, bool, error) {
-	res, err := t.exec(`INSERT INTO attempts (id, team_id, login, operation, target, state, created_at, updated_at)
+func ReserveAttempt(t *store.TeamTx, a Attempt) (Attempt, bool, error) {
+	res, err := t.SQL().ExecContext(t.Context(), `INSERT INTO attempts (id, team_id, login, operation, target, state, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		a.ID, t.team, a.Login, a.Operation, rawJSON(a.Target), AttemptReserved, t.now.UnixMilli(), t.now.UnixMilli())
+		a.ID, t.Team(), a.Login, a.Operation, rawJSON(a.Target), AttemptReserved, t.Now().UnixMilli(), t.Now().UnixMilli())
 	if err != nil {
 		return Attempt{}, false, fmt.Errorf("reserve attempt %s: %w", a.ID, err)
 	}
@@ -61,21 +63,21 @@ func (t *TeamTx) ReserveAttempt(a Attempt) (Attempt, bool, error) {
 		if err != nil {
 			return Attempt{}, false, fmt.Errorf("reserve attempt %s: %w", a.ID, err)
 		}
-		stored, err := scanAttempt(t.queryRow(attemptSelect+` WHERE id = ?`, a.ID))
+		stored, err := scanAttempt(t.SQL().QueryRowContext(t.Context(), attemptSelect+` WHERE id = ?`, a.ID))
 		return stored, false, err
 	}
-	a.TeamID, a.State, a.CreatedAt, a.UpdatedAt = t.team, AttemptReserved, t.now, t.now
+	a.TeamID, a.State, a.CreatedAt, a.UpdatedAt = t.Team(), AttemptReserved, t.Now(), t.Now()
 	return a, true, nil
 }
 
 // MoveAttempt moves an open attempt to state, storing Slack's reply summary
 // and the outcome when non-nil. A final attempt never moves. It is not
 // generation-gated: a write already sent is recorded even after a re-login.
-func (t *Tx) MoveAttempt(id string, state AttemptState, slack, outcome json.RawMessage) error {
+func MoveAttempt(t *store.Tx, id string, state AttemptState, slack, outcome json.RawMessage) error {
 	var from AttemptState
-	if err := t.queryRow(`SELECT state FROM attempts WHERE id = ?`, id).Scan(&from); err != nil {
+	if err := t.SQL().QueryRowContext(t.Context(), `SELECT state FROM attempts WHERE id = ?`, id).Scan(&from); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("move attempt %s: %w", id, ErrNotFound)
+			return fmt.Errorf("move attempt %s: %w", id, store.ErrNotFound)
 		}
 		return fmt.Errorf("move attempt %s: %w", id, err)
 	}
@@ -86,8 +88,8 @@ func (t *Tx) MoveAttempt(id string, state AttemptState, slack, outcome json.RawM
 	if !allowed {
 		return fmt.Errorf("move attempt %s from %s to %s: not allowed", id, from, state)
 	}
-	if _, err := t.exec(`UPDATE attempts SET state = ?, slack = COALESCE(?, slack), outcome = COALESCE(?, outcome),
-		updated_at = ? WHERE id = ?`, state, nullJSON(slack), nullJSON(outcome), t.now.UnixMilli(), id); err != nil {
+	if _, err := t.SQL().ExecContext(t.Context(), `UPDATE attempts SET state = ?, slack = COALESCE(?, slack), outcome = COALESCE(?, outcome),
+		updated_at = ? WHERE id = ?`, state, nullJSON(slack), nullJSON(outcome), t.Now().UnixMilli(), id); err != nil {
 		return fmt.Errorf("move attempt %s: %w", id, err)
 	}
 	return nil
@@ -95,9 +97,9 @@ func (t *Tx) MoveAttempt(id string, state AttemptState, slack, outcome json.RawM
 
 // SetAttemptLocal stores a confirmed attempt's unapplied local events
 // (nil clears them) with the outcome now served.
-func (t *Tx) SetAttemptLocal(id string, local, outcome json.RawMessage) error {
-	res, err := t.exec(`UPDATE attempts SET local = ?, outcome = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		nullJSON(local), string(outcome), t.now.UnixMilli(), id, AttemptConfirmed)
+func SetAttemptLocal(t *store.Tx, id string, local, outcome json.RawMessage) error {
+	res, err := t.SQL().ExecContext(t.Context(), `UPDATE attempts SET local = ?, outcome = ?, updated_at = ? WHERE id = ? AND state = ?`,
+		nullJSON(local), string(outcome), t.Now().UnixMilli(), id, AttemptConfirmed)
 	if err != nil {
 		return fmt.Errorf("set attempt %s local events: %w", id, err)
 	}
@@ -109,20 +111,20 @@ func (t *Tx) SetAttemptLocal(id string, local, outcome json.RawMessage) error {
 
 // UncertainOpenAttempts marks every reserved or sent attempt uncertain: after
 // a restart nothing will finish them, and Slack may have applied any.
-func (t *Tx) UncertainOpenAttempts() (int64, error) {
-	res, err := t.exec(`UPDATE attempts SET state = ?, updated_at = ? WHERE state IN (?, ?)`,
-		AttemptUncertain, t.now.UnixMilli(), AttemptReserved, AttemptSent)
+func UncertainOpenAttempts(t *store.Tx) (int64, error) {
+	res, err := t.SQL().ExecContext(t.Context(), `UPDATE attempts SET state = ?, updated_at = ? WHERE state IN (?, ?)`,
+		AttemptUncertain, t.Now().UnixMilli(), AttemptReserved, AttemptSent)
 	if err != nil {
 		return 0, fmt.Errorf("mark open attempts uncertain: %w", err)
 	}
 	return res.RowsAffected()
 }
 
-// Attempt reads one attempt by id; ErrNotFound when absent.
-func (s *Store) Attempt(ctx context.Context, id string) (Attempt, error) {
-	a, err := scanAttempt(s.reader.QueryRowContext(ctx, attemptSelect+` WHERE id = ?`, id))
+// Get reads one attempt by id; store.ErrNotFound when absent.
+func Get(s *store.Store, ctx context.Context, id string) (Attempt, error) {
+	a, err := scanAttempt(s.Reader().QueryRowContext(ctx, attemptSelect+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Attempt{}, fmt.Errorf("attempt %s: %w", id, ErrNotFound)
+		return Attempt{}, fmt.Errorf("attempt %s: %w", id, store.ErrNotFound)
 	}
 	return a, err
 }
@@ -163,6 +165,13 @@ func scanAttempt(row *sql.Row) (Attempt, error) {
 func nullJSON(b json.RawMessage) any {
 	if b == nil {
 		return nil
+	}
+	return string(b)
+}
+
+func rawJSON(b json.RawMessage) string {
+	if len(b) == 0 {
+		return "{}"
 	}
 	return string(b)
 }

@@ -137,7 +137,10 @@ func TestJournalRollbackAndSignals(t *testing.T) {
 	// Search acknowledgement and years without any consumer do not remove history.
 	drainAll(t, s)
 	s.now = func() time.Time { return time.Now().AddDate(10, 0, 0) }
-	write(t, s, sc, func(tx *TeamTx) error { return tx.SetReadMarker("C1", "", m.TS) })
+	write(t, s, sc, func(tx *TeamTx) error {
+		_, err := tx.exec(`INSERT INTO read_markers (team_id,conversation_id,last_read,updated_at) VALUES (?, ?, ?, ?)`, tx.team, "C1", m.TS, tx.now.UnixMilli())
+		return err
+	})
 	require.Len(t, journalEntries(t, s, "T1"), 1)
 }
 

@@ -48,6 +48,8 @@ sections_test.go     lifecycle with sidebar order, built-ins refused, unknown se
 
 ## Attempt rules
 
+- Attempt SQL and types live in `internal/store/attempts`; mutation services own the transaction boundaries.
+
 - A new write is one `operation{send, check}` passed to `run`; never call Slack outside `send` and `check`.
 - `send` runs once, after the reservation commits. A Slack read inside `send` before the write (as `React` does)
   fails the attempt as not sent, which is true.

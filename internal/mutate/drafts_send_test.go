@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+	"github.com/AndreiD108/slack-cli/internal/store/userstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,7 +17,6 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
-	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 func TestDraftSendNativeContentAndReplay(t *testing.T) {
@@ -41,7 +43,7 @@ func TestDraftSendNativeContentAndReplay(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, parent, msg.ThreadTS)
 				assert.Contains(t, msg.Text, "<@U0PEER>")
-				terminal, err := f.st.Draft(t.Context(), team, self, made.Draft.ID)
+				terminal, err := userstate.GetDraft(f.st, t.Context(), team, self, made.Draft.ID)
 				require.NoError(t, err)
 				assert.True(t, terminal.Sent)
 				method := "chat.postMessage"
@@ -100,12 +102,12 @@ func TestDraftSendFailuresNeverRepublish(t *testing.T) {
 				assert.True(t, sent.CleanupPending)
 				_, ok := f.message("C1", sent.TS)
 				assert.True(t, ok, "confirmed message must still apply")
-				assert.Equal(t, store.AttemptConfirmed, f.attempt(target.AttemptID).State)
+				assert.Equal(t, attempts.AttemptConfirmed, f.attempt(target.AttemptID).State)
 			} else {
 				require.Error(t, err)
-				state := store.AttemptUncertain
+				state := attempts.AttemptUncertain
 				if mode == "stale" || mode == "rejected" {
-					state = store.AttemptFailed
+					state = attempts.AttemptFailed
 				}
 				assert.Equal(t, state, f.attempt(target.AttemptID).State)
 			}

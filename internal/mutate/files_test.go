@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -104,7 +106,7 @@ func TestFileProblemsFailBeforeSlack(t *testing.T) {
 			_, err := f.m.Send(t.Context(), f.login, req)
 			assert.Equal(t, failure.Usage, failed(t, err).Class)
 			assert.Empty(t, f.srv.Requests())
-			_, err = f.st.Attempt(t.Context(), "attempt-bad-file")
+			_, err = attempts.Get(f.st, t.Context(), "attempt-bad-file")
 			assert.ErrorIs(t, err, store.ErrNotFound)
 		})
 	}
@@ -117,7 +119,7 @@ func TestUploadFailuresBeforeTheShareSendNothing(t *testing.T) {
 	fe := failed(t, err)
 	assert.Equal(t, failure.Remote, fe.Class)
 	assert.Equal(t, "not_allowed_token_type", fe.Details["slack_error"])
-	assert.Equal(t, store.AttemptFailed, f.attempt("attempt-no-ticket").State)
+	assert.Equal(t, attempts.AttemptFailed, f.attempt("attempt-no-ticket").State)
 	assert.Empty(t, f.srv.RequestsFor("files.completeUploadExternal"))
 }
 
@@ -126,8 +128,8 @@ func TestLostShareReplyIsUncertain(t *testing.T) {
 	f.srv.Inject("files.completeUploadExternal", fakeslack.Status(http.StatusBadGateway))
 	_, err := f.m.Send(t.Context(), f.login, wire.MessageSendRequest{AttemptID: "attempt-lost-share", Conversation: "C1", Files: []string{writeFile(t, "a.txt", "abc")}})
 	fe := failed(t, err)
-	assert.Equal(t, string(store.AttemptUncertain), fe.Details[wire.DetailAttemptState])
-	assert.Equal(t, store.AttemptUncertain, f.attempt("attempt-lost-share").State)
+	assert.Equal(t, string(attempts.AttemptUncertain), fe.Details[wire.DetailAttemptState])
+	assert.Equal(t, attempts.AttemptUncertain, f.attempt("attempt-lost-share").State)
 }
 
 func TestShareNeverSeenIsUncertain(t *testing.T) {
@@ -136,7 +138,7 @@ func TestShareNeverSeenIsUncertain(t *testing.T) {
 	_, err := f.m.Send(t.Context(), f.login, wire.MessageSendRequest{AttemptID: "attempt-no-share", Conversation: "C1", Files: []string{writeFile(t, "a.txt", "abc")}})
 	fe := failed(t, err)
 	assert.Equal(t, failure.Remote, fe.Class)
-	assert.Equal(t, store.AttemptUncertain, f.attempt("attempt-no-share").State)
+	assert.Equal(t, attempts.AttemptUncertain, f.attempt("attempt-no-share").State)
 	assert.Len(t, f.srv.RequestsFor("files.info"), shareChecks)
 }
 
@@ -202,5 +204,5 @@ func TestShareMissingAnUploadedFileIsAConflict(t *testing.T) {
 	fe := failed(t, err)
 	assert.Equal(t, failure.Conflict, fe.Class)
 	assert.Len(t, fe.Details["observed"].(map[string]any)["files"], 1)
-	assert.Equal(t, store.AttemptFailed, f.attempt("attempt-partial").State)
+	assert.Equal(t, attempts.AttemptFailed, f.attempt("attempt-partial").State)
 }

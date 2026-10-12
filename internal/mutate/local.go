@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/AndreiD108/slack-cli/internal/store/attempts"
+
 	"github.com/AndreiD108/slack-cli/internal/apply"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/personal"
@@ -50,19 +52,19 @@ func (m *Mutator) confirm(ctx context.Context, id string, out json.RawMessage, l
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordBudget)
 	defer cancel()
 	return m.Store.Write(ctx, func(tx *store.Tx) error {
-		if err := tx.MoveAttempt(id, store.AttemptConfirmed, nil, out); err != nil {
+		if err := attempts.MoveAttempt(tx, id, attempts.AttemptConfirmed, nil, out); err != nil {
 			return err
 		}
 		if local == nil {
 			return nil
 		}
-		return tx.SetAttemptLocal(id, local, out)
+		return attempts.SetAttemptLocal(tx, id, local, out)
 	})
 }
 
 // retryLocal applies a confirmed attempt's stored local events again, with
 // no Slack call, and returns the outcome to serve.
-func (m *Mutator) retryLocal(ctx context.Context, l Login, a store.Attempt) (json.RawMessage, error) {
+func (m *Mutator) retryLocal(ctx context.Context, l Login, a attempts.Attempt) (json.RawMessage, error) {
 	var events []apply.Event
 	if err := json.Unmarshal(a.Local, &events); err != nil {
 		return nil, err
@@ -81,7 +83,7 @@ func (m *Mutator) retryLocal(ctx context.Context, l Login, a store.Attempt) (jso
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordBudget)
 	defer cancel()
-	if err := m.Store.Write(ctx, func(tx *store.Tx) error { return tx.SetAttemptLocal(a.ID, local, out) }); err != nil {
+	if err := m.Store.Write(ctx, func(tx *store.Tx) error { return attempts.SetAttemptLocal(tx, a.ID, local, out) }); err != nil {
 		// Applied events are duplicates on the next try, so retrying is safe.
 		m.Log.Error("cannot record a local update", "attempt", a.ID, "error", err)
 		return a.Outcome, nil

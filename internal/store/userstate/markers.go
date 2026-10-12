@@ -1,4 +1,4 @@
-package store
+package userstate
 
 import (
 	"context"
@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
 // ReadMarker is the login's read position in a conversation (ThreadTS "")
@@ -19,15 +21,15 @@ type ReadMarker struct {
 
 // ReplaceReadMarkers makes markers, read by a refresh that began at since,
 // the team's whole set; ErrRefreshRaced when a marker changed after since.
-func (t *TeamTx) ReplaceReadMarkers(markers []ReadMarker, since time.Time) error {
-	if err := t.refreshFence(ResourceMarkers, since); err != nil {
+func ReplaceReadMarkers(t *store.TeamTx, markers []ReadMarker, since time.Time) error {
+	if err := refreshFence(t, ResourceMarkers, since); err != nil {
 		return err
 	}
-	if _, err := t.exec(`DELETE FROM read_markers WHERE team_id = ?`, t.team); err != nil {
+	if _, err := t.SQL().ExecContext(t.Context(), `DELETE FROM read_markers WHERE team_id = ?`, t.Team()); err != nil {
 		return fmt.Errorf("replace read markers: %w", err)
 	}
 	for _, m := range markers {
-		if err := t.putMarker(m.Conversation, m.ThreadTS, m.LastRead); err != nil {
+		if err := putMarker(t, m.Conversation, m.ThreadTS, m.LastRead); err != nil {
 			return err
 		}
 	}
@@ -35,28 +37,28 @@ func (t *TeamTx) ReplaceReadMarkers(markers []ReadMarker, since time.Time) error
 }
 
 // SetReadMarker stores one marker; threadTS "" is the conversation's own.
-func (t *TeamTx) SetReadMarker(conversation, threadTS, lastRead string) error {
-	if err := t.touch(ResourceMarkers); err != nil {
+func SetReadMarker(t *store.TeamTx, conversation, threadTS, lastRead string) error {
+	if err := touch(t, ResourceMarkers); err != nil {
 		return err
 	}
-	return t.putMarker(conversation, threadTS, lastRead)
+	return putMarker(t, conversation, threadTS, lastRead)
 }
 
-func (t *TeamTx) putMarker(conversation, threadTS, lastRead string) error {
-	if _, err := t.exec(`INSERT INTO read_markers (team_id, conversation_id, thread_ts, last_read, updated_at)
+func putMarker(t *store.TeamTx, conversation, threadTS, lastRead string) error {
+	if _, err := t.SQL().ExecContext(t.Context(), `INSERT INTO read_markers (team_id, conversation_id, thread_ts, last_read, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (team_id, conversation_id, thread_ts) DO UPDATE SET last_read = excluded.last_read,
 			updated_at = excluded.updated_at`,
-		t.team, conversation, threadTS, lastRead, t.now.UnixMilli()); err != nil {
+		t.Team(), conversation, threadTS, lastRead, t.Now().UnixMilli()); err != nil {
 		return fmt.Errorf("store read marker %s %s: %w", conversation, threadTS, err)
 	}
 	return nil
 }
 
-// ReadMarker reads one marker; ok is false when the archive has none.
-func (s *Store) ReadMarker(ctx context.Context, team, conversation, threadTS string) (m ReadMarker, ok bool, err error) {
+// GetReadMarker reads one marker; ok is false when the archive has none.
+func GetReadMarker(s *store.Store, ctx context.Context, team, conversation, threadTS string) (m ReadMarker, ok bool, err error) {
 	var at int64
-	err = s.reader.QueryRowContext(ctx, `SELECT last_read, updated_at FROM read_markers
+	err = s.Reader().QueryRowContext(ctx, `SELECT last_read, updated_at FROM read_markers
 		WHERE team_id = ? AND conversation_id = ? AND thread_ts = ?`, team, conversation, threadTS).Scan(&m.LastRead, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReadMarker{}, false, nil
