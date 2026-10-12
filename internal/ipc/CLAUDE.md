@@ -38,7 +38,7 @@ wire/                every type that crosses the socket; one file per endpoint g
   personal.go        saved/reminders/sections paths, SavedQuery, SavedItem, Section, write requests/replies, op names
   reference.go       read URL workspace/team query encoding and decoding
   query.go           limits and defaults, tri-state booleans, usage failures for bad query values
-  search.go          search route, SearchQuery (filters, --limit, Monitoring), envelope: tiers, results, footers (+ reason), freshness
+  search.go          search route, SearchQuery (filters, --limit, --sort, Monitoring), envelope: tiers, results, footers (+ reason), freshness
   search_test.go     query round trip and rejects, envelope field names pinned
   smoke.go           smoke raw call body (method, params), feed drop and frames replies
   vector.go          vector addon health: states, semantic_unavailable reasons, catching_up, VectorHealth

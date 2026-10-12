@@ -12,8 +12,8 @@ import (
 // PathSearch is the search route; it acts for the X-Slack-CLI-Login login.
 const PathSearch = "/v1/search" // SearchQuery
 
-// DefaultSearchLimit is the per-leg candidate count and the cap on fused
-// chunks entering the relevance cut; internal, not what Limit sets.
+// DefaultSearchLimit caps result units and, for relevance sorting, the per-leg
+// candidate count and fused chunks entering the cut; internal, not what Limit sets.
 const DefaultSearchLimit = 100
 
 // SearchQuery is one search. Entries within a list are alternatives; lists
@@ -21,7 +21,8 @@ const DefaultSearchLimit = 100
 // name conversations (id, name, #name, @member), DMs name members whose DM
 // and group DM conversations qualify. Since and Until are Slack ts bounds.
 // Results are always cut where relevance drops sharply; Limit, when set,
-// keeps the best Limit units of what remains. Monitoring searches the monitoring tier alone, by
+// keeps the best Limit units of what remains (at most 100). Sort biases relevance
+// toward matching dates; empty means relevance alone. Monitoring searches its tier alone, by
 // keyword only; it excludes IncludeUnjoined. Mode picks the retrieval legs
 // ("" is hybrid); All requires every query term in a chunk.
 type SearchQuery struct {
@@ -36,6 +37,7 @@ type SearchQuery struct {
 	Monitoring      bool
 	Limit           int
 	Mode            string
+	Sort            string // empty means relevance
 	All             bool
 }
 
@@ -48,6 +50,16 @@ const (
 
 // SearchModes lists the modes in help order.
 var SearchModes = []string{SearchHybrid, SearchKeyword, SearchSemantic}
+
+// Search sort preferences; dates bias relevance rather than impose time order.
+const (
+	SearchRelevance = "relevance"
+	SearchNewest    = "newest"
+	SearchOldest    = "oldest"
+)
+
+// SearchSorts lists sort preferences in help order.
+var SearchSorts = []string{SearchRelevance, SearchNewest, SearchOldest}
 
 // Values encodes q as query parameters.
 func (q SearchQuery) Values() url.Values {
@@ -67,6 +79,7 @@ func (q SearchQuery) Values() url.Values {
 	}
 	setLimit(v, q.Limit)
 	setNonEmpty(v, "mode", q.Mode)
+	setNonEmpty(v, "sort", q.Sort)
 	if q.All {
 		v.Set("all", "true")
 	}
@@ -105,6 +118,10 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 	if q.Mode = v.Get("mode"); q.Mode != "" && !slices.Contains(SearchModes, q.Mode) {
 		return q, failure.New(failure.Usage, fmt.Sprintf("--mode %q is not a search mode", q.Mode),
 			"pass --mode hybrid, keyword, or semantic")
+	}
+	if q.Sort = v.Get("sort"); q.Sort != "" && !slices.Contains(SearchSorts, q.Sort) {
+		return q, failure.New(failure.Usage, fmt.Sprintf("--sort %q is not a search sort", q.Sort),
+			"pass --sort relevance, newest, or oldest")
 	}
 	all, err := parseBool(v, "all")
 	if err != nil {

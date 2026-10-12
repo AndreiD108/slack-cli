@@ -26,7 +26,7 @@ type Searcher struct {
 }
 
 // Search runs q for the login in sc: retrieve per leg, validate, sieve,
-// fuse, cap, trim with the knee, group, keep the best q.Limit units (0: all),
+// fuse, trim with the knee, optionally bias by date, group, keep the best units,
 // and report how far the searched conversations can be trusted.
 func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuery) (_ wire.SearchResult, err error) {
 	start := time.Now()
@@ -42,7 +42,11 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	if err != nil {
 		return wire.SearchResult{}, err
 	}
+	dateSort := q.Sort == wire.SearchNewest || q.Sort == wire.SearchOldest
 	limit := wire.DefaultSearchLimit
+	if dateSort {
+		limit = dateCandidateLimit
+	}
 	out := wire.SearchResult{Tiers: p.tierList(), Results: []wire.SearchConversation{}, RetrievalCapped: []string{}}
 	chunks := map[int64]chunk{}
 	convs := map[string]store.Conversation{}
@@ -71,13 +75,13 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	if capped {
 		out.RetrievalCapped = append(out.RetrievalCapped, "dense")
 	}
-	_ = tx.Rollback()
+	timing.next("rank")
 	fused, knee := dense, DenseKnee
 	if p.keyword() {
 		fused, knee = Fuse(lexical, dense)
 	}
 	out.Dropped = sv.dropped(fused)
-	if len(fused) > limit {
+	if !dateSort && len(fused) > limit {
 		out.Dropped, fused = out.Dropped+len(fused)-limit, fused[:limit]
 	}
 	scores := make([]float64, len(fused))
@@ -90,8 +94,22 @@ func (s *Searcher) Search(ctx context.Context, sc reads.Scope, q wire.SearchQuer
 	for i, k := range keep {
 		kept[i] = fused[k]
 	}
+	resultLimit := q.Limit
+	if dateSort {
+		timing.next("date")
+		var dropped int
+		kept, dropped, err = sv.dateRank(ctx, tx, sc.TeamID, p, kept, lexical, q.Sort)
+		if err != nil {
+			return wire.SearchResult{}, err
+		}
+		out.Dropped += dropped
+		if resultLimit == 0 || resultLimit > wire.DefaultSearchLimit {
+			resultLimit = wire.DefaultSearchLimit
+		}
+	}
+	_ = tx.Rollback()
 	timing.next("group")
-	results, left, err := s.group(ctx, sc, kept, chunks, convs, q.Limit)
+	results, left, err := s.group(ctx, sc, kept, chunks, convs, resultLimit)
 	if err != nil {
 		return wire.SearchResult{}, err
 	}

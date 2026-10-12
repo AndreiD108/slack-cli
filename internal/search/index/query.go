@@ -101,8 +101,9 @@ func Lexical(ctx context.Context, db Querier, q LexicalQuery) ([]Candidate, erro
 		where = append(where, "c.ts_min <= ?")
 		args = append(args, q.Until)
 	}
+	// Keep FTS first: date indexes otherwise make SQLite scan historical chunks before matching.
 	rows, err := db.QueryContext(ctx, "SELECT c.id, bm25("+table+") FROM "+table+
-		" JOIN chunks c ON c.id = "+table+".rowid WHERE "+strings.Join(where, " AND ")+
+		" CROSS JOIN chunks c NOT INDEXED ON c.id = "+table+".rowid WHERE "+strings.Join(where, " AND ")+
 		" ORDER BY bm25("+table+"), c.id LIMIT ?", append(args, q.Limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("search chunks: %w", err)

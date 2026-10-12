@@ -42,6 +42,8 @@ func TestSearchUsage(t *testing.T) {
 		"unknown flag":             {"search", "x", "--nope"},
 		"monitoring with unjoined": {"search", "x", "--monitoring", "--include-unjoined"},
 		"unknown mode":             {"search", "x", "--mode", "exact"},
+		"unknown sort":             {"search", "x", "--sort", "recent"},
+		"empty sort":               {"search", "x", "--sort", ""},
 		"empty mode":               {"search", "x", "--mode", ""},
 	}
 	for name, args := range cases {
@@ -55,6 +57,9 @@ func TestSearchUsage(t *testing.T) {
 
 func TestSearchReachesDaemon(t *testing.T) {
 	for name, args := range map[string][]string{
+		"newest":         {"search", "x", "--sort", "newest"},
+		"oldest":         {"search", "x", "--sort", "oldest"},
+		"relevance":      {"search", "x", "--sort", "relevance"},
 		"words joined":   {"search", "deploy", "failed"},
 		"every filter":   {"search", "x", "--channel", "#general", "--dm", "Doe, Jane", "--user", "U1", "--kind", "dm,group_dm", "--since", "2026-10-01", "--until", "1791158400", "--include-unjoined", "--limit", "500"},
 		"prose accepted": {"--format", "prose", "search", "x"},

@@ -169,8 +169,13 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   `[… N chars omitted …]` is a neighbour cut short; `messages get` has it whole.
 - Search locates; to read what was said, read the thread with `threads replies <conversation>
   <thread_ts>`.
-- Results are cut where relevance drops sharply; `--limit N` keeps the best N units of what
-  remains.
+- `--sort relevance` is the default. Use `--sort newest` or `--sort oldest` to favor that end
+  of the matching dates while keeping relevance first, not for strict time order. These search
+  a broader but bounded pool and add up to a 20% relative-date bonus after the relevance cut;
+  even old archives get the full preference. Dates come from eligible matching messages, not
+  thread parents or context. Conversations rank by their best match; messages stay chronological.
+- Results are cut where relevance drops sharply, with at most 100 units returned; `--limit N`
+  keeps fewer units after overlapping passages merge.
 - `truncated: true` means matches were left out. `dropped` counts the ones the cut removed, units
   past `--limit`, and passages where no single message meets every filter; narrow the query (a
   channel, a user, dates) to see them.

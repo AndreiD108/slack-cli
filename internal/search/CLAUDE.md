@@ -33,7 +33,7 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   monitoring_test.go   cards render, empty messages unchunked, rule table, auto tier move and back, override moves, no adds
   oracle_test.go       random inserts/replies/edits/deletes/renames, tiny pages; each drain equals a full rebuild
   query.go             Pending (queued changes or users), Lexical (filtered bm25 on chunks_fts_<tier>, OR or AND), HoldingAll
-  query_test.go        Lexical filters, tiers, limit, AND, query syntax as plain text; Pending per team
+  query_test.go        Lexical filters, tiers, limit, AND, plain query text; historical FTS-first plan; Pending per team
   priority_test.go     pending-user query plan, paused queue, free writer, paged rebuilds and member eligibility
   timeline.go          windows: seeds a timeline change can reach plus their context; window chunks
   users.go             user changes → one pass per conversation naming them (chunk_users); last acks, others fence
@@ -41,6 +41,8 @@ index/                 sole pending_changes consumer: chunk tables, FTS per tier
   version.go           CheckVersions: other/missing chunker version → drop, rebuild rows, one reset, record version
   write.go             replace a chunk set (ids kept, members + named users, add/remove backlog; monitoring never adds), moveTier
 vector/                vector addon: pgvector index, embedder gate, backlog worker, dense query — see vector/CLAUDE.md
+date.go                relative-date bonus after relevance cut; eligible member timestamps, expanded candidate budget
+date_test.go           date ties, old archives, eligible replies, expanded retrieval, merged passage limits, dense relevance
 dense.go               DenseLeg, dense leg: vector tiers only, validated per tier + hash, --all filter, footers; semantic: similarity, remote
 dense_integration_test.go  (integration) real addon over pgvector: fusion, --limit units, monitoring re-embeds, rebuild reuse, semantic mode
 dense_test.go          dense-only hit fused, dropped hits (gone, hash, tier), footer per reason, capped
@@ -52,7 +54,7 @@ knee.go                Knee bounds (provisional; lexical, fused, dense), Trim: f
 plan.go                filters → ids: --channel/--dm/--user, kinds, ts bounds, searched tiers, --mode legs + semantic refusals; allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: one read snapshot, legs per --mode, validate, sieve, fuse, cap, trim, group; footers, freshness + summary
+search.go              Searcher.Search: one read snapshot, legs per --mode, validate, sieve, fuse, trim, date bias, group; footers, freshness + summary
 sieve.go               message filter (a member meets --user/--since/--until, + a word for keyword); words; --all via HoldingAll
 sieve_test.go          date and user drops counted in dropped, dense needs no word, whole-word and diacritic matching
 mode_test.go           --mode keyword/semantic skip a leg, semantic refusals (usage, remote), similarity + dense knee, --all

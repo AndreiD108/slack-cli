@@ -229,6 +229,15 @@ func TestSearchThroughDaemon(t *testing.T) {
 	require.NotNil(t, units[0].Parent, "no unit holds the parent")
 	assert.Equal(t, at(10), units[0].Parent.TS)
 	assert.Nil(t, units[1].Parent)
+	for order, want := range map[string]wire.SearchPosition{
+		wire.SearchNewest: units[1].Position, wire.SearchOldest: units[0].Position,
+	} {
+		sorted := e.search("kestrel", "--sort", order, "--limit", "1")
+		require.Len(t, sorted.Results, 1)
+		chosen := sorted.Results[0].Weeks[0].Days[0].Units
+		require.Len(t, chosen, 1)
+		assert.Equal(t, want, chosen[0].Position, "sort survives CLI and IPC")
+	}
 
 	i := slices.IndexFunc(units[0].Messages, func(m wire.Message) bool { return strings.HasPrefix(m.Text, "kestrel") })
 	require.GreaterOrEqual(t, i, 0)

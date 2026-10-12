@@ -36,18 +36,8 @@ func (sv *sieve) keep(ctx context.Context, db index.Querier, team string, p plan
 	if len(p.authors) == 0 && p.since == "" && p.until == "" {
 		return hits, nil
 	}
-	var missing []int64
-	for _, h := range hits {
-		if _, ok := sv.members[h.ChunkID]; !ok {
-			missing = append(missing, h.ChunkID)
-		}
-	}
-	got, err := sv.reader.Members(ctx, db, team, missing, func(m index.Member) bool { return p.admits(m, nil) })
-	if err != nil {
+	if err := sv.load(ctx, db, team, p, hits); err != nil {
 		return nil, err
-	}
-	for _, id := range missing {
-		sv.members[id] = got[id]
 	}
 	var want map[string]bool
 	if terms {
@@ -65,6 +55,23 @@ func (sv *sieve) keep(ctx context.Context, db index.Querier, team string, p plan
 		sv.rejected[h.ChunkID] = true
 	}
 	return out, nil
+}
+
+func (sv *sieve) load(ctx context.Context, db index.Querier, team string, p plan, hits []Hit) error {
+	var missing []int64
+	for _, h := range hits {
+		if _, ok := sv.members[h.ChunkID]; !ok {
+			missing = append(missing, h.ChunkID)
+		}
+	}
+	got, err := sv.reader.Members(ctx, db, team, missing, func(m index.Member) bool { return p.admits(m, nil) })
+	if err != nil {
+		return err
+	}
+	for _, id := range missing {
+		sv.members[id] = got[id]
+	}
+	return nil
 }
 
 // dropped counts the rejected chunks no leg kept.

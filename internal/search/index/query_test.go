@@ -1,6 +1,9 @@
 package index
 
 import (
+	"context"
+	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +77,39 @@ func TestLexicalAppliesEveryFilter(t *testing.T) {
 	none, err := Lexical(t.Context(), f.st.Reader(), LexicalQuery{TeamID: team, Limit: 10})
 	require.NoError(t, err)
 	assert.Empty(t, none)
+}
+
+type captureQuery struct {
+	Querier
+	query string
+	args  []any
+}
+
+func (c *captureQuery) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	c.query, c.args = query, args
+	return c.Querier.QueryContext(ctx, query, args...)
+}
+
+func TestHistoricalLexicalPlanStartsWithFTS(t *testing.T) {
+	f := newFixture(t)
+	c := &captureQuery{Querier: f.st.Reader()}
+	_, err := Lexical(t.Context(), c, LexicalQuery{TeamID: team, Terms: []string{"lantern"}, Since: ts(1), Until: ts(9), Limit: 100})
+	require.NoError(t, err)
+	rows, err := f.st.Reader().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+c.query, c.args...)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+	require.GreaterOrEqual(t, len(plan), 2)
+	assert.Contains(t, plan[0], "SCAN chunks_fts_joined VIRTUAL TABLE")
+	assert.Contains(t, plan[1], "SEARCH c USING INTEGER PRIMARY KEY (rowid=?)")
+	assert.NotContains(t, strings.Join(plan, "\n"), "chunks_time")
 }
 
 func TestPendingNamesConversationsWithQueuedChanges(t *testing.T) {
