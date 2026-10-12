@@ -133,14 +133,17 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 
 // Search statuses.
 const (
-	SearchOK       = "ok"       // results, no history/feed/index or addon warning
+	SearchOK       = "ok"       // results, nothing hydrating, sync on, no addon warning
 	SearchDegraded = "degraded" // results, with footers saying what may be missing
 	SearchNoMatch  = "no_match" // no results; freshness says how far the scope is stored
 )
 
 // Search footer kinds.
 const (
-	FooterHydrating = "hydrating" // not current, or index work still queued
+	FooterHydrating = "hydrating" // history still being fetched, or index work still queued
+	// FooterSyncOff: sync is off for the login; Reason is sync_disabled or
+	// login_expired.
+	FooterSyncOff = "sync_off"
 	// FooterSemanticUnavailable: the vector addon is configured but its
 	// leg did not run; results are keyword-only. Reason is a Semantic*.
 	FooterSemanticUnavailable = "semantic_unavailable"
@@ -177,12 +180,11 @@ type SearchResult struct {
 	// RetrievalCapped lists the legs (lexical, dense) that returned their
 	// full candidate count: more matches may exist.
 	RetrievalCapped []string `json:"retrieval_capped"`
-	// Freshness has a conversation block for each result conversation; the
-	// conversations a filter named without a result (with no results, every
-	// conversation in the filtered scope) share one block with Count, or keep
-	// their own when there is one. Recovery gaps are omitted; an absent State
-	// makes no claim that coverage is current.
-	Freshness       []Freshness `json:"freshness"`
+	// Freshness has a block for each hydrating result conversation; the
+	// hydrating conversations a filter named without a result (with no
+	// results, the whole filtered scope) share one block with Count, or keep
+	// their own when there is one. With sync off it is the login block alone.
+	Freshness       []Freshness `json:"freshness,omitempty"`
 	QueryDurationMS int64       `json:"query_duration_ms"`
 }
 
@@ -243,6 +245,6 @@ type SearchFooter struct {
 	// addon footers: they concern every conversation.
 	Count         int      `json:"count,omitempty"`
 	Conversations []string `json:"conversations,omitempty"`
-	Reason        string   `json:"reason,omitempty"`  // semantic_unavailable only
+	Reason        string   `json:"reason,omitempty"`  // semantic_unavailable and sync_off
 	Message       string   `json:"message,omitempty"` // semantic_unavailable only: what is wrong and who fixes it
 }

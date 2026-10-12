@@ -48,8 +48,8 @@ func (r *Reader) Around(ctx context.Context, s Scope, q wire.AroundQuery) (wire.
 	if err != nil {
 		return wire.AroundReply{}, err
 	}
-	out.Freshness = []wire.Freshness{f}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, f)
+	return out, err
 }
 
 // aroundFreshness is the thread block when the container is a thread, else

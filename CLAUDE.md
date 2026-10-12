@@ -58,7 +58,7 @@ internal/                application packages
     coverage_test.go     missing row, gap close keeps the first close time
     gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapFence, Reconciled (by id fence; rows kept), UnrepairedOutage, Repaired
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan
-    progress.go          BeginPass, Reach, FinishWindow (hydrating → stale), Exhaust (plan_limit), Cap/Reopen (history floor), Rescanned, Freeze
+    progress.go          BeginPass, Reach, FinishWindow, Exhaust, Cap/Reopen, HistoryPending (planner, status, reads), Rescanned, Freeze
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md
   fakeslack/             fake Slack HTTP + websocket server and workspace simulator for tests — see internal/fakeslack/CLAUDE.md
   failure/               structured error, classes, exit codes, stderr writer
@@ -162,14 +162,15 @@ application does not need.
 - Finite command: one JSON document on stdout, `{"schema":"slack-cli/v1","kind":<kind>,...payload}`, written only on success. Declare with `command.Finite`. Payload fields never use `schema` or `kind`; the document writer fails on them at run time.
 - Stream command: NDJSON on stdout, one `{"kind":...}` object per line, flushed. Declare with `command.Stream`.
 - Failure: stdout empty (a stream keeps its records so far), one `{"error":{"class","message","next_step","details"?}}` line on stderr. `failure.New` panics on an empty next step; next_step names the command or action that resolves it.
-- Reads answer from the local store only, never Slack, and never wait for sync. Every reply that relies on local state
-  carries `freshness`: an array with one `wire.Freshness` block per scope (`conversation`, `thread`, `conversations`,
-  `members`, `saved`, `read_markers`, `sections`, `drafts`). Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `thread_ts`, `state`
-  (current|hydrating|stale|gap|partial), `reason` (partial: left_private|not_member|plan_limit), `oldest_ts`,
-  `older_remaining`, `newest_ts`, `reconciled_at`, `gap_pending`, `partial_by_design`,
-  `rescanned_at`, `replies_pending`, `listed_at`, `count` (search and messages list: a block summarizing `count` conversations without a result). Build blocks in `internal/reads`; agent-facing meanings live in
-  `command.ReadsHelp`. Search omits `gap_pending` and gap-only `state` rather than claiming `current`;
-  recovery gaps do not affect its footers or status. Other reads retain full recovery state.
+- Reads answer from the local store only, never Slack, and never wait for sync. A reply carries `freshness` (an array of
+  `wire.Freshness`) only when a scope it reads is hydrating (history not yet fetched to the effective floor, first listing
+  of a directory or resource not done, thread replies pending) or sync is off for the login; otherwise the field is omitted.
+  Sync off replaces every other block with one `scope: login`, `state: stale`, `reason` sync_disabled|login_expired,
+  `newest_ts` block. Reads of an expired login succeed (`session.Manager.ReadRoute`); mutations, watch, and sync still
+  refuse it. Fields, pinned by `wire/content_test.go`: `scope`, `conversation`, `count` (search and messages list: a
+  block summarizing `count` hydrating conversations without a result), `thread_ts`, `state` (hydrating|stale), `reason`,
+  `oldest_ts`, `newest_ts`, `replies_pending`. Build blocks in `internal/reads` (`Reader.Present`); agent-facing meanings
+  live in `command.ReadsHelp`. Search is `degraded` only for hydrating or sync-off scopes (or an addon footer).
 - List pages carry `next_cursor`: an opaque `wire.Cursor` (base64url JSON: command, scope, boundary ts, direction),
   refused as usage by any other command or scope.
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
@@ -205,7 +206,7 @@ application does not need.
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 35 (unjoined_history_days in sync settings and status).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 36 (freshness only while hydrating or with sync off; reads of an expired login succeed).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

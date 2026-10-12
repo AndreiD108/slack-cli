@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,8 +20,7 @@ import (
 )
 
 // A daemon restart leaves no lasting mark: the startup gap is reconciled,
-// every conversation turns current again, and search reports ok with no
-// footer and no record of the outage.
+// search reports ok with no footer, no freshness, and no record of the outage.
 func TestSearchIsOKAfterRestart(t *testing.T) {
 	ws := fakeslack.NewWorkspace("T0RSTR", "U0SELF")
 	ws.Plan = "std"
@@ -52,18 +52,12 @@ func TestSearchIsOKAfterRestart(t *testing.T) {
 	require.NoError(t, sock.WaitConnected(ctx, 1))
 	require.Eventually(t, func() bool {
 		r := e.search("deploy")
-		for _, f := range r.Freshness {
-			if f.State != wire.FreshCurrent {
-				return false
-			}
-		}
-		return r.Status == wire.SearchOK && len(r.Results) == 2
+		return len(r.Freshness) == 0 && r.Status == wire.SearchOK && len(r.Results) == 2
 	}, 30*time.Second, 20*time.Millisecond, "synced, current, and indexed before the restart")
 
 	e.stop()
 	missed := fmt.Sprintf("%d.000200", time.Now().Unix())
 	ws.Post("C1", fakeslack.SimMessage{TS: missed, User: "U0PEER", Text: "deploy again while the daemon was down"})
-	restarted := time.Now().Truncate(time.Second)
 	e.start()
 	ctx, cancel = context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -77,25 +71,16 @@ func TestSearchIsOKAfterRestart(t *testing.T) {
 		raw = out.stdout
 		r = wire.SearchResult{}
 		require.NoError(t, json.Unmarshal([]byte(raw), &r))
-		for _, f := range r.Freshness {
-			if f.State != wire.FreshCurrent {
-				return false
-			}
-		}
-		return r.Status == wire.SearchOK && len(r.Results) == 2
+		return r.Status == wire.SearchOK && slices.Contains(searchTexts(r), "deploy again while the daemon was down")
 	}, 30*time.Second, 20*time.Millisecond, "the startup gap is reconciled and search is ok again: %+v", r)
 	assert.Empty(t, r.Footers, "a reconciled outage is not a reason for degraded")
 	var doc map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(raw), &doc))
 	assert.NotContains(t, doc, "gaps")
-	require.Len(t, r.Freshness, 2)
-	for _, f := range r.Freshness {
-		assert.Equal(t, wire.FreshCurrent, f.State, f.Conversation)
-		assert.False(t, f.GapPending, f.Conversation)
-		reconciled, err := time.Parse(time.RFC3339, f.ReconciledAt)
-		require.NoError(t, err, f.Conversation)
-		assert.False(t, reconciled.Before(restarted), "%s was reconciled after the restart: %s", f.Conversation, f.ReconciledAt)
-	}
+	assert.NotContains(t, doc, "freshness", "a current archive carries no freshness")
+}
+
+func searchTexts(r wire.SearchResult) []string {
 	var texts []string
 	for _, c := range r.Results {
 		for _, w := range c.Weeks {
@@ -108,5 +93,5 @@ func TestSearchIsOKAfterRestart(t *testing.T) {
 			}
 		}
 	}
-	assert.Contains(t, texts, "deploy again while the daemon was down")
+	return texts
 }

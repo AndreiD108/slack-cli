@@ -17,9 +17,9 @@ daemon. This skill is the map and the rules.
 - **Reads are local.** `search`, `messages`, `threads`, `conversations`, `members`, `saved`,
   `reminders list`, `sections list`, and `drafts list|get` answer from the archive, never from Slack, and never wait for
   sync. There is no "fetch live" flag and no "sync now" command; sync runs on its own.
-- **The archive grows toward full history but is never guaranteed complete.** Every read reply
-  carries `freshness`; read it before you tell the user something does not exist (see Trusting a
-  result).
+- **The archive grows toward full history but is never guaranteed complete.** A read reply
+  carries `freshness` only while what it reads is still being fetched or sync is off; read it
+  before you tell the user something does not exist (see Trusting a result).
 - **Reads take ids; message reads also take Slack URLs.** Turn a name into an id with `conversations resolve <name>` or
   `members resolve <name>`. Resolvers match exactly and never guess; several matches mean you pick
   by id, kind, or email, never by position. `messages list --user` also takes exact author names. Writes, `search`, and `watch` accept an exact name,
@@ -41,7 +41,7 @@ daemon. This skill is the map and the rules.
 
 | Goal | Commands | Fields to carry forward |
 |---|---|---|
-| Enumerate stored messages by author, date, type, or current membership | `messages list [filters]` | flat `items`, `next_cursor`, and scope-wide `freshness`; no relevance cuts |
+| Enumerate stored messages by author, date, type, or current membership | `messages list [filters]` | flat `items`, `next_cursor`, and `freshness` while scopes hydrate; no relevance cuts |
 | Find something said | `search <words> [filters]` | `results[].conversation`, message `ts` and `thread_ts`, `files[].id` |
 | Find an alert or a build notification | `search <words> --monitoring` | the same; `tiers` says which tiers were searched |
 | Read a channel or DM | `conversations resolve <name>` then `messages history <id>` | match `id`; message `ts`; `thread_ts` on parents with `reply_count > 0` |
@@ -77,44 +77,27 @@ message to get; `--full` is the most there is.
 
 ## Trusting a result
 
-Each `freshness` block covers one scope (a conversation, a thread, or a directory such as
-`members`). The `state` field tells you how far to trust absence:
+A reply has `freshness` only when it changes what you should say:
 
-| state | Meaning | What you can claim |
-|---|---|---|
-| `current` | Stored history matches Slack and live updates are applied | Messages after `oldest_ts` are stored, subject to the notes below |
-| `hydrating` | History is still being fetched (latest 30 days first, then older) | Recent messages are likely present; older ones may be missing |
-| `stale` | The live feed is down; recent changes may be missing | Say the data may be behind |
-| `gap` | A known missing range is waiting for reconciliation | Say messages in that range may be missing |
-| `partial` | Frozen; `reason` says why: `left_private` (the login left this private channel), `not_member` (Slack shows only name and topic to non-members), `plan_limit` (the workspace plan hides older history) | Only what is stored exists for you |
+- `state: hydrating`: that scope (a conversation, a thread, or a directory such as `members`) is
+  still being fetched; `oldest_ts` is how far back it is stored so far. A thread block with
+  `replies_pending: true` is missing replies that Slack has. A block with `count` and no
+  `conversation` stands for that many conversations (the latest `oldest_ts` of them).
+- `scope: login`, `state: stale`: sync is off, so the archive is not updating; `newest_ts` is the
+  newest stored message. `reason: login_expired`: tell the user to run
+  `slack-cli auth login <workspace>`. `reason: sync_disabled`: a human turns sync on with
+  `slack-cli sync enable`.
+- No `freshness`: nothing to add about the stored state. It is not a claim that the archive holds
+  everything.
 
-- `older_remaining: false` means Slack returns nothing older than `oldest_ts`. With `reason:
-  plan_limit`, older messages may exist but are out of reach.
-- `history_floor_ts` with `older_remaining: true` means the crawl stopped at the login's history
-  cap (default 60 days before the login; `sync status` shows `history_days` and the floor, and
-  counts such conversations as `capped` within a history tier's `done`, apart from `exhausted`
-  ones that Slack has nothing older for). Slack
-  holds messages older than `oldest_ts` that were never fetched; tell the user, and that a human
-  can raise the cap with `slack-cli sync enable --history-days <N>` (fetches only the difference,
-  and those conversations count as remaining until fetched; lowering deletes nothing, so
-  `oldest_ts` can be older than the floor).
-  A public channel the login is not in uses `--unjoined-history-days <N>` instead when the human
-  set it (`sync status` shows `unjoined_history_days`; at 0 those channels are not read at all, so
-  their stored history stays as it was).
-- A thread block with `replies_pending: true` is missing replies that Slack has.
-- After the daemon was down (restart, network drop), `current` returns once the messages posted
-  meanwhile are re-read. Edits, reactions, deletes, and thread replies made during the downtime on
-  older messages come back through a repair pass that follows: it re-reads the last 5 days of every
-  conversation and recovers replies in threads up to 60 days old (`sync status` shows a `repair` tier
-  until it is done). Changes made during the downtime to anything older than that are not recovered.
-- Public channels the login has not joined have `partial_by_design: true`: no live updates, read
-  again about once a day (`rescanned_at`).
-- A `conversation` block with `count` and no `conversation` stands for that many conversations at
-  once; each of its fields holds for every one of them (the worst state, the latest `oldest_ts`).
-- `slack-cli sync status` shows overall progress per login (`--format prose` when the user wants
-  to read it; `--pretty` is a progress snapshot for a human). When a scope is not `current`, tell the user "not found in what is stored so far",
-  not "it does not exist". Never wait or poll for sync
-  to finish unless the user asks you to.
+When a reply carries `freshness`, tell the user "not found in what is stored so far", not "it does
+not exist". Never wait or poll for sync to finish unless the user asks you to.
+
+Sync keeps the login's history days (default 60 days before the login); older messages are not
+stored. `slack-cli sync status` shows progress and `history_days` per login (`--format prose` when
+the user wants to read it; `--pretty` is a snapshot for a human). A human fetches more with
+`slack-cli sync enable --history-days <N>`, or `--unjoined-history-days <N>` for public channels
+the login is not in.
 
 ## Writes and the consent code
 
@@ -184,20 +167,18 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   narrow the query with a channel, user, or date range to see more.
   `retrieval_capped` names the retrieval that hit its cap, so more matches exist: rerun with a
   tighter filter.
-- `freshness` has a block per result conversation. The conversations a filter named without a
-  result (with no results, every searched conversation) share one block with `count`; a single one
-  keeps its own block. Search omits recovery gaps and `gap_pending`; `state` is absent when
-  recovery is the only coverage warning, not replaced with `current`. Recovery progress belongs
-  in `sync status`, not a caveat on each search result.
+- `freshness` has a block per hydrating result conversation. Hydrating conversations a filter
+  named without a result (with no results, every hydrating searched conversation) share one block
+  with `count`; a single one keeps its own block. With sync off it is the login block alone.
 - `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say
-  where), or `no_match`. Footers: `hydrating` (`count` conversations are fetching history, have
-  their feed down, or are not fully indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based
+  where), or `no_match`. Footers: `hydrating` (`count` conversations are fetching history or are
+  not fully indexed; `conversations` lists at most 10 of them), `sync_off` (`reason` as in
+  freshness: the archive is not updating), `semantic_unavailable` (meaning-based
   matching is off right now; keyword results only), `embedder_changed` (meaning-based matches may
   be missing while the index rebuilds automatically from the archive after a model or dimension
   change; keyword search remains available).
-- On `no_match` or a thin result, say "not found in what is stored" unless every searched scope
-  is `current`, no `hydrating` footer is present, and the time range is after each scope's
-  `oldest_ts`. Search also covers only the default scope unless you widened it.
+- On `no_match` or a thin result with a `hydrating` or `sync_off` footer, say "not found in what
+  is stored so far". Search covers only the default scope unless you widened it.
 
 ## Named inboxes
 
@@ -219,8 +200,8 @@ local subscriptions, not Slack's activity inbox or message folders. Only webhook
   three items out of 100. Empty `items` with an `ack_cursor` still needs ack.
 - Until ack, reads keep the same `batch_id` and event membership, even after restart or a changed
   limit/filter. Each `message` is current local content and can change on repeat reads; deleted
-  or unavailable content does not remove the event reference. `freshness` describes referenced
-  conversation coverage, not complete Slack change history. Inbox counts describe retained local work.
+  or unavailable content does not remove the event reference. `freshness` appears while referenced
+  conversations hydrate or sync is off; it says nothing about complete Slack change history. Inbox counts describe retained local work.
 - An attached webhook blocks CLI read and ack; remove it first. Mode changes invalidate old
   acknowledgement tokens. Duplicate ack never consumes a later batch. Position `cursor` values
   can seed another inbox; only `ack_cursor` acknowledges a batch.
@@ -273,7 +254,7 @@ and read its stdout line by line; it never exits on its own while the feed is he
   connects), `event` (`type`, `group`, `conversation`, `thread_ts`, `ts`, then `message` for a
   change about a message: the stored message after the change, as `messages get` returns it; or
   `member` for a membership or users change), `gap` (events were missed: read
-  `messages history --since <from_ts or at>` once that conversation's freshness is `current`), and
+  `messages history --since <from_ts or at>` later: the daemon refetches the range after it reconnects), and
   the last lines `login_expired` or `closed`, after which the command fails with a `next_step`.
 - Read markers are not watchable.
 
@@ -309,9 +290,8 @@ and read its stdout line by line; it never exits on its own while the feed is he
   on Slack. Use an absolute RFC 3339 time with Z or an explicit timezone offset and whole seconds.
   Choose at least two minutes ahead for transit time and at most 120 days ahead. Success confirms
   acceptance, not delivery; Slack delivers without the daemon. A missing draft alone does not prove delivery.
-- Drafts refresh from Slack about every 30 seconds while connected. In `freshness`, `current`
-  means a recent complete refresh; `hydrating` means the first refresh is in progress; `stale`
-  means the last refresh was incomplete, late or failed, or Slack is disconnected.
+- Drafts refresh from Slack about every 30 seconds while connected. `freshness` with `hydrating`
+  means the first complete refresh has not finished.
   Draft text is absent from message search and watch events.
 - Ordinary draft writes need no consent code but still use durable attempts. Reuse the same
   `--attempt-id` to replay without uploading again; `attempts get` retains private upload IDs and
@@ -339,7 +319,7 @@ Every failure has `next_step`; do it. By class:
 | `usage` (2) | Fix the arguments; read the command's `--help`. An ambiguous name lists `details.candidates` |
 | `auth` (3) | The login expired or is missing. Only the human can log in: relay the `slack-cli auth login <workspace>` step from `next_step`. Do not run it yourself; the human signs in through a browser or hidden manual entry |
 | `consent` (4) | Ask the human for the consent code of that login |
-| `not_found` (5) | Resolve the name to an id, or check freshness: it may not be stored yet |
+| `not_found` (5) | Resolve the name to an id; it may not be stored yet |
 | `conflict` (6) | The target already exists (downloads) or Slack disagrees with the write; read `details` |
 | `remote` (7) | Slack refused. `details.unsupported: true` means this browser session cannot use that Slack feature |
 | `daemon` (8) | The daemon is not running or is out of date. Relay `next_step` (a `systemctl` or `launchctl` command) to the human; never start the daemon yourself |

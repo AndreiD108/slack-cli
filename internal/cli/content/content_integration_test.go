@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,6 +107,7 @@ func TestReadsThroughDaemon(t *testing.T) {
 	srv := fakeslack.New(fakeXOXC, fakeXOXD)
 	t.Cleanup(srv.Close)
 	srv.ServeWorkspace(ws)
+	srv.ServePersonal(ws)
 	sock := srv.ServeSocket()
 
 	e := newEnv(t)
@@ -117,17 +119,17 @@ func TestReadsThroughDaemon(t *testing.T) {
 	require.NoError(t, sock.WaitConnected(ctx, 1))
 
 	var conv wire.ConversationReply
-	require.Eventually(t, func() bool {
+	var last string
+	ok := assert.Eventually(t, func() bool {
 		r := e.run("conversations", "get", "C1")
 		if r.code != 0 {
 			return false
 		}
 		r.decode(t, &conv)
-		return len(conv.Freshness) == 3 && conv.Freshness[1].State == wire.FreshCurrent
-	}, 30*time.Second, 20*time.Millisecond, "C1 hydrated and reconciled with the feed live")
-	assert.Equal(t, wire.ScopeConversations, conv.Freshness[0].Scope)
-	assert.Equal(t, wire.FreshCurrent, conv.Freshness[0].State, "listed since start, feed live")
-	assert.GreaterOrEqual(t, conv.Freshness[1].NewestTS, at(11), "reconciled up to now, past the newest reply")
+		last = r.stdout
+		return !strings.Contains(r.stdout, `"freshness"`)
+	}, 30*time.Second, 20*time.Millisecond, "C1 hydrated, directory listed, read markers refreshed: no freshness")
+	require.True(t, ok, "last reply: %s", last)
 	assert.True(t, conv.Conversation.Joined)
 
 	var list wire.ConversationList
@@ -191,10 +193,7 @@ func TestReadsThroughDaemon(t *testing.T) {
 	var thread wire.MessageList
 	e.run("threads", "replies", "C1", at(4)).decode(t, &thread)
 	assert.Equal(t, []string{at(4), at(10), at(11)}, ids(thread.Items, func(m wire.Message) string { return m.TS }))
-	require.Len(t, thread.Freshness, 2)
-	assert.Equal(t, wire.ScopeThread, thread.Freshness[0].Scope)
-	assert.Equal(t, wire.ScopeReadMarkers, thread.Freshness[1].Scope)
-	assert.False(t, thread.Freshness[0].RepliesPending)
+	assert.Nil(t, thread.Freshness, "a stored thread has nothing to add")
 
 	var week wire.MessageList
 	require.Eventually(t, func() bool {
@@ -218,8 +217,7 @@ func TestReadsThroughDaemon(t *testing.T) {
 	e.run("messages", "around", "D1", at(22)).decode(t, &around)
 	assert.Equal(t, wire.ContainerThread, around.Container)
 	assert.Equal(t, []string{at(20), at(22)}, ids(around.Items, func(m wire.Message) string { return m.TS }), "parent first")
-	require.Len(t, around.Freshness, 1)
-	assert.Equal(t, wire.ScopeThread, around.Freshness[0].Scope)
+	assert.Nil(t, around.Freshness)
 
 	for _, tc := range []struct {
 		args  []string
@@ -244,7 +242,9 @@ func TestReadsThroughDaemon(t *testing.T) {
 	testURLReads(t, e, srv, at)
 }
 
-func TestReadOnExpiredLoginNamesAuthLogin(t *testing.T) {
+// An expired login still reads its archive, with one login block saying so,
+// while a mutation keeps failing with class auth.
+func TestReadOnExpiredLoginCarriesLoginBlock(t *testing.T) {
 	ws := fakeslack.NewWorkspace("T0DEAD", "U0DEAD")
 	srv := fakeslack.New(fakeXOXC, fakeXOXD)
 	t.Cleanup(srv.Close)
@@ -254,14 +254,19 @@ func TestReadOnExpiredLoginNamesAuthLogin(t *testing.T) {
 	startDaemon(t, e, srv.URL)
 	e.put("dead", "T0DEAD", "U0DEAD", "xoxc-revoked", fakeXOXD)
 	require.Equal(t, 0, e.run("sync", "enable").code, "reloads the daemon")
-	var f map[string]any
+	var list wire.ConversationList
 	require.Eventually(t, func() bool {
 		r := e.run("conversations", "list", "--login", "dead")
-		if r.code == 0 {
-			return false
-		}
-		f = r.failure(t)
-		return f["class"] == "auth"
-	}, 10*time.Second, 20*time.Millisecond)
+		require.Equal(t, 0, r.code, r.stderr)
+		list = wire.ConversationList{}
+		r.decode(t, &list)
+		return len(list.Freshness) == 1 && list.Freshness[0].Reason == wire.ReasonLoginExpired
+	}, 10*time.Second, 20*time.Millisecond, "the login expires and reads report it")
+	assert.Equal(t, wire.Freshness{Scope: wire.ScopeLogin, State: wire.FreshStale, Reason: wire.ReasonLoginExpired}, list.Freshness[0])
+
+	r := e.run("messages", "send", "C1", "--text", "hello", "--login", "dead", "--consent-code", "code-dead")
+	require.NotEqual(t, 0, r.code, r.stdout)
+	f := r.failure(t)
+	assert.Equal(t, "auth", f["class"])
 	assert.Contains(t, f["next_step"], "slack-cli auth login dead.slack.com")
 }

@@ -15,7 +15,6 @@ func msg(ts, author, text string) wire.Message {
 }
 
 func TestRenderResults(t *testing.T) {
-	older := false
 	opener := msg("1791158400.000100", "U1", "incident in the cluster")
 	opener.ThreadTS, opener.ReplyCount = opener.TS, 5
 	r := wire.SearchResult{
@@ -53,9 +52,9 @@ func TestRenderResults(t *testing.T) {
 		Dropped:         3,
 		RetrievalCapped: []string{"lexical"},
 		Freshness: []wire.Freshness{
-			{Scope: wire.ScopeConversation, Conversation: "C1", State: wire.FreshCurrent, OldestTS: "1700000000.000000", OlderRemaining: &older},
+			{Scope: wire.ScopeConversation, Conversation: "C1", State: wire.FreshHydrating, OldestTS: "1700000000.000000"},
 			{Scope: wire.ScopeConversation, Conversation: "D1", State: wire.FreshHydrating},
-			{Scope: wire.ScopeConversation, Count: 21, OldestTS: "1759276800.000000"},
+			{Scope: wire.ScopeConversation, Count: 21, State: wire.FreshHydrating, OldestTS: "1759276800.000000"},
 		},
 		QueryDurationMS: 7,
 	}
@@ -86,11 +85,11 @@ run 2026-10-06 · top-level 1–3 of 3
 ---
 status: degraded
 tiers: joined, unjoined
-hydrating: D1 (not current or still being indexed; matches there may be missing)
+hydrating: D1 (still being fetched or indexed; matches there may be missing)
 truncated: dropped 3; retrieval capped: lexical (more matches may exist: narrow with a filter)
-freshness: C1 current oldest_ts=1700000000.000000 older_remaining=false
+freshness: C1 hydrating oldest_ts=1700000000.000000
 freshness: D1 hydrating
-freshness: 21 other conversations, stored since 2025-10-01
+freshness: 21 other conversations hydrating, stored since 2025-10-01
 query: 7 ms
 `, buf.String())
 }
@@ -99,8 +98,8 @@ func TestRenderNoMatch(t *testing.T) {
 	r := wire.SearchResult{
 		Status:    wire.SearchNoMatch,
 		Tiers:     []string{wire.TierMonitoring},
-		Footers:   []wire.SearchFooter{},
-		Freshness: []wire.Freshness{{Conversation: "C2", State: wire.FreshPartial, Reason: "not_member", PartialByDesign: true}},
+		Footers:   []wire.SearchFooter{{Kind: wire.FooterSyncOff, Reason: wire.ReasonLoginExpired}},
+		Freshness: []wire.Freshness{{Scope: wire.ScopeLogin, State: wire.FreshStale, Reason: wire.ReasonLoginExpired, NewestTS: "1759276800.000000"}},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, render(&buf, r))
@@ -109,7 +108,8 @@ func TestRenderNoMatch(t *testing.T) {
 ---
 status: no_match
 tiers: monitoring
-freshness: C2 partial (not_member) unjoined
+sync_off: login_expired (the archive is not updating; newer matches may be missing)
+freshness: sync off (login_expired), stored up to 2025-10-01
 query: 0 ms
 `, buf.String())
 }

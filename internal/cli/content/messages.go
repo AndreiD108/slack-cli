@@ -54,11 +54,9 @@ URL selects its conversation, not a date bound; use --since and --until.
                      Use it to read a period of a conversation, such as a
                      week of a DM. It lists stored replies only.
 Reply: items, next_cursor (older messages remain; pass it as --cursor with
-the same arguments), freshness: the conversation's history, then with
---replies one thread block (thread_ts, replies_pending true) per thread on
-the page whose newer replies are not stored yet. An empty or short page in
-a scope that is not current, or with older_remaining true and --since
-before oldest_ts, may mean "not stored yet", not "none".` + urlHelp + messageFields + command.ReadsHelp,
+the same arguments), freshness: the conversation's history while it
+hydrates, and with --replies a thread block (thread_ts, replies_pending
+true) per thread on the page whose newer replies are not stored yet.` + urlHelp + messageFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}
 	var q wire.HistoryQuery
@@ -90,8 +88,8 @@ func messageGetCmd(deps Deps) *cobra.Command {
 		Use:   "get <conversation-id> <ts> | get <slack-url>",
 		Short: "Show one message or reply",
 		Long: `Show one message or thread reply by conversation id and ts. A deleted message
-comes back with deleted true and no content. Reply: message, freshness of the
-conversation's history. An unknown ts fails not_found. A message URL selects
+comes back with deleted true and no content. Reply: message, freshness.
+An unknown ts fails not_found. A message URL selects
 the linked message, even when its thread_ts names a different parent.` + urlHelp + messageFields + command.ReadsHelp,
 		Args: cobra.RangeArgs(1, 2),
 	}

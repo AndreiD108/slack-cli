@@ -37,8 +37,10 @@ func render(w io.Writer, r wire.SearchResult) error {
 	for _, f := range r.Footers {
 		switch f.Kind {
 		case wire.FooterHydrating:
-			fmt.Fprintf(&b, "hydrating: %s (not current or still being indexed; matches there may be missing)\n",
+			fmt.Fprintf(&b, "hydrating: %s (still being fetched or indexed; matches there may be missing)\n",
 				strings.Join(f.Conversations, ", "))
+		case wire.FooterSyncOff:
+			fmt.Fprintf(&b, "sync_off: %s (the archive is not updating; newer matches may be missing)\n", f.Reason)
 		case wire.FooterSemanticUnavailable:
 			fmt.Fprintf(&b, "semantic_unavailable: %s (keyword results only; %s)\n", f.Reason, f.Message)
 		case wire.FooterEmbedderChanged:
@@ -146,41 +148,30 @@ func writeAttachment(b *strings.Builder, a wire.Attachment) {
 }
 
 func writeFreshness(b *strings.Builder, f wire.Freshness) {
-	if f.Count > 0 {
-		fmt.Fprintf(b, "freshness: %d other conversations", f.Count)
-		if f.State != "" {
-			fmt.Fprintf(b, ": %s", f.State)
+	switch {
+	case f.Scope == wire.ScopeLogin:
+		fmt.Fprintf(b, "freshness: sync off (%s)", f.Reason)
+		if f.NewestTS != "" {
+			fmt.Fprintf(b, ", stored up to %s", day(f.NewestTS))
 		}
-		if f.Reason != "" {
-			fmt.Fprintf(b, " (%s)", f.Reason)
-		}
+	case f.Count > 0:
+		fmt.Fprintf(b, "freshness: %d other conversations %s", f.Count, f.State)
 		if f.OldestTS != "" {
-			sec, _ := strconv.ParseInt(strings.SplitN(f.OldestTS, ".", 2)[0], 10, 64)
-			fmt.Fprintf(b, ", stored since %s", time.Unix(sec, 0).UTC().Format(time.DateOnly))
+			fmt.Fprintf(b, ", stored since %s", day(f.OldestTS))
 		}
-		b.WriteString("\n")
-		return
-	}
-	fmt.Fprintf(b, "freshness: %s", f.Conversation)
-	if f.State != "" {
-		fmt.Fprintf(b, " %s", f.State)
-	}
-	if f.Reason != "" {
-		fmt.Fprintf(b, " (%s)", f.Reason)
-	}
-	if f.OldestTS != "" {
-		fmt.Fprintf(b, " oldest_ts=%s", f.OldestTS)
-	}
-	if f.OlderRemaining != nil {
-		fmt.Fprintf(b, " older_remaining=%t", *f.OlderRemaining)
-	}
-	if f.NewestTS != "" {
-		fmt.Fprintf(b, " newest_ts=%s", f.NewestTS)
-	}
-	if f.PartialByDesign {
-		b.WriteString(" unjoined")
+	default:
+		fmt.Fprintf(b, "freshness: %s %s", f.Conversation, f.State)
+		if f.OldestTS != "" {
+			fmt.Fprintf(b, " oldest_ts=%s", f.OldestTS)
+		}
 	}
 	b.WriteString("\n")
+}
+
+// day is the UTC date of a Slack timestamp.
+func day(ts string) string {
+	sec, _ := strconv.ParseInt(strings.SplitN(ts, ".", 2)[0], 10, 64)
+	return time.Unix(sec, 0).UTC().Format(time.DateOnly)
 }
 
 func nameOr(name, id string) string {

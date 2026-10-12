@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,11 +34,14 @@ func TestDraftCommandsThroughDaemon(t *testing.T) {
 	e.put("sim", "T0DRAFT", "U0SELF", fakeXOXC, fakeXOXD)
 	require.Equal(t, 0, e.run("sync", "enable").code)
 	require.Eventually(t, func() bool {
-		return e.run("conversations", "get", "C1").code == 0 && e.run("drafts", "get", scheduled.ID).code == 0
-	}, 10*time.Second, 10*time.Millisecond)
+		r := e.run("drafts", "get", scheduled.ID)
+		return e.run("conversations", "get", "C1").code == 0 && r.code == 0 && !strings.Contains(r.stdout, `"freshness"`)
+	}, 10*time.Second, 10*time.Millisecond, "drafts listed once: no freshness")
+	require.Zero(t, e.run("inbox", "create", "probe").code)
 
 	var scheduledRead wire.DraftReply
 	e.run("drafts", "get", scheduled.ID).decode(t, &scheduledRead)
+	assert.Empty(t, scheduledRead.Freshness)
 	assert.Equal(t, "scheduled", scheduledRead.Draft.State)
 	assert.NotEmpty(t, scheduledRead.Draft.ScheduledAt)
 	assert.Equal(t, "consent", e.run("drafts", "delete", scheduled.ID, "--version", scheduled.Version).failure(t)["class"])
@@ -64,8 +68,9 @@ func TestDraftCommandsThroughDaemon(t *testing.T) {
 	var local wire.DraftReply
 	e.run("drafts", "get", made.Draft.ID).decode(t, &local)
 	assert.Equal(t, made.Draft, local.Draft)
-	assert.Equal(t, "drafts", local.Freshness[0].Scope)
-	assert.Equal(t, "stale", local.Freshness[0].State)
+	require.Len(t, local.Freshness, 1)
+	local.Freshness[0].NewestTS = ""
+	assert.Equal(t, wire.Freshness{Scope: wire.ScopeLogin, State: wire.FreshStale, Reason: wire.ReasonSyncDisabled}, local.Freshness[0])
 	var first, second wire.DraftList
 	e.run("drafts", "list", "--limit", "1").decode(t, &first)
 	require.Len(t, first.Items, 1)
@@ -106,5 +111,13 @@ func TestDraftCommandsThroughDaemon(t *testing.T) {
 
 	srv.Inject("drafts.list", fakeslack.SlackError("invalid_auth"))
 	assert.Equal(t, "auth", e.run("drafts", "create", "C1", "--text", "expired").failure(t)["class"])
-	assert.Equal(t, "auth", e.run("drafts", "list").failure(t)["class"])
+	var expired wire.DraftList
+	e.run("drafts", "list").decode(t, &expired)
+	require.Len(t, expired.Freshness, 1, "an expired login still reads stored drafts")
+	assert.Equal(t, wire.ReasonLoginExpired, expired.Freshness[0].Reason)
+	var batch wire.InboxBatch
+	e.run("inbox", "read", "probe").decode(t, &batch)
+	require.Len(t, batch.Freshness, 1, "an expired login still reads its inbox")
+	assert.Equal(t, wire.ReasonLoginExpired, batch.Freshness[0].Reason)
+	assert.Equal(t, "auth", e.run("inbox", "create", "late").failure(t)["class"], "management still refuses an expired login")
 }

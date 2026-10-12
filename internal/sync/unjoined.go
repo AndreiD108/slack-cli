@@ -118,7 +118,7 @@ func (c *crawl) planUnjoined(rows []coverage.Listed) ([]Unit, time.Time) {
 		if r.State == coverage.Partial && r.Reason != coverage.ReasonPlanLimit {
 			continue
 		}
-		if r.NewestTS != "" && historyDone(&r.Row, floor) {
+		if !coverage.HistoryPending(&r.Row, false, floor) {
 			at, due := c.rescanDue(r.LastRescanAt, r.Archived)
 			if !due {
 				if !at.IsZero() && (wake.IsZero() || at.Before(wake)) {

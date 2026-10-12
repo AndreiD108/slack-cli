@@ -107,17 +107,18 @@ Reply:
                     ` + "`threads replies <conversation> <thread_ts>`" + `
                     (results[].conversation is the conversation id)
   footers[]         {kind, count, conversations}: hydrating (history still
-                    being fetched, feed down, or index work still queued;
-                    matches there may be missing;
-                    count is how many conversations, conversations lists at
-                    most 10 of them);
+                    being fetched or index work still queued; matches there
+                    may be missing; count is how many conversations,
+                    conversations lists at most 10 of them); sync_off
+                    (reason sync_disabled or login_expired: the archive is
+                    not updating, newer matches may be missing);
                     semantic_unavailable (vector addon
                     configured but not usable now: keyword results only;
                     reason and message say why; reason validating clears
                     within seconds, the others need a human to fix the
                     daemon's Postgres or embedder); embedder_changed (the
                     semantic index is being rebuilt: semantic matches may be
-                    missing). The last two have empty conversations: they
+                    missing). The last three have empty conversations: they
                     concern every one
   truncated         true when dropped > 0 or retrieval_capped is not empty
   dropped           matches omitted from results; narrow the query with
@@ -125,17 +126,12 @@ Reply:
   retrieval_capped  "lexical", "dense": legs that reached their candidate
                     count: more matches may exist; rerun with a tighter
                     filter
-  freshness         a conversation block per result conversation. The
+  freshness         a block per hydrating result conversation. Hydrating
                     conversations a filter named without a result (with no
-                    results, every conversation searched, so "no match" and
-                    "not stored yet" stay distinguishable) share one block
-                    with count and no conversation: each field holds for
-                    all count of them (worst state, latest oldest_ts); a
-                    single one keeps its own block. Recovery gaps do not
-                    appear in search: no gap_pending, and state is omitted
-                    when recovery is the only coverage warning. An omitted
-                    state does not mean current. Use sync status for recovery
-                    progress; search never waits for it
+                    results, every hydrating conversation searched) share
+                    one block with count and no conversation (latest
+                    oldest_ts); a single one keeps its own block. With sync
+                    off, the login block alone
   query_duration_ms
 
 To reply to a hit: ` + "`messages reply <conversation> <thread_ts>`" + `, with the

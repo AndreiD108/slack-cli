@@ -25,40 +25,19 @@ type Daemon func() (*client.Client, error)
 const ReadsHelp = `
 
 Reads answer from the daemon's local archive, never from Slack, and do not
-wait for synchronization: a scope still syncing returns what is stored now.
---login picks the login (default: the active one); an expired login fails
-with class auth and names ` + "`slack-cli auth login <workspace>`" + `.
+wait for synchronization. --login picks the login (default: the active one).
 
-freshness: one block per scope the reply answers from.
-  scope            conversation, thread, conversations, members, saved,
-                   read_markers, sections, or drafts
-  state            current: matches Slack and live updates are applied;
-                   hydrating: history still being fetched; stale: may have
-                   changed since last refreshed (live feed off or down);
-                   gap: a range awaits reconciliation (not in search);
-                   partial: frozen, see reason
-  reason           left_private, not_member, or plan_limit
-  oldest_ts        how far back stored history reaches
-  older_remaining  false once Slack returns nothing older than oldest_ts;
-                   with reason plan_limit, older history may still exist
-                   but is out of reach
-  history_floor_ts set when the history cap stopped the history at
-                   oldest_ts: older messages exist on Slack but are outside
-                   the configured history days; a human raises it with
-                   sync enable --history-days, or --unjoined-history-days
-                   for a public channel the login is not in
-  newest_ts        stored history is complete up to here (history, live
-                   events, or reconciliation; may be newer than any message)
-  reconciled_at    last reconciliation with Slack
-  gap_pending      a recovery gap is open (omitted by search)
-  partial_by_design, rescanned_at   an unjoined public channel: no live
-                   updates, re-read periodically
-  replies_pending  the thread has replies not fetched yet
-  listed_at        when the last full read of a directory (conversations,
-                   members) or resource (saved, read_markers, sections) from
-                   Slack started; current only when it started while the
-                   live feed was up
-"No match" in a scope that is not current can mean "not stored yet".`
+freshness appears only when it changes what the reply means:
+  hydrating        a scope is still being fetched: oldest_ts is how far back
+                   it is stored so far; replies_pending marks a thread whose
+                   replies are not fetched yet
+  stale            scope login, sync is off: reason sync_disabled (a human
+                   runs ` + "`slack-cli sync enable`" + `) or login_expired (tell
+                   the user to run ` + "`slack-cli auth login <workspace>`" + `);
+                   newest_ts is the newest stored message
+Without freshness there is nothing to add about the stored state; that is
+not a claim the archive holds everything. With it, word a miss as "not
+found in what is stored so far".`
 
 // WritesHelp ends every mutation leaf's help; a group adds what
 // local_pending means for its writes.

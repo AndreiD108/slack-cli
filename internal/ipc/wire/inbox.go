@@ -68,7 +68,7 @@ type InboxBatch struct {
 	BatchID   string       `json:"batch_id,omitempty"`
 	AckCursor string       `json:"ack_cursor,omitempty"`
 	Items     []InboxEvent `json:"items"`
-	Freshness []Freshness  `json:"freshness"`
+	Freshness []Freshness  `json:"freshness,omitempty"`
 }
 
 // InboxEvent is a retained observation, not a historical message body.

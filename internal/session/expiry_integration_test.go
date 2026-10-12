@@ -90,6 +90,10 @@ func TestInvalidAuthExpiresLoginAndFailsNextCommand(t *testing.T) {
 		wire.WriteJSON(w, http.StatusOK, map[string]string{"login": rt.Name()})
 	}))
 	t.Cleanup(api.Close)
+	reads := httptest.NewServer(m.ReadRoute(func(w http.ResponseWriter, _ *http.Request, rt *session.Runtime) {
+		wire.WriteJSON(w, http.StatusOK, map[string]string{"login": rt.Name()})
+	}))
+	t.Cleanup(reads.Close)
 	status, _ := get(t, api.URL)
 	assert.Equal(t, http.StatusOK, status)
 
@@ -107,6 +111,8 @@ func TestInvalidAuthExpiresLoginAndFailsNextCommand(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &env))
 	assert.Equal(t, "auth", string(env.Error.Class))
 	assert.Equal(t, "ask the human to run `slack-cli auth login acme-fixture.slack.com`; agents cannot log in", env.Error.NextStep)
+	status, _ = get(t, reads.URL)
+	assert.Equal(t, http.StatusOK, status, "archive reads admit the expired login")
 
 	require.Eventually(t, func() bool {
 		reg, err := am.Load(t.Context())

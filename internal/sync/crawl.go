@@ -200,11 +200,11 @@ func (c *crawl) planHistory(rows []coverage.Listed) []Unit {
 		if !r.Joined || r.State == coverage.Partial {
 			continue
 		}
+		if !coverage.HistoryPending(&r.Row, true, floor) {
+			continue
+		}
 		class := ClassWindow
 		if r.State != coverage.Hydrating {
-			if historyDone(&r.Row, floor) {
-				continue
-			}
 			class = ClassFull
 		}
 		out = append(out, planned{
@@ -309,19 +309,6 @@ func floorTS(floor time.Time) string {
 		return ""
 	}
 	return slackTS(floor)
-}
-
-// capRaised reports whether a capped conversation's floor moved older than
-// where it stopped, so its history pass has more to fetch.
-func capRaised(r *coverage.Row, floor string) bool {
-	return r.HistoryCapped && floor != "" && r.OldestTS > floor
-}
-
-// historyDone reports whether a conversation's history reaches what floor
-// asks for: Slack returned nothing older, or it stopped at floor. The
-// planner and the tier counts share it.
-func historyDone(r *coverage.Row, floor string) bool {
-	return r.HistoryExhausted && !capRaised(r, floor)
 }
 
 // planLimitReason is coverage.ReasonPlanLimit when exhausted history may be

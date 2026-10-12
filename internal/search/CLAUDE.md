@@ -54,7 +54,7 @@ knee.go                Knee bounds (provisional; lexical, fused, dense), Trim: f
 plan.go                filters → ids: --channel/--dm/--user, kinds, ts bounds, searched tiers, --mode legs + semantic refusals; allows
 prep.go                Terms: lowercased letter/digit runs, stopwords, dedup, all-stopword fallback
 rank_test.go           Terms, trim curves (rescue, clamp, unsorted), relative, interleave, Fuse one and two legs
-search.go              Searcher.Search: one read snapshot, legs per --mode, validate, sieve, fuse, trim, date bias, group; footers, freshness + summary
+search.go              Searcher.Search: one read snapshot, legs per --mode, validate, sieve, fuse, trim, date bias, group; hydrating/sync_off footers, freshness + summary
 sieve.go               message filter (a member meets --user/--since/--until, + a word for keyword); words; --all via HoldingAll
 sieve_test.go          date and user drops counted in dropped, dense needs no word, whole-word and diacritic matching
 mode_test.go           --mode keyword/semantic skip a leg, semantic refusals (usage, remote), similarity + dense knee, --all

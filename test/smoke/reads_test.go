@@ -19,7 +19,7 @@ import (
 
 // testReadCommands posts a thread to the general channel and reads it back
 // with the read commands once the feed stored it: conversations, members,
-// history, the message, and the thread, each with freshness.
+// history, the message, and the thread, without freshness once current.
 func testReadCommands(t *testing.T) {
 	l := harness.NewLane(t)
 	login := l.Doc("auth", "status")["name"].(string)
@@ -34,8 +34,7 @@ func testReadCommands(t *testing.T) {
 		ids[i] = c.ID
 	}
 	assert.Contains(t, ids, general)
-	require.Len(t, conversations.Freshness, 1)
-	assert.Equal(t, wire.ScopeConversations, conversations.Freshness[0].Scope)
+	assert.Empty(t, conversations.Freshness, "the directory was listed since sync started")
 
 	var conv wire.ConversationReply
 	decodeDoc(t, l, &conv, "conversations", "get", general)
@@ -68,9 +67,7 @@ func testReadCommands(t *testing.T) {
 		return len(thread.Items) == 2
 	}, time.Minute, time.Second, "the posted thread never reached the archive")
 	assert.Equal(t, []string{parent, reply}, []string{thread.Items[0].TS, thread.Items[1].TS}, "parent first")
-	require.Len(t, thread.Freshness, 2)
-	assert.Equal(t, wire.ScopeThread, thread.Freshness[0].Scope)
-	assert.Equal(t, parent, thread.Freshness[0].ThreadTS)
+	assert.Empty(t, thread.Freshness, "a stored thread of a current conversation")
 
 	var history wire.MessageList
 	decodeDoc(t, l, &history, "messages", "history", general, "--since", parent, "--limit", "5")
@@ -78,8 +75,8 @@ func testReadCommands(t *testing.T) {
 	require.GreaterOrEqual(t, i, 0, "the parent is in history")
 	assert.Equal(t, 1, history.Items[i].ReplyCount)
 	assert.False(t, slices.ContainsFunc(history.Items, func(m wire.Message) bool { return m.TS == reply }), "replies stay in the thread")
-	require.Len(t, history.Freshness, 1)
-	assert.Contains(t, []string{wire.FreshCurrent, wire.FreshStale, wire.FreshGap}, history.Freshness[0].State)
+	assert.NotContains(t, l.Doc("messages", "history", general, "--since", parent, "--limit", "5"), "freshness",
+		"a current archive reply carries no freshness")
 
 	isReply := func(m wire.Message) bool { return m.TS == reply }
 	decodeDoc(t, l, &history, "messages", "history", general, "--since", reply, "--replies")

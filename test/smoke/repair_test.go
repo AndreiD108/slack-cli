@@ -108,7 +108,7 @@ func testDowntimeRepair(t *testing.T) {
 	assert.Nil(t, status.Tiers.Repair, "sync status owes no repair once the pass finished")
 	assert.Equal(t, wire.FeedLive, status.Feed.State)
 
-	assertSearchRecovered(t, l, word, id, stopped.Truncate(time.Second))
+	assertSearchRecovered(t, l, word, id)
 
 	log := l.DaemonLog()
 	assert.Contains(t, log, "downtime repair finished")

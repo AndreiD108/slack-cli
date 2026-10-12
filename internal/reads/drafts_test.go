@@ -19,16 +19,15 @@ import (
 func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 	r, s := seeded(t)
 	s.UserID = "UDRAFT"
-	s.FeedLive = true
-	s.LiveSince = time.Now().Add(-time.Hour)
 	list := func() wire.DraftList {
 		out, err := r.Drafts(t.Context(), s, wire.DraftsQuery{Limit: 1})
 		require.NoError(t, err)
 		return out
 	}
-	assert.Equal(t, wire.FreshStale, list().Freshness[0].State)
+	hydrating := []wire.Freshness{{Scope: wire.ScopeDrafts, State: wire.FreshHydrating}}
+	assert.Equal(t, hydrating, list().Freshness, "never listed")
 	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.BeginDraftRefresh(tx, s.UserID, time.Now()) })
-	assert.Equal(t, wire.FreshHydrating, list().Freshness[0].State)
+	assert.Equal(t, hydrating, list().Freshness)
 	started := time.Now()
 	rows := []userstate.Draft{}
 	for _, id := range []string{"Df1", "Df2"} {
@@ -42,7 +41,7 @@ func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 	}
 	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.ReplaceDrafts(tx, s.UserID, rows, started) })
 	first := list()
-	assert.Equal(t, wire.FreshCurrent, first.Freshness[0].State)
+	assert.Nil(t, first.Freshness, "listed once")
 	require.Len(t, first.Items, 1)
 	assert.Equal(t, "Df1", first.Items[0].ID)
 	assert.Equal(t, []string{"UPEER"}, first.Items[0].Members)
@@ -61,12 +60,6 @@ func TestDraftReadFreshnessAndCursorIdentity(t *testing.T) {
 		_, err := r.Drafts(t.Context(), s, wire.DraftsQuery{Cursor: cursor})
 		require.Error(t, err)
 	}
-	s.FeedLive = false
-	assert.Equal(t, wire.FreshStale, list().Freshness[0].State)
-	s.FeedLive = true
-	s.LiveSince = time.Now().Add(time.Second)
-	assert.Equal(t, wire.FreshStale, list().Freshness[0].State, "a pre-reconnect listing cannot be current")
-	s.LiveSince = started.Add(-time.Second)
 	write(t, r.Store, func(tx *store.TeamTx) error { return userstate.StaleDrafts(tx, s.UserID) })
-	assert.Equal(t, wire.FreshStale, list().Freshness[0].State)
+	assert.Nil(t, list().Freshness, "a later incomplete refresh keeps the first listing")
 }

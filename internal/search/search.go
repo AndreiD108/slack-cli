@@ -172,54 +172,21 @@ func rescore(kept []Hit, cands []index.Candidate) []Hit {
 	return relative(valid)
 }
 
-// outcome sets status, footers, and freshness. The hydrating footer covers
-// history, feed, and index lag in the filtered scope, not recovery gaps.
-// Addon footers from the dense leg follow it.
-// Each result conversation gets its freshness block; the conversations a
-// filter named without a result (with no results, the whole scope) share
-// one summary block.
+// outcome sets status, footers, and freshness. Addon footers from the
+// dense leg follow the freshness footers.
 func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []wire.SearchFooter,
 	out *wire.SearchResult,
 ) error {
-	scope, err := s.scope(ctx, sc.TeamID, p)
+	out.Footers = []wire.SearchFooter{}
+	var err error
+	if sc.SyncOff != "" {
+		out.Freshness, err = s.Reads.Present(ctx, sc)
+		out.Footers = append(out.Footers, wire.SearchFooter{Kind: wire.FooterSyncOff, Reason: sc.SyncOff})
+	} else {
+		err = s.hydrating(ctx, sc, p, out)
+	}
 	if err != nil {
 		return err
-	}
-	pending, err := index.Pending(ctx, s.Reads.Store.Reader(), sc.TeamID)
-	if err != nil {
-		return err
-	}
-	fresh, err := s.Reads.SearchFreshness(ctx, sc, scope)
-	if err != nil {
-		return err
-	}
-	out.Footers, out.Freshness = []wire.SearchFooter{}, []wire.Freshness{}
-	var hydrating []string
-	for _, c := range scope {
-		f := fresh[c.ID]
-		if pending[c.ID] || f.State == wire.FreshHydrating || f.State == wire.FreshStale {
-			hydrating = append(hydrating, c.ID)
-		}
-	}
-	hit, rest := shown(scope, p, out.Results)
-	for _, id := range hit {
-		if f, ok := fresh[id]; ok {
-			out.Freshness = append(out.Freshness, f)
-		}
-	}
-	var others []wire.Freshness
-	for _, id := range rest {
-		if f, ok := fresh[id]; ok {
-			others = append(others, f)
-		}
-	}
-	if len(others) > 0 {
-		out.Freshness = append(out.Freshness, reads.SummarizeFreshness(others))
-	}
-	if len(hydrating) > 0 {
-		out.Footers = append(out.Footers, wire.SearchFooter{
-			Kind: wire.FooterHydrating, Count: len(hydrating), Conversations: hydrating[:min(len(hydrating), wire.FooterConversationsCap)],
-		})
 	}
 	out.Footers = append(out.Footers, addon...)
 	switch {
@@ -229,6 +196,54 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 		out.Status = wire.SearchDegraded
 	default:
 		out.Status = wire.SearchOK
+	}
+	return nil
+}
+
+// hydrating sets the hydrating footer, naming the scope's conversations
+// whose history is still being fetched or whose index work is queued, and
+// the blocks of hydrating conversations: one per result conversation, and
+// one summary for those a filter named without a result (with no results,
+// the whole scope).
+func (s *Searcher) hydrating(ctx context.Context, sc reads.Scope, p plan, out *wire.SearchResult) error {
+	scope, err := s.scope(ctx, sc.TeamID, p)
+	if err != nil {
+		return err
+	}
+	pending, err := index.Pending(ctx, s.Reads.Store.Reader(), sc.TeamID)
+	if err != nil {
+		return err
+	}
+	fresh, err := s.Reads.Freshness(ctx, sc, scope)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, c := range scope {
+		if pending[c.ID] || fresh[c.ID].State == wire.FreshHydrating {
+			ids = append(ids, c.ID)
+		}
+	}
+	hit, rest := shown(scope, p, out.Results)
+	var blocks, others []wire.Freshness
+	for _, id := range hit {
+		blocks = append(blocks, fresh[id])
+	}
+	for _, id := range rest {
+		if fresh[id].State == wire.FreshHydrating {
+			others = append(others, fresh[id])
+		}
+	}
+	if len(others) > 0 {
+		blocks = append(blocks, reads.SummarizeFreshness(others))
+	}
+	if out.Freshness, err = s.Reads.Present(ctx, sc, blocks...); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		out.Footers = append(out.Footers, wire.SearchFooter{
+			Kind: wire.FooterHydrating, Count: len(ids), Conversations: ids[:min(len(ids), wire.FooterConversationsCap)],
+		})
 	}
 	return nil
 }

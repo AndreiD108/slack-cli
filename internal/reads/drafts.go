@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/AndreiD108/slack-cli/internal/store/userstate"
 
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/normalize"
-	"github.com/AndreiD108/slack-cli/internal/personal"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -60,21 +58,13 @@ func storedDraft(row userstate.Draft) (wire.Draft, error) {
 	return DraftRecord(d, files)
 }
 
+// draftFreshness is hydrating until the first complete draft listing.
 func (r *Reader) draftFreshness(ctx context.Context, s Scope) ([]wire.Freshness, error) {
 	status, err := userstate.GetDraftRefresh(r.Store, ctx, s.TeamID, s.UserID)
 	if err != nil {
 		return nil, err
 	}
-	f := wire.Freshness{Scope: wire.ScopeDrafts, State: wire.FreshStale, ListedAt: rfc3339(status.ListedAt)}
-	if s.FeedLive {
-		if status.State == "refreshing" && status.ListedAt.IsZero() {
-			f.State = wire.FreshHydrating
-		}
-		if status.State == "current" && !status.CompletedAt.IsZero() && time.Since(status.CompletedAt) < personal.DraftRefreshInterval && !status.ListedAt.Before(s.LiveSince) {
-			f.State = wire.FreshCurrent
-		}
-	}
-	return []wire.Freshness{f}, nil
+	return r.Present(ctx, s, directoryBlock(wire.ScopeDrafts, status.ListedAt))
 }
 
 // Drafts lists active drafts from the archive only, including scheduled drafts.
@@ -121,7 +111,7 @@ func (r *Reader) Draft(ctx context.Context, s Scope, id string) (wire.DraftReply
 	}
 	row, err := userstate.GetDraft(r.Store, ctx, s.TeamID, s.UserID, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && (!row.Present || row.Deleted || row.Sent)) {
-		return wire.DraftReply{}, failure.New(failure.NotFound, fmt.Sprintf("draft %q is not active in the local archive", id), "check the freshness in `slack-cli drafts list`; the local copy may be behind Slack, and a sent or deleted draft cannot be edited")
+		return wire.DraftReply{}, failure.New(failure.NotFound, fmt.Sprintf("draft %q is not active in the local archive", id), "run `slack-cli drafts list` to see active drafts; the local copy may be behind Slack, and a sent or deleted draft cannot be edited")
 	}
 	if err != nil {
 		return wire.DraftReply{}, err

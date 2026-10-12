@@ -68,6 +68,17 @@ func (s *Store) Around(ctx context.Context, team, conversation, ts, threadTS str
 	return older, newer, nil
 }
 
+// ArchiveNewestTS returns the ts of the newest stored message of team; ""
+// when none is stored.
+func (s *Store) ArchiveNewestTS(ctx context.Context, team string) (string, error) {
+	var ts string
+	if err := s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), '') FROM messages WHERE team_id = ? AND deleted = 0`,
+		team).Scan(&ts); err != nil {
+		return "", fmt.Errorf("read newest message of %s: %w", team, err)
+	}
+	return ts, nil
+}
+
 // NewestTS returns the ts of the newest stored message of a conversation's
 // top level, or of a thread (parent included) when threadTS is set; "" when
 // none is stored.

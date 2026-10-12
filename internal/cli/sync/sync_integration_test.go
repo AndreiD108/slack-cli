@@ -173,12 +173,8 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	assert.Equal(t, sim.HistoryFloorTS, sim.OldestTS, "coverage reaches the floor")
 	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "a capped conversation counts as done")
 
-	page := e.run("messages", "history", "C1", "--limit", "1").doc(t)
-	blocks := page["freshness"].([]any)
-	require.NotEmpty(t, blocks)
-	block := blocks[0].(map[string]any)
-	assert.Equal(t, true, block["older_remaining"], "older messages exist on Slack")
-	assert.Equal(t, sim.HistoryFloorTS, block["history_floor_ts"])
+	assert.NotContains(t, e.run("messages", "history", "C1", "--limit", "1").doc(t), "freshness",
+		"a conversation capped at the floor is not hydrating")
 
 	doc := e.run("sync", "enable", "--history-days", "120").doc(t)
 	assert.Equal(t, true, doc["daemon"].(map[string]any)["reloaded"])
@@ -189,8 +185,8 @@ func TestHistoryCapStopsTheCrawlAndARaiseResumesIt(t *testing.T) {
 	assert.Equal(t, int64(120), sim.HistoryDays)
 	assert.InDelta(t, float64(now.Add(-120*24*time.Hour).Unix()), parseTS(t, sim.HistoryFloorTS), 5)
 	assert.Equal(t, wire.SyncProgress{Done: 1, Capped: 1}, sim.Tiers.Full, "capped again at the new floor")
-	block = e.run("messages", "history", "C1", "--limit", "1").doc(t)["freshness"].([]any)[0].(map[string]any)
-	assert.Equal(t, sim.HistoryFloorTS, block["history_floor_ts"], "the floor moved with the setting")
+	assert.NotContains(t, e.run("messages", "history", "C1", "--limit", "1").doc(t), "freshness",
+		"capped again at the raised floor")
 
 	e.run("sync", "enable", "--history-days", "60").doc(t)
 	sim = idle()

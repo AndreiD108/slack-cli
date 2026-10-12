@@ -1,7 +1,7 @@
 # reads
 
 Read commands answered from the local store, never Slack: rows mapped to wire records, opaque cursors, freshness
-blocks per scope, and exact name resolvers. See `../../CLAUDE.md` for the agent output contract and freshness fields.
+blocks only while hydrating or with sync off, and exact name resolvers. See `../../CLAUDE.md` for the agent output contract and freshness fields.
 
 ## Scope
 
@@ -15,14 +15,14 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 ```
 conversations.go     list (name order, DMs first), get (+ history freshness), resolve, OneConversation (exact one); DM/group DM members, monitoring
 directory_test.go    conversation and member filters, paging, resolve matches and not_found next steps
-drafts.go            local draft list/get, native content rendering, identity-bound cursors, 30-second polling freshness
-drafts_test.go       poll freshness, scheduled rendering, unopened DM destination, identity-bound paging
+drafts.go            local draft list/get, native content rendering, identity-bound cursors, hydrating until first listing
+drafts_test.go       listing freshness, scheduled rendering, unopened DM destination, identity-bound paging
 enumerate.go         messages list: author resolution, identity/filter cursor, ordered enrichment, all-scope freshness
 enumerate_test.go    paging, cursor fences, unknown authors, rendering, freshness, concurrent conversation creation/join
-fold.go              SummarizeFreshness: conservative shared fold of no-result conversation blocks
-fold_test.go         worst state, latest oldest, absent bounds, older_remaining, partial reasons, singleton
-freshness.go         freshness blocks: conversation (stale without live feed), directory (current if listed since feed live)
-freshness_test.go    block per state, feed off, history cap, unjoined partial by design, directory; batch equals per-conversation
+fold.go              SummarizeFreshness: one block for hydrating no-result conversations, latest shared oldest_ts
+fold_test.go         latest oldest, absent bounds, singleton
+freshness.go         Present (hydrating only, or one login block when sync is off); conversation and directory blocks
+freshness_test.go    hydrating to the floor per kind, directory listing, Present filter, sync-off login block, batch equals single
 helpers_test.go      seeded bound store: users, channels, DM, group DM, messages
 members.go           list, get, resolve; member record (profile email/title/tz); id → name lookup
 around.go            messages around: anchor + nearest neighbours in its thread or the top level; thread or conversation freshness
@@ -32,7 +32,7 @@ measure_test.go      (measure) per-field history bytes on an external archive co
 messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering full vs compact
 personal.go          saved list, reminders list (due only), sections list; SavedRecord, SectionRecord, last_read lookup
 personal_test.go     saved states/times/paging, foreign cursor, filters; resource freshness by refresh time; last_read
-reads.go             Reader, Scope, conversation freshness (single and batch), search recovery projection, paging
+reads.go             Reader, Scope (sync off, listings, history settings), conversation freshness (single and batch), paging
 journal.go           retained event references with stable identities, current content and conversation coverage
 journal_test.go      current versus historical content, tombstones, unavailable messages and identity fences
 render.go            message records (compact or full) from the content columns: reactions, files, mentions/links, attachments

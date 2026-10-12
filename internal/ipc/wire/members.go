@@ -60,20 +60,20 @@ type Member struct {
 type MemberList struct {
 	Items      []Member    `json:"items"`
 	NextCursor string      `json:"next_cursor,omitempty"`
-	Freshness  []Freshness `json:"freshness"`
+	Freshness  []Freshness `json:"freshness,omitempty"`
 }
 
 // MemberReply is the `members get` reply.
 type MemberReply struct {
 	Member    Member      `json:"member"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // MemberMatches is the `members resolve` reply: every exact match.
 type MemberMatches struct {
 	Query     string        `json:"query"`
 	Matches   []MemberMatch `json:"matches"`
-	Freshness []Freshness   `json:"freshness"`
+	Freshness []Freshness   `json:"freshness,omitempty"`
 }
 
 // MemberMatch is one candidate and the fields the query matched exactly:

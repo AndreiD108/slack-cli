@@ -30,8 +30,11 @@ func (r *Reader) Conversations(ctx context.Context, s Scope, q wire.Conversation
 		return wire.ConversationList{}, err
 	}
 	rows, more := page(rows, q.Limit)
-	out := wire.ConversationList{Freshness: []wire.Freshness{s.directory(wire.ScopeConversations)}}
+	out := wire.ConversationList{}
 	if out.Items, err = r.ConversationRecords(ctx, s, rows); err != nil {
+		return wire.ConversationList{}, err
+	}
+	if out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeConversations)); err != nil {
 		return wire.ConversationList{}, err
 	}
 	if more {
@@ -63,10 +66,9 @@ func (r *Reader) Conversation(ctx context.Context, s Scope, id string) (wire.Con
 	if err != nil {
 		return wire.ConversationReply{}, err
 	}
-	return wire.ConversationReply{
-		Conversation: recs[0], LastRead: last,
-		Freshness: []wire.Freshness{s.directory(wire.ScopeConversations), hist, s.directory(wire.ScopeReadMarkers)},
-	}, nil
+	out := wire.ConversationReply{Conversation: recs[0], LastRead: last}
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeConversations), hist, s.directory(wire.ScopeReadMarkers))
+	return out, err
 }
 
 // ResolveConversation answers `conversations resolve`: every exact match,
@@ -87,11 +89,12 @@ func (r *Reader) ResolveConversation(ctx context.Context, s Scope, query string)
 	if err != nil {
 		return wire.ConversationMatches{}, err
 	}
-	out := wire.ConversationMatches{Query: query, Freshness: []wire.Freshness{s.directory(wire.ScopeConversations)}}
+	out := wire.ConversationMatches{Query: query}
 	for i, rec := range recs {
 		out.Matches = append(out.Matches, wire.ConversationMatch{Conversation: rec, MatchedOn: matches[i].On})
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeConversations))
+	return out, err
 }
 
 // OneConversation resolves query to exactly one stored conversation; more

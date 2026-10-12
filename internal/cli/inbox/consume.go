@@ -24,8 +24,8 @@ has event_id, event_type, recorded_at (local observation time), conversation, ts
 optional thread_ts, author_id, reaction, actor_id, and message. message is current
 local state, not content at event time, and can change on a repeat read. A deleted
 message has deleted: true; unavailable content omits message but keeps the reference.
-Freshness describes referenced conversation coverage, not completeness of Slack
-change history.
+Freshness covers referenced conversations still hydrating, or sync being off;
+it says nothing about completeness of Slack change history.
 
 A webhook attachment blocks read and ack; remove it first. Administrative inbox
 commands remain available. Reset, delete/recreate, purge, and mode changes invalidate

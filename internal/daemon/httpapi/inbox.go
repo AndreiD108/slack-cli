@@ -15,7 +15,10 @@ import (
 
 // Inboxes serves local subscription management without Slack mutation consent.
 type Inboxes struct {
-	Route     func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	Route func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	// Read resolves the login for read and ack, admitting an expired one;
+	// session.Manager.ReadRoute.
+	Read      func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
 	Consented func(func(http.ResponseWriter, *http.Request, *session.Runtime, store.Scope)) http.Handler
 	Service   *inbox.Service
 	Reads     *reads.Reader
@@ -37,11 +40,13 @@ func (h *Inboxes) call(r *http.Request, rt *session.Runtime, op string, q wire.I
 		if err != nil {
 			return nil, err
 		}
-		reply := wire.InboxBatch{Name: q.Name, Items: []wire.InboxEvent{}, Freshness: []wire.Freshness{}}
-		if batch != nil {
-			reply.BatchID, reply.AckCursor = batch.ID, batch.AckCursor
-			reply.Items, reply.Freshness, err = h.Reads.JournalEvents(r.Context(), h.Scope(rt), batch.Start.JournalIdentity, batch.Entries)
+		reply := wire.InboxBatch{Name: q.Name, Items: []wire.InboxEvent{}}
+		if batch == nil {
+			reply.Freshness, err = h.Reads.Present(r.Context(), h.Scope(rt))
+			return reply, err
 		}
+		reply.BatchID, reply.AckCursor = batch.ID, batch.AckCursor
+		reply.Items, reply.Freshness, err = h.Reads.JournalEvents(r.Context(), h.Scope(rt), batch.Start.JournalIdentity, batch.Entries)
 		return reply, err
 	default:
 		return h.Service.Manage(r.Context(), rt.Scope(), rt.UserID(), op, q)
@@ -61,7 +66,11 @@ func (h *Inboxes) Routes(mux *http.ServeMux) {
 		{"POST", wire.InboxReadPath, "read"},
 		{"POST", wire.InboxAckPath, "ack"},
 	} {
-		mux.Handle(route.method+" "+route.path, h.Route(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
+		resolve := h.Route
+		if route.op == "read" || route.op == "ack" {
+			resolve = h.Read
+		}
+		mux.Handle(route.method+" "+route.path, resolve(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
 			q := wire.InboxRequest{Name: r.URL.Query().Get("name")}
 			if route.method == "POST" {
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))

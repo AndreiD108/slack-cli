@@ -2,10 +2,12 @@ package reads
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/failure"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -72,9 +74,24 @@ func TestEnumerationPagingAndFreshness(t *testing.T) {
 	p, err := r.ListMessages(t.Context(), s, wire.MessagesQuery{Since: ts(99), Limit: 50})
 	require.NoError(t, err)
 	assert.Empty(t, p.Items)
-	require.Len(t, p.Freshness, 1)
-	assert.Equal(t, 4, p.Freshness[0].Count)
-	assert.NotEqual(t, wire.FreshCurrent, p.Freshness[0].State)
+	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeConversation, Count: 4, State: wire.FreshHydrating}}, p.Freshness,
+		"the hydrating conversations without a result share one block")
+	write(t, r.Store, func(tx *store.TeamTx) error {
+		now := time.Unix(1700000000, 0)
+		for _, id := range []string{"C1", "D1", "G1"} {
+			if err := coverage.FinishWindow(tx.Context(), tx.SQL(), team, id, ts(1), now); err != nil {
+				return err
+			}
+			if err := coverage.Exhaust(tx.Context(), tx.SQL(), team, id, "", now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	p, err = r.ListMessages(t.Context(), s, wire.MessagesQuery{Since: ts(99), Limit: 50})
+	require.NoError(t, err)
+	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeConversation, Conversation: "C2", State: wire.FreshHydrating}}, p.Freshness,
+		"one hydrating conversation keeps its own block")
 }
 
 func TestEnumerationCursorFencesAndNormalization(t *testing.T) {

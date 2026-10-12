@@ -28,7 +28,7 @@ func TestConversationsListFiltersAndPages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"D1", "C1", "G1", "C2"}, ids(all.Items, convID), "sorted by name; DMs (no name) first")
 	assert.Empty(t, all.NextCursor)
-	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeConversations, State: wire.FreshCurrent, ListedAt: "2023-11-14T22:13:20Z"}}, all.Freshness)
+	assert.Nil(t, all.Freshness, "a listed directory has nothing to add")
 
 	dm := all.Items[0]
 	assert.Empty(t, dm.Name)
@@ -83,11 +83,11 @@ func TestConversationGetAndResolve(t *testing.T) {
 	got, err := r.Conversation(ctx, s, "C1")
 	require.NoError(t, err)
 	assert.Equal(t, "general", got.Conversation.Name)
-	require.Len(t, got.Freshness, 3)
-	assert.Equal(t, wire.ScopeConversation, got.Freshness[1].Scope)
-	assert.Equal(t, wire.ScopeReadMarkers, got.Freshness[2].Scope)
+	assert.Equal(t, []wire.Freshness{
+		{Scope: wire.ScopeConversation, Conversation: "C1", State: wire.FreshHydrating},
+		{Scope: wire.ScopeReadMarkers, State: wire.FreshHydrating},
+	}, got.Freshness, "a joined conversation starts hydrating; the listed directory adds nothing")
 	assert.Empty(t, got.LastRead, "no marker stored yet")
-	assert.Equal(t, wire.FreshHydrating, got.Freshness[1].State, "a joined conversation starts hydrating")
 	assert.False(t, got.Conversation.Monitoring)
 	assert.Empty(t, got.Conversation.MonitoringOverride, "absent under auto")
 
@@ -142,7 +142,7 @@ func TestMembersListGetResolve(t *testing.T) {
 		ID: "U1", Handle: "ana", DisplayName: "Ana", RealName: "Ana Pop", Email: "ana@acme.test",
 		Title: "Engineer", Timezone: "Europe/Bucharest",
 	}, all.Items[0])
-	assert.Equal(t, wire.ScopeMembers, all.Freshness[0].Scope)
+	assert.Nil(t, all.Freshness, "the members directory is listed")
 
 	no := false
 	active, err := r.Members(ctx, s, wire.MembersQuery{Deleted: &no, NameContains: "BOB", Limit: 1})

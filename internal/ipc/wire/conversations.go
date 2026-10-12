@@ -104,7 +104,7 @@ type MemberRef struct {
 type ConversationList struct {
 	Items      []Conversation `json:"items"`
 	NextCursor string         `json:"next_cursor,omitempty"`
-	Freshness  []Freshness    `json:"freshness"`
+	Freshness  []Freshness    `json:"freshness,omitempty"`
 }
 
 // ConversationReply is the `conversations get` reply: the conversation, the
@@ -114,14 +114,14 @@ type ConversationReply struct {
 	// LastRead is the login's read marker: everything at or before it is
 	// read. Absent when the archive has none.
 	LastRead  string      `json:"last_read,omitempty"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // ConversationMatches is the `conversations resolve` reply: every exact match.
 type ConversationMatches struct {
 	Query     string              `json:"query"`
 	Matches   []ConversationMatch `json:"matches"`
-	Freshness []Freshness         `json:"freshness"`
+	Freshness []Freshness         `json:"freshness,omitempty"`
 }
 
 // ConversationMatch is one candidate and the field it matched: name, id, or

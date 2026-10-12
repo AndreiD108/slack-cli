@@ -114,16 +114,17 @@ func TestQueryDefaultsAndRejections(t *testing.T) {
 }
 
 func TestFreshnessFieldNamesArePinned(t *testing.T) {
-	older := true
 	b, err := json.Marshal(Freshness{
-		Scope: ScopeThread, Conversation: "C1", Count: 2, ThreadTS: "1.0", State: FreshPartial, Reason: "plan_limit",
-		OldestTS: "1.0", OlderRemaining: &older, HistoryFloorTS: "1.0", NewestTS: "2.0", ReconciledAt: "2026-01-01T00:00:00Z",
-		GapPending: true, PartialByDesign: true,
-		RescannedAt: "2026-01-02T00:00:00Z", RepliesPending: true, ListedAt: "2026-01-03T00:00:00Z",
+		Scope: ScopeThread, Conversation: "C1", Count: 2, ThreadTS: "1.0", State: FreshStale, Reason: ReasonLoginExpired,
+		OldestTS: "1.0", NewestTS: "2.0", RepliesPending: true,
 	})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"scope":"thread","conversation":"C1","count":2,"thread_ts":"1.0","state":"partial","reason":"plan_limit",
-		"oldest_ts":"1.0","older_remaining":true,"history_floor_ts":"1.0","newest_ts":"2.0","reconciled_at":"2026-01-01T00:00:00Z",
-		"gap_pending":true,"partial_by_design":true,
-		"rescanned_at":"2026-01-02T00:00:00Z","replies_pending":true,"listed_at":"2026-01-03T00:00:00Z"}`, string(b))
+	assert.JSONEq(t, `{"scope":"thread","conversation":"C1","count":2,"thread_ts":"1.0","state":"stale","reason":"login_expired",
+		"oldest_ts":"1.0","newest_ts":"2.0","replies_pending":true}`, string(b))
+}
+
+func TestReplyWithoutFreshnessOmitsTheField(t *testing.T) {
+	b, err := json.Marshal(MessageList{Items: []Message{}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "freshness")
 }

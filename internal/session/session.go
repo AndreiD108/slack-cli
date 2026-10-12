@@ -173,6 +173,19 @@ func (m *Manager) serviceExit(rt *Runtime) func(string, error) {
 // name is empty. An unknown login is not_found; no active login, an expired
 // session, a team bound to another user, or an unreadable registry is class auth.
 func (m *Manager) Login(name string) (*Runtime, error) {
+	rt, err := m.Reader(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := rt.Expired(); err != nil {
+		return nil, err
+	}
+	return rt, nil
+}
+
+// Reader is Login for archive reads: an expired session still reads what is
+// stored.
+func (m *Manager) Reader(name string) (*Runtime, error) {
 	m.mu.Lock()
 	if m.loadErr != nil {
 		err := m.loadErr
@@ -191,9 +204,6 @@ func (m *Manager) Login(name string) (*Runtime, error) {
 	m.mu.Unlock()
 	if rt == nil {
 		return nil, auth.UnknownLogin(name)
-	}
-	if err := rt.Expired(); err != nil {
-		return nil, err
 	}
 	if err := rt.Blocked(); err != nil {
 		return nil, err

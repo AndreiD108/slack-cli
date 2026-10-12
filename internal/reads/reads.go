@@ -28,10 +28,11 @@ type Scope struct {
 	TeamID    string
 	Workspace string // host, e.g. acme.slack.com; permalinks use it
 	FeedLive  bool
-	// LiveSince is when the feed last went live. ListedAt and UsersListedAt
-	// are when the last complete conversations and users listings since the
-	// daemon started began; zero before one.
-	LiveSince     time.Time
+	// SyncOff is wire.ReasonSyncDisabled or wire.ReasonLoginExpired when
+	// sync is off for the login; "" while it syncs.
+	SyncOff string
+	// ListedAt and UsersListedAt are when the last complete conversations and
+	// users listings since sync started began; zero before one.
 	ListedAt      time.Time
 	UsersListedAt time.Time
 	// Refreshed is when the last complete refresh of each organization
@@ -55,79 +56,26 @@ func (r *Reader) conversation(ctx context.Context, s Scope, id string) (store.Co
 
 // ConversationFreshness builds the history block of conversation c.
 func (r *Reader) ConversationFreshness(ctx context.Context, s Scope, c store.Conversation) (wire.Freshness, error) {
-	db := r.Store.Reader()
-	row, ok, err := coverage.Get(ctx, db, s.TeamID, c.ID)
+	row, ok, err := coverage.Get(ctx, r.Store.Reader(), s.TeamID, c.ID)
 	if err != nil {
 		return wire.Freshness{}, err
 	}
-	open, err := coverage.GapOpen(ctx, db, s.TeamID, c.ID)
-	if err != nil {
-		return wire.Freshness{}, err
-	}
-	live, _, err := r.Store.Checkpoint(ctx, s.TeamID, c.ID, store.LiveCheckpoint)
-	if err != nil {
-		return wire.Freshness{}, err
-	}
-	return block(s, c, row, ok, open, live), nil
+	return conversationBlock(c, row, ok, s.History), nil
 }
 
 // Freshness builds the history block of every conversation in cs, by id,
-// from three team-wide reads instead of three per conversation; the blocks
-// equal ConversationFreshness's.
+// from one team-wide read; the blocks equal ConversationFreshness's.
 func (r *Reader) Freshness(ctx context.Context, s Scope, cs []store.Conversation) (map[string]wire.Freshness, error) {
-	db := r.Store.Reader()
-	rows, err := coverage.Rows(ctx, db, s.TeamID)
-	if err != nil {
-		return nil, err
-	}
-	gaps, err := coverage.OpenGaps(ctx, db, s.TeamID)
-	if err != nil {
-		return nil, err
-	}
-	live, err := r.Store.Checkpoints(ctx, s.TeamID, store.LiveCheckpoint)
+	rows, err := coverage.Rows(ctx, r.Store.Reader(), s.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]wire.Freshness, len(cs))
 	for _, c := range cs {
 		row, ok := rows[c.ID]
-		out[c.ID] = block(s, c, row, ok, len(gaps[c.ID]) > 0, live[c.ID])
+		out[c.ID] = conversationBlock(c, row, ok, s.History)
 	}
 	return out, nil
-}
-
-// SearchFreshness omits recovery bookkeeping without claiming gap coverage is current.
-func (r *Reader) SearchFreshness(ctx context.Context, s Scope, cs []store.Conversation) (map[string]wire.Freshness, error) {
-	fresh, err := r.Freshness(ctx, s, cs)
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range cs {
-		f := fresh[c.ID]
-		if f.State == wire.FreshGap || f.State == wire.FreshCurrent && f.GapPending {
-			f.State = ""
-			if c.Joined && !s.FeedLive {
-				f.State = wire.FreshStale
-			}
-		}
-		f.GapPending = false
-		fresh[c.ID] = f
-	}
-	return fresh, nil
-}
-
-// block builds c's freshness block from its coverage row (ok false: none),
-// whether a gap is open on it, and its live checkpoint.
-func block(s Scope, c store.Conversation, row coverage.Row, ok, gapOpen bool, live string) wire.Freshness {
-	row.ConversationID = c.ID
-	newest := row.NewestTS
-	if store.CompareTS(live, newest) > 0 {
-		newest = live
-	}
-	return conversationBlock(row, ok, blockView{
-		Joined: c.Joined, Public: c.Kind == store.KindChannel, FeedLive: s.FeedLive, NewestTS: newest, GapOpen: gapOpen,
-		HistoryFloorTS: slackTS(s.History.Floor(store.UnjoinedPublic(c.Kind, c.Joined))),
-	})
 }
 
 func (s Scope) directory(scope string) wire.Freshness {
@@ -140,7 +88,7 @@ func (s Scope) directory(scope string) wire.Freshness {
 	default:
 		listed = s.Refreshed[scope]
 	}
-	return directoryBlock(scope, listed, s.LiveSince, s.FeedLive)
+	return directoryBlock(scope, listed)
 }
 
 // page trims rows fetched with limit+1 and reports whether more remain.

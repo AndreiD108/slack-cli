@@ -18,7 +18,10 @@ import (
 // request's login and never calls Slack.
 type Content struct {
 	// Route resolves the request's login; session.Manager.Route.
-	Route  func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	Route func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
+	// Read resolves it for reads, admitting an expired login;
+	// session.Manager.ReadRoute.
+	Read   func(func(http.ResponseWriter, *http.Request, *session.Runtime)) http.Handler
 	Reads  *reads.Reader
 	Search *search.Searcher
 	// Scope gives the read scope of a login: team, workspace, sync facts.
@@ -133,7 +136,7 @@ func (c *Content) setMonitoring(w http.ResponseWriter, r *http.Request, rt *sess
 }
 
 func serve(c *Content, run func(context.Context, reads.Scope, url.Values) (any, error)) http.Handler {
-	return c.Route(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
+	return c.Read(func(w http.ResponseWriter, r *http.Request, rt *session.Runtime) {
 		s := c.Scope(rt)
 		s.Login, s.UserID = rt.Name(), rt.UserID()
 		reply, err := run(r.Context(), s, r.URL.Query())

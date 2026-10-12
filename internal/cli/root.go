@@ -60,8 +60,8 @@ type Options struct {
 
 const rootLong = `slack-cli is a Slack client for agents. A local daemon owns the Slack
 connection and a local archive; commands are its clients. Reads answer from
-the archive, never from Slack, and never wait for sync; each reply carries
-freshness, which says whether a missing message may just not be stored yet.
+the archive, never from Slack, and never wait for sync; a reply carries
+freshness only while what it reads is still being fetched or sync is off.
 
 Common flow:
   slack-cli search <words>                     find messages, or

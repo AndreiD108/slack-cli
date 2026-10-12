@@ -16,7 +16,7 @@ import (
 
 // ListMessages answers messages list without the search index or tier policy.
 func (r *Reader) ListMessages(ctx context.Context, s Scope, q wire.MessagesQuery) (wire.MessageList, error) {
-	out := wire.MessageList{Items: []wire.Message{}, Freshness: []wire.Freshness{}}
+	out := wire.MessageList{Items: []wire.Message{}}
 	users, err := r.messageAuthors(ctx, s, q.Users)
 	if err != nil {
 		return out, err
@@ -58,7 +58,7 @@ func (r *Reader) ListMessages(ctx context.Context, s Scope, q wire.MessagesQuery
 }
 
 func (r *Reader) enumerationRecords(ctx context.Context, s Scope, cs []store.Conversation, rows []store.Message, full bool) (wire.MessageList, error) {
-	out := wire.MessageList{Items: []wire.Message{}, Freshness: []wire.Freshness{}}
+	out := wire.MessageList{Items: []wire.Message{}}
 	known := make(map[string]bool, len(cs))
 	for _, c := range cs {
 		known[c.ID] = true
@@ -88,6 +88,7 @@ func (r *Reader) enumerationRecords(ctx context.Context, s Scope, cs []store.Con
 		}
 		groups[m.Conversation] = append(groups[m.Conversation], m)
 	}
+	var blocks []wire.Freshness
 	records := map[string]map[string]wire.Message{}
 	for _, id := range order {
 		recs, err := r.MessageRecords(ctx, s, id, groups[id], full)
@@ -98,13 +99,13 @@ func (r *Reader) enumerationRecords(ctx context.Context, s Scope, cs []store.Con
 		for _, m := range recs {
 			records[id][m.TS] = m
 		}
-		out.Freshness = append(out.Freshness, fresh[id])
+		blocks = append(blocks, fresh[id])
 		pending, err := r.pendingThreads(ctx, s, id, groups[id])
 		if err != nil {
 			return out, err
 		}
 		for _, thread := range pending {
-			out.Freshness = append(out.Freshness, wire.Freshness{Scope: wire.ScopeThread, Conversation: id, ThreadTS: thread, State: fresh[id].State, RepliesPending: true})
+			blocks = append(blocks, wire.Freshness{Scope: wire.ScopeThread, Conversation: id, ThreadTS: thread, State: wire.FreshHydrating, RepliesPending: true})
 		}
 	}
 	for _, m := range rows {
@@ -112,18 +113,19 @@ func (r *Reader) enumerationRecords(ctx context.Context, s Scope, cs []store.Con
 	}
 	var others []wire.Freshness
 	for _, c := range cs {
-		if len(groups[c.ID]) == 0 {
+		if len(groups[c.ID]) == 0 && fresh[c.ID].State == wire.FreshHydrating {
 			others = append(others, fresh[c.ID])
 		}
 	}
 	if len(others) > 0 {
-		out.Freshness = append(out.Freshness, SummarizeFreshness(others))
+		blocks = append(blocks, SummarizeFreshness(others))
 	}
 	// The directory can still be incomplete when no conversation is known.
 	if len(cs) == 0 {
-		out.Freshness = append(out.Freshness, s.directory(wire.ScopeConversations))
+		blocks = append(blocks, s.directory(wire.ScopeConversations))
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, blocks...)
+	return out, err
 }
 
 var authorID = regexp.MustCompile(`^[UWB][A-Z0-9]+$`)

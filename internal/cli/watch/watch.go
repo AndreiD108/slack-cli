@@ -50,8 +50,8 @@ Records, by "kind":
                  behind and dropped events (dropped, from_ts, to_ts).
                  reason feed_disconnected: the live feed dropped at "at";
                  changes until it reconnects never arrive. Either way, read
-                 ` + "`messages history --since <from_ts or at>`" + ` once its
-                 freshness is current
+                 ` + "`messages history --since <from_ts or at>`" + ` later:
+                 the daemon refetches the range after it reconnects
   login_expired  last line; the command then fails with class auth
   closed         last line; reason daemon_stopped, sync_disabled,
                  login_removed, login_replaced, or login_blocked; the

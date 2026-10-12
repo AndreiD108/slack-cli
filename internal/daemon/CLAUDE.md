@@ -19,7 +19,7 @@ daemon_test.go                Run lifecycle on temp socket/data/config dirs; smo
 integration_test.go           (integration) health/reload via client, flush per NDJSON line, shutdown drain
 server.go                     Serve: http.Server on the listener; streams end at shutdown, finite requests drain
 httpapi/                      routes and middleware; route types live in ipc/wire
-  content.go                  Content: read routes (conversations, members, messages, threads), search, conversations/monitoring override (no consent)
+  content.go                  Content: read routes (expired login admitted), search, conversations/monitoring override (no consent)
   daemon.go                   Lifecycle: GET /v1/health (+ vector addon state), POST /v1/reload
   drafts.go                   local draft reads; isolated consent-free ordinary create/edit/delete wrapper with pinned session
   webhook.go                  consented destination setup, local pause/resume/remove, bounded body decoding

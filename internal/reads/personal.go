@@ -60,7 +60,7 @@ func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, comm
 		return wire.SavedList{}, err
 	}
 	rows, more := page(rows, q.Limit)
-	out := wire.SavedList{Items: make([]wire.SavedItem, len(rows)), Freshness: []wire.Freshness{s.directory(wire.ScopeSaved)}}
+	out := wire.SavedList{Items: make([]wire.SavedItem, len(rows))}
 	for i := range rows {
 		out.Items[i] = SavedRecord(s, rows[i])
 	}
@@ -71,7 +71,8 @@ func (r *Reader) savedPage(ctx context.Context, s Scope, q wire.SavedQuery, comm
 			ID: last.ItemType + "|" + last.ItemID + "|" + last.TS, Dir: wire.CursorNext,
 		}.Encode()
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeSaved))
+	return out, err
 }
 
 // SavedRecord maps a Later item to its wire record.
@@ -98,11 +99,12 @@ func (r *Reader) Sections(ctx context.Context, s Scope) (wire.SectionList, error
 	if err != nil {
 		return wire.SectionList{}, err
 	}
-	out := wire.SectionList{Items: make([]wire.Section, len(rows)), Freshness: []wire.Freshness{s.directory(wire.ScopeSections)}}
+	out := wire.SectionList{Items: make([]wire.Section, len(rows))}
 	for i := range rows {
 		out.Items[i] = SectionRecord(rows[i])
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeSections))
+	return out, err
 }
 
 // SectionRecord maps a section row to its wire record.

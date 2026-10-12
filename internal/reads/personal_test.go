@@ -36,7 +36,7 @@ func TestSavedListMapsStatesTimesAndPages(t *testing.T) {
 		CreatedAt: "2023-11-14T22:16:40Z", DueAt: "2023-11-14T22:28:20Z", DoneAt: "2023-11-14T22:29:10Z",
 	}, first.Items[1])
 	require.NotEmpty(t, first.NextCursor)
-	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeSaved, State: wire.FreshStale}}, first.Freshness)
+	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeSaved, State: wire.FreshHydrating}}, first.Freshness)
 
 	rest, err := r.Saved(ctx, s, wire.SavedQuery{Limit: 2, Cursor: first.NextCursor})
 	require.NoError(t, err)
@@ -61,24 +61,26 @@ func TestSavedListMapsStatesTimesAndPages(t *testing.T) {
 func TestOrganizationFreshnessFollowsEachResourceRefresh(t *testing.T) {
 	r, s := seeded(t)
 	live := time.Unix(1700000000, 0)
-	s.FeedLive, s.LiveSince = true, live
-	s.Refreshed = map[string]time.Time{wire.ScopeSections: live.Add(time.Minute), wire.ScopeSaved: live.Add(-time.Minute)}
+	s.Refreshed = map[string]time.Time{wire.ScopeSections: live.Add(time.Minute)}
 	write(t, r.Store, func(tx *store.TeamTx) error {
 		return userstate.ReplaceSections(tx, []userstate.Section{{ID: "S1", Type: "standard", Name: "work", Channels: []string{"C1"}}, {ID: "Lstars", Type: "stars"}}, time.Now())
 	})
 	secs, err := r.Sections(t.Context(), s)
 	require.NoError(t, err)
-	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeSections, State: wire.FreshCurrent, ListedAt: "2023-11-14T22:14:20Z"}}, secs.Freshness)
+	assert.Nil(t, secs.Freshness, "refreshed once")
 	require.Len(t, secs.Items, 2)
 	assert.Equal(t, []string{}, secs.Items[0].Conversations, "an empty section lists no conversations, not null")
 
 	saved, err := r.Saved(t.Context(), s, wire.SavedQuery{Limit: 1})
 	require.NoError(t, err)
-	assert.Equal(t, wire.FreshStale, saved.Freshness[0].State, "refreshed before the feed went live")
+	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeSaved, State: wire.FreshHydrating}}, saved.Freshness, "never refreshed")
 
 	got, err := r.Conversation(t.Context(), s, "C1")
 	require.NoError(t, err)
-	assert.Equal(t, wire.Freshness{Scope: wire.ScopeReadMarkers, State: wire.FreshStale}, got.Freshness[2], "never refreshed")
+	assert.Equal(t, []wire.Freshness{
+		{Scope: wire.ScopeConversation, Conversation: "C1", State: wire.FreshHydrating},
+		{Scope: wire.ScopeReadMarkers, State: wire.FreshHydrating},
+	}, got.Freshness, "the listed directory adds nothing; never refreshed read markers do")
 }
 
 func TestLastReadOnConversationAndThread(t *testing.T) {

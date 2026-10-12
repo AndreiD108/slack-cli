@@ -25,7 +25,7 @@ func waitSearchOK(t *testing.T, l *harness.Lane, word string) wire.SearchResult 
 	return res
 }
 
-func assertSearchRecovered(t *testing.T, l *harness.Lane, word, conversation string, restarted time.Time) {
+func assertSearchRecovered(t *testing.T, l *harness.Lane, word, conversation string) {
 	t.Helper()
 	res := waitSearchOK(t, l, word)
 	assert.Empty(t, res.Footers)
@@ -33,12 +33,6 @@ func assertSearchRecovered(t *testing.T, l *harness.Lane, word, conversation str
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `"gaps"`)
 	assert.NotContains(t, string(raw), `"gap_before"`)
-	require.Contains(t, freshnessConversations(res), conversation)
-	for _, f := range res.Freshness {
-		assert.Equal(t, wire.FreshCurrent, f.State, f.Conversation)
-		assert.False(t, f.GapPending, f.Conversation)
-		reconciled, err := time.Parse(time.RFC3339, f.ReconciledAt)
-		require.NoError(t, err, f.Conversation)
-		assert.False(t, reconciled.Before(restarted), "%s reconciled after the restart: %s", f.Conversation, f.ReconciledAt)
-	}
+	assertPendingOnly(t, res.Freshness)
+	assert.NotContains(t, freshnessConversations(res.Freshness), conversation, "the repaired conversation has no block")
 }

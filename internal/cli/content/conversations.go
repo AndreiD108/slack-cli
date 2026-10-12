@@ -109,9 +109,8 @@ func conversationsGetCmd(deps Deps) *cobra.Command {
 		Short: "Show one conversation and how fresh its history is",
 		Long: `Show one conversation by id. Reply: conversation; last_read (the login's
 read marker: messages at or before it are read; absent when unknown); and
-freshness for the conversations directory and for the conversation's
-history (how far back it is stored and whether it is current). Read this
-freshness before trusting an empty history or search. An unknown id fails
+freshness for the conversations directory and the conversation's history.
+An unknown id fails
 not_found; find ids with ` + "`slack-cli conversations resolve <name>`." + conversationFields + command.ReadsHelp,
 		Args: cobra.ExactArgs(1),
 	}

@@ -95,7 +95,7 @@ func testSearch(t *testing.T) {
 			assert.Equal(t, self, m.Author.ID, filter)
 			assert.NotEmpty(t, m.Permalink, filter)
 		}
-		assert.Contains(t, freshnessConversations(res), id, filter)
+		assert.NotContains(t, freshnessConversations(res.Freshness), id, "%s: a current conversation has no block", filter)
 	}
 	assertFound(res, "plain")
 
@@ -114,12 +114,11 @@ func testSearch(t *testing.T) {
 	decodeDoc(t, l, &res, "search", word, "--until", strconv.FormatInt(int64(sec)-1, 10))
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--until before the posts")
 	assert.Empty(t, res.Results)
-	require.Len(t, res.Freshness, 1, "no_match reports the searched scope in one block")
-	assert.Greater(t, res.Freshness[0].Count, 1)
-	assert.Empty(t, res.Freshness[0].Conversation)
+	assertPendingOnly(t, res.Freshness)
+	res = wire.SearchResult{}
 	decodeDoc(t, l, &res, "search", word, "--channel", general)
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--channel general")
-	assert.Equal(t, []string{general}, freshnessConversations(res))
+	assert.Empty(t, res.Freshness, "no_match in a current conversation carries no freshness")
 
 	// The workspace has one human member, so no --dm names two direct
 	// conversations; --kind dm searches every DM, none holding the word.
@@ -130,9 +129,7 @@ func testSearch(t *testing.T) {
 	res = wire.SearchResult{}
 	decodeDoc(t, l, &res, "search", word, "--kind", "dm")
 	assert.Equal(t, wire.SearchNoMatch, res.Status, "--kind dm")
-	require.Len(t, res.Freshness, 1, "--kind dm: one block for the DMs")
-	assert.Equal(t, dms, res.Freshness[0].Count)
-	assert.Empty(t, res.Freshness[0].Conversation)
+	assertPendingOnly(t, res.Freshness)
 
 	res = wire.SearchResult{}
 	decodeDoc(t, l, &res, "search", word, "--limit", "1")
@@ -187,9 +184,9 @@ func units(res wire.SearchResult) []wire.SearchUnit {
 	return out
 }
 
-func freshnessConversations(res wire.SearchResult) []string {
+func freshnessConversations(blocks []wire.Freshness) []string {
 	var out []string
-	for _, f := range res.Freshness {
+	for _, f := range blocks {
 		out = append(out, f.Conversation)
 	}
 	return out

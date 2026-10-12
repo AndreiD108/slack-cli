@@ -80,8 +80,17 @@ func (f verifierFunc) Verify(ctx context.Context, login, code string) error {
 // Route wraps a login-scoped endpoint: it resolves the request's login and
 // replies with the failure when the login is unknown, inactive, or expired.
 func (m *Manager) Route(next func(w http.ResponseWriter, r *http.Request, rt *Runtime)) http.Handler {
+	return route(m.Login, next)
+}
+
+// ReadRoute is Route for archive reads: it admits an expired login.
+func (m *Manager) ReadRoute(next func(w http.ResponseWriter, r *http.Request, rt *Runtime)) http.Handler {
+	return route(m.Reader, next)
+}
+
+func route(login func(string) (*Runtime, error), next func(w http.ResponseWriter, r *http.Request, rt *Runtime)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rt, err := m.Login(LoginOf(r))
+		rt, err := login(LoginOf(r))
 		if err != nil {
 			wire.WriteError(w, err)
 			return

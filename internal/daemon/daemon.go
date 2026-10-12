@@ -159,17 +159,23 @@ func Run(ctx context.Context, opts Options) error {
 	reader := &reads.Reader{Store: db}
 	scope := func(rt *session.Runtime) reads.Scope {
 		st := syncer.ReadState(rt)
-		return reads.Scope{
+		s := reads.Scope{
 			Login: rt.Name(), UserID: rt.UserID(), TeamID: rt.TeamID(), Workspace: rt.Workspace(), FeedLive: st.FeedLive,
-			LiveSince: st.LiveSince, ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed,
-			History: rt.History(),
+			ListedAt: st.ListedAt, UsersListedAt: st.UsersListedAt, Refreshed: st.Refreshed, History: rt.History(),
 		}
+		switch {
+		case rt.Expired() != nil:
+			s.SyncOff = wire.ReasonLoginExpired
+		case !rt.SyncEnabled():
+			s.SyncOff = wire.ReasonSyncDisabled
+		}
+		return s
 	}
 	searcher := &search.Searcher{Reads: reader, Priority: priority, Log: opts.Log}
 	if addon != nil {
 		searcher.Dense = addon
 	}
-	content := &httpapi.Content{Route: sessions.Route, Reads: reader, Search: searcher, Scope: scope}
+	content := &httpapi.Content{Route: sessions.Route, Read: sessions.ReadRoute, Reads: reader, Search: searcher, Scope: scope}
 	content.Routes(mux)
 	inboxService := &inbox.Service{Store: db}
 	sessions.RegisterLocal("inbox webhooks", func(ctx context.Context, rt *session.Runtime) error {
@@ -181,7 +187,7 @@ func Run(ctx context.Context, opts Options) error {
 	if _, err := sessions.Reload(ctx); err != nil {
 		opts.Log.Error("cannot load the login registry", "error", err)
 	}
-	inboxes := &httpapi.Inboxes{Route: sessions.Route, Consented: sessions.Consented, Service: inboxService, Reads: reader, Scope: scope}
+	inboxes := &httpapi.Inboxes{Route: sessions.Route, Read: sessions.ReadRoute, Consented: sessions.Consented, Service: inboxService, Reads: reader, Scope: scope}
 	inboxes.Routes(mux)
 	watch := &httpapi.Watch{Route: sessions.Route, Bus: events, Reads: reader, Scope: scope, Login: sessions.Login}
 	watch.Routes(mux)

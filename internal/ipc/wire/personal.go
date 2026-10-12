@@ -115,7 +115,7 @@ type SavedItem struct {
 type SavedList struct {
 	Items      []SavedItem `json:"items"`
 	NextCursor string      `json:"next_cursor,omitempty"`
-	Freshness  []Freshness `json:"freshness"`
+	Freshness  []Freshness `json:"freshness,omitempty"`
 }
 
 // Section is one sidebar section in sidebar order. Type is standard for the
@@ -134,7 +134,7 @@ type Section struct {
 // SectionList is the `sections list` reply.
 type SectionList struct {
 	Items     []Section   `json:"items"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // SavedAddRequest saves a message; DueUnix > 0 sets a reminder on it.

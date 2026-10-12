@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,9 +102,11 @@ func TestOrganizationThroughDaemon(t *testing.T) {
 	require.Eventually(t, func() bool {
 		var sections wire.SectionList
 		r := e.run("sections", "list")
+		saved := e.run("saved", "list")
 		return e.run("messages", "get", "C1", second).code == 0 && r.code == 0 &&
-			json.Unmarshal([]byte(r.stdout), &sections) == nil && len(sections.Items) == 3
-	}, 30*time.Second, 20*time.Millisecond, "history and the sidebar stored")
+			json.Unmarshal([]byte(r.stdout), &sections) == nil && len(sections.Items) == 3 &&
+			saved.code == 0 && !strings.Contains(saved.stdout, `"freshness"`)
+	}, 30*time.Second, 20*time.Millisecond, "history, the sidebar, and saved items refreshed")
 
 	for _, code := range []string{"", "wrong"} {
 		args := []string{"sections", "create", "Work"}
@@ -123,7 +126,7 @@ func TestOrganizationThroughDaemon(t *testing.T) {
 	e.run("saved", "list", "--conversation", "C1").decode(t, &list)
 	require.Len(t, list.Items, 1, "readable at once")
 	assert.Equal(t, first, list.Items[0].TS)
-	assert.Equal(t, wire.ScopeSaved, list.Freshness[0].Scope)
+	assert.Empty(t, list.Freshness, "saved items were refreshed since sync started")
 	e.run(consented("saved", "complete", "C1", first)...).decode(t, &item)
 	assert.Equal(t, wire.SavedCompleted, item.Item.State)
 	e.run("saved", "list", "--state", "open").decode(t, &list)

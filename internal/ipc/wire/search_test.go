@@ -58,7 +58,7 @@ func TestSearchResultFieldsArePinned(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
-		"status": "", "tiers": null, "truncated": false, "dropped": 0, "retrieval_capped": null, "freshness": null,
+		"status": "", "tiers": null, "truncated": false, "dropped": 0, "retrieval_capped": null,
 		"query_duration_ms": 0,
 		"footers": [{"kind": "hydrating", "count": 1, "conversations": ["C1"]}],
 		"results": [{"conversation": "", "kind": "", "weeks": [{"week": "", "from": "", "to": "", "days": [

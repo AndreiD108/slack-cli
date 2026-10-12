@@ -26,12 +26,12 @@ wire/                every type that crosses the socket; one file per endpoint g
   drafts.go          local draft reads, version-bound writes, consented send/schedule routes and distinct publication states
   error.go           error envelope, class → HTTP status, WriteJSON/WriteError
   files.go           files download path, FileDownloaded reply, UploadAllowance (CLI and daemon wait for uploads)
-  content_test.go    pinned cursor and freshness JSON, foreign cursors refused, query round trips and rejections
+  content_test.go    pinned cursor and freshness JSON, omitted empty freshness, foreign cursors refused, query round trips and rejections
   conversations.go   conversation read paths + monitoring override path, ConversationsQuery, Conversation (monitoring fields), replies
   enumerate.go       messages list route, author/type/membership/date query encoding and validation
   enumerate_test.go  enumeration query round trip, defaults, invalid filters and bounds
   cursor.go          Cursor: base64url JSON boundary bound to one command and scope; DecodeCursor
-  freshness.go       Freshness block per scope (fields pinned), scope and state names
+  freshness.go       Freshness block (hydrating or sync-off login; fields pinned), scope, state, reason names
   members.go         member read paths, MembersQuery, Member, list/get/resolve replies
   messages.go        history (+replies)/get/replies/around paths and queries, AroundReply, Message (anchor, mentions, links, files, reactions), cursor commands
   mutations.go       write paths, op names, request/reply types, Attempt; attempt_id/attempt_state detail keys

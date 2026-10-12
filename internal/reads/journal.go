@@ -24,7 +24,7 @@ func (r *Reader) JournalEvents(ctx context.Context, s Scope, identity store.Jour
 		return nil, nil, err
 	}
 	out := make([]wire.InboxEvent, 0, len(entries))
-	freshness := []wire.Freshness{}
+	var freshness []wire.Freshness
 	seen := map[string]bool{}
 	messages := map[string]*wire.Message{}
 	scope, _ := json.Marshal(identity)
@@ -67,5 +67,6 @@ func (r *Reader) JournalEvents(ctx context.Context, s Scope, identity store.Jour
 	if err := check(); err != nil {
 		return nil, nil, err
 	}
-	return out, freshness, nil
+	freshness, err := r.Present(ctx, s, freshness...)
+	return out, freshness, err
 }

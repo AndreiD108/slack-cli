@@ -15,7 +15,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 bootstrap.go                  auth.test, userBoot plan, client.counts, conversations listing (membership), users listing
-crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, planners, historyDone/capRaised (shared with status), live flag, rates
+crawl.go                      per-login crawl state, planAll (unjoined only when idle), wake timer, planners, live flag, rates
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-window, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, window→full paging, recency order, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login

@@ -66,6 +66,29 @@ func Reopen(ctx context.Context, db DB, team, conversation string, now time.Time
 		WHERE team_id = ? AND conversation_id = ? AND history_capped = 1`, now.UnixMilli(), team, conversation)
 }
 
+// CapRaised reports whether a capped conversation's floor moved older than
+// where it stopped, so its history pass has more to fetch.
+func CapRaised(r *Row, floor string) bool {
+	return r.HistoryCapped && floor != "" && r.OldestTS > floor
+}
+
+// HistoryDone reports whether a conversation's history reaches what floor
+// asks for: Slack returned nothing older, or it stopped at floor.
+func HistoryDone(r *Row, floor string) bool {
+	return r.HistoryExhausted && !CapRaised(r, floor)
+}
+
+// HistoryPending reports whether a conversation's history is still being
+// fetched down to floor: a member conversation in its first window, an
+// unjoined public channel before its first rescan, or either short of
+// floor. The planner, sync status, and read freshness share it.
+func HistoryPending(r *Row, member bool, floor string) bool {
+	if member && r.State == Hydrating || !member && r.NewestTS == "" {
+		return true
+	}
+	return !HistoryDone(r, floor)
+}
+
 // Rescanned moves the newest end of coverage to newest, read from Slack at
 // at: everything up to newest is stored.
 func Rescanned(ctx context.Context, db DB, team, conversation, newest string, at, now time.Time) error {

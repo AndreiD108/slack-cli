@@ -67,13 +67,13 @@ func ParseDraftsQuery(v url.Values) (DraftsQuery, error) {
 type DraftList struct {
 	Items      []Draft     `json:"items"`
 	NextCursor string      `json:"next_cursor,omitempty"`
-	Freshness  []Freshness `json:"freshness"`
+	Freshness  []Freshness `json:"freshness,omitempty"`
 }
 
 // DraftReply is one local draft and its polling coverage.
 type DraftReply struct {
 	Draft     Draft       `json:"draft"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // DraftContent replaces text/blocks only when supplied; file paths add private

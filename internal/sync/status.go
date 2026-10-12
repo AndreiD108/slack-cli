@@ -150,7 +150,7 @@ func tiers(rows []coverage.Listed, h authreg.History) (wire.SyncTiers, string) {
 		} else {
 			t.Window.Done++
 		}
-		countHistory(&t.Full, &r.Row, r.State != coverage.Hydrating && historyDone(&r.Row, effectiveFloor(h, store.Kind(r.Kind), true)))
+		countHistory(&t.Full, &r.Row, !coverage.HistoryPending(&r.Row, true, effectiveFloor(h, store.Kind(r.Kind), true)))
 		if r.State == coverage.Partial {
 			partial(r.Reason)
 		}
@@ -189,7 +189,7 @@ func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, h authreg.History, resca
 	if h.UnjoinedOff() {
 		return
 	}
-	countHistory(&u.History, &r.Row, r.NewestTS != "" && historyDone(&r.Row, effectiveFloor(h, store.KindChannel, false)))
+	countHistory(&u.History, &r.Row, !coverage.HistoryPending(&r.Row, false, effectiveFloor(h, store.KindChannel, false)))
 	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
 		*rescanned = at
 	}

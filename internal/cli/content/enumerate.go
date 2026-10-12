@@ -22,9 +22,9 @@ replies appear once. Unlike search, this has no relevance scores or cuts.
 Different filters intersect. An ambiguous author name requires an id.
 Reply: items in newest-first order;
 next_cursor when more remain (pass with the same login and filters; limit
-and --full may change); freshness for each result conversation, plus a
-compact summary of all other conversations in scope. count names how many
-conversations a summary covers. Pending replies add thread freshness.
+and --full may change); freshness for each hydrating result conversation,
+plus one summary of the other hydrating conversations in scope (count names
+how many). Pending replies add thread freshness.
 This enumerates the archive, not all Slack history: an empty result does
 not prove complete upstream coverage. Pages traverse current stored state,
 not a frozen snapshot. For one conversation use messages history; for

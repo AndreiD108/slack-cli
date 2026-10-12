@@ -186,10 +186,13 @@ func setup(t *testing.T, b *bus.Bus) (e *env, srv *fakeslack.Server, sock *fakes
 	defer cancel()
 	require.NoError(t, sock.WaitConnected(ctx, 1))
 	require.Eventually(t, func() bool {
-		r := e.run("conversations", "get", "C1")
-		var c wire.ConversationReply
-		return r.code == 0 && json.Unmarshal([]byte(r.stdout), &c) == nil &&
-			len(c.Freshness) == 3 && c.Freshness[1].State == wire.FreshCurrent
+		r := e.run("sync", "status")
+		var st wire.SyncStatus
+		if r.code != 0 || json.Unmarshal([]byte(r.stdout), &st) != nil || len(st.Logins) != 1 {
+			return false
+		}
+		l := st.Logins[0]
+		return l.State == wire.SyncIdle && l.Feed.State == wire.FeedLive && l.Feed.Reconciling == 0
 	}, 30*time.Second, 20*time.Millisecond, "general reconciled with the feed live")
 	return e, srv, sock, parent, stop
 }

@@ -26,7 +26,7 @@ func (r *Reader) Members(ctx context.Context, s Scope, q wire.MembersQuery) (wir
 		return wire.MemberList{}, err
 	}
 	rows, more := page(rows, q.Limit)
-	out := wire.MemberList{Items: make([]wire.Member, 0, len(rows)), Freshness: []wire.Freshness{s.directory(wire.ScopeMembers)}}
+	out := wire.MemberList{Items: make([]wire.Member, 0, len(rows))}
 	for _, u := range rows {
 		out.Items = append(out.Items, member(u))
 	}
@@ -34,7 +34,8 @@ func (r *Reader) Members(ctx context.Context, s Scope, q wire.MembersQuery) (wir
 		last := rows[len(rows)-1]
 		out.NextCursor = wire.Cursor{Command: wire.CommandMembersList, After: last.Name, ID: last.ID, Dir: wire.CursorNext}.Encode()
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeMembers))
+	return out, err
 }
 
 // Member answers `members get`.
@@ -47,7 +48,9 @@ func (r *Reader) Member(ctx context.Context, s Scope, id string) (wire.MemberRep
 	if err != nil {
 		return wire.MemberReply{}, err
 	}
-	return wire.MemberReply{Member: member(u), Freshness: []wire.Freshness{s.directory(wire.ScopeMembers)}}, nil
+	out := wire.MemberReply{Member: member(u)}
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeMembers))
+	return out, err
 }
 
 // ResolveMember answers `members resolve`: every exact match, or not_found.
@@ -59,11 +62,12 @@ func (r *Reader) ResolveMember(ctx context.Context, s Scope, query string) (wire
 	if len(matches) == 0 {
 		return wire.MemberMatches{}, noMember(query)
 	}
-	out := wire.MemberMatches{Query: query, Freshness: []wire.Freshness{s.directory(wire.ScopeMembers)}}
+	out := wire.MemberMatches{Query: query}
 	for _, m := range matches {
 		out.Matches = append(out.Matches, wire.MemberMatch{Member: member(m.User), MatchedOn: m.On})
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, s.directory(wire.ScopeMembers))
+	return out, err
 }
 
 // OneMember resolves query to exactly one stored member; more than one match

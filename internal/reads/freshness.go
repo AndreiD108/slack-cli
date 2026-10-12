@@ -1,61 +1,57 @@
 package reads
 
 import (
+	"context"
 	"fmt"
 	"time"
 
+	"github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
+	"github.com/AndreiD108/slack-cli/internal/store"
 )
 
-// blockView is what a freshness block needs beyond the coverage row.
-type blockView struct {
-	Joined   bool
-	Public   bool // a public channel; unjoined ones are partial by design
-	FeedLive bool // the login's live feed is applying changes now
-	// NewestTS is the newer of the row's newest_ts and the live checkpoint
-	// (newest ts the feed applied or reconciliation proved).
-	NewestTS       string
-	GapOpen        bool
-	HistoryFloorTS string // the conversation's history floor; "" without one
+// Present is a reply's freshness: the login block alone when sync is off,
+// else the hydrating blocks; nil when there is nothing to add.
+func (r *Reader) Present(ctx context.Context, s Scope, blocks ...wire.Freshness) ([]wire.Freshness, error) {
+	if s.SyncOff != "" {
+		newest, err := r.Store.ArchiveNewestTS(ctx, s.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		return []wire.Freshness{{Scope: wire.ScopeLogin, State: wire.FreshStale, Reason: s.SyncOff, NewestTS: newest}}, nil
+	}
+	var out []wire.Freshness
+	for _, b := range blocks {
+		if b.State == wire.FreshHydrating {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 
-// conversationBlock builds a conversation's freshness block. A conversation without a
-// coverage row (ok false) is stale. A joined conversation is current only
-// while the feed is live: without it nothing applies Slack's changes. A
-// history stopped by its history floor keeps older_remaining true and
-// names the floor.
-func conversationBlock(row coverage.Row, ok bool, v blockView) wire.Freshness {
-	f := wire.Freshness{Scope: wire.ScopeConversation, Conversation: row.ConversationID, State: wire.FreshStale}
-	if !ok {
+// conversationBlock is c's history block, hydrating while its history is
+// still being fetched down to its floor. Unjoined public channels hydrate
+// through rescans unless their history is off; partial and other
+// non-member conversations are frozen and never hydrating.
+func conversationBlock(c store.Conversation, row coverage.Row, ok bool, h auth.History) wire.Freshness {
+	f := wire.Freshness{Scope: wire.ScopeConversation, Conversation: c.ID}
+	unjoined := store.UnjoinedPublic(c.Kind, c.Joined)
+	if !ok || row.State == coverage.Partial || !c.Joined && (!unjoined || h.UnjoinedOff()) {
 		return f
 	}
-	f.State, f.Reason, f.OldestTS = string(row.State), row.Reason, row.OldestTS
-	if row.State == coverage.Current && v.Joined && !v.FeedLive {
-		f.State = wire.FreshStale
-	}
-	older := !row.HistoryExhausted || row.HistoryCapped
-	f.OlderRemaining = &older
-	if row.HistoryCapped {
-		f.HistoryFloorTS = v.HistoryFloorTS
-	}
-	f.NewestTS = v.NewestTS
-	f.ReconciledAt = rfc3339(row.LastReconciledAt)
-	f.GapPending = v.GapOpen || row.State == coverage.Gap
-	if !v.Joined && v.Public {
-		f.PartialByDesign = true
-		f.RescannedAt = rfc3339(row.LastRescanAt)
+	if coverage.HistoryPending(&row, c.Joined, slackTS(h.Floor(unjoined))) {
+		f.State, f.OldestTS = wire.FreshHydrating, row.OldestTS
 	}
 	return f
 }
 
-// directoryBlock builds the block of the conversation or member directory:
-// current when its last listing started while the feed was live, so the
-// feed applied every change since; stale otherwise.
-func directoryBlock(scope string, listedAt, liveSince time.Time, feedLive bool) wire.Freshness {
-	f := wire.Freshness{Scope: scope, State: wire.FreshStale, ListedAt: rfc3339(listedAt)}
-	if feedLive && !listedAt.IsZero() && !listedAt.Before(liveSince) {
-		f.State = wire.FreshCurrent
+// directoryBlock is hydrating until the first complete listing of a
+// directory or organization resource.
+func directoryBlock(scope string, listedAt time.Time) wire.Freshness {
+	f := wire.Freshness{Scope: scope}
+	if listedAt.IsZero() {
+		f.State = wire.FreshHydrating
 	}
 	return f
 }
@@ -66,11 +62,4 @@ func slackTS(t time.Time) string {
 		return ""
 	}
 	return fmt.Sprintf("%010d.000000", t.Unix())
-}
-
-func rfc3339(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.UTC().Format(time.RFC3339)
 }

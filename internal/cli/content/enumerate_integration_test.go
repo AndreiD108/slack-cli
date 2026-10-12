@@ -30,7 +30,7 @@ func testEnumeration(t *testing.T, e *env, at func(int) string) {
 		for _, m := range page.Items {
 			keys = append(keys, m.Conversation+"/"+m.TS)
 		}
-		require.NotEmpty(t, page.Freshness)
+		assert.Empty(t, page.Freshness, "a current archive carries no freshness")
 		if page.NextCursor == "" {
 			break
 		}

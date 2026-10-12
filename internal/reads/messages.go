@@ -49,19 +49,20 @@ func (r *Reader) History(ctx context.Context, s Scope, q wire.HistoryQuery) (wir
 	if err != nil {
 		return wire.MessageList{}, err
 	}
-	out.Freshness = []wire.Freshness{f}
+	blocks := []wire.Freshness{f}
 	if q.Replies {
 		pending, err := r.pendingThreads(ctx, s, c.ID, rows)
 		if err != nil {
 			return wire.MessageList{}, err
 		}
 		for _, thread := range pending {
-			out.Freshness = append(out.Freshness, wire.Freshness{
-				Scope: wire.ScopeThread, Conversation: c.ID, ThreadTS: thread, State: f.State, RepliesPending: true,
+			blocks = append(blocks, wire.Freshness{
+				Scope: wire.ScopeThread, Conversation: c.ID, ThreadTS: thread, State: wire.FreshHydrating, RepliesPending: true,
 			})
 		}
 	}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, blocks...)
+	return out, err
 }
 
 // pendingThreads returns, in page order, each distinct thread of the replies
@@ -106,14 +107,16 @@ func (r *Reader) repliesPending(ctx context.Context, s Scope, parent store.Messa
 }
 
 // threadFreshness builds the thread block of parent: c's history block
-// scoped to the thread, with replies_pending.
+// scoped to the thread, hydrating too while replies are pending.
 func (r *Reader) threadFreshness(ctx context.Context, s Scope, c store.Conversation, parent store.Message) (wire.Freshness, error) {
 	f, err := r.ConversationFreshness(ctx, s, c)
 	if err != nil {
 		return wire.Freshness{}, err
 	}
 	f.Scope, f.ThreadTS = wire.ScopeThread, parent.TS
-	f.RepliesPending, err = r.repliesPending(ctx, s, parent)
+	if f.RepliesPending, err = r.repliesPending(ctx, s, parent); f.RepliesPending {
+		f.State = wire.FreshHydrating
+	}
 	return f, err
 }
 
@@ -139,7 +142,9 @@ func (r *Reader) Message(ctx context.Context, s Scope, q wire.MessageQuery) (wir
 	if err != nil {
 		return wire.MessageReply{}, err
 	}
-	return wire.MessageReply{Message: recs[0], Freshness: []wire.Freshness{f}}, nil
+	out := wire.MessageReply{Message: recs[0]}
+	out.Freshness, err = r.Present(ctx, s, f)
+	return out, err
 }
 
 // Replies answers `threads replies`: the parent on the first page, then
@@ -192,8 +197,8 @@ func (r *Reader) Replies(ctx context.Context, s Scope, q wire.RepliesQuery) (wir
 	if out.LastRead, err = r.lastRead(ctx, s, c.ID, parent.TS); err != nil {
 		return wire.MessageList{}, err
 	}
-	out.Freshness = []wire.Freshness{f, s.directory(wire.ScopeReadMarkers)}
-	return out, nil
+	out.Freshness, err = r.Present(ctx, s, f, s.directory(wire.ScopeReadMarkers))
+	return out, err
 }
 
 func (r *Reader) message(ctx context.Context, s Scope, conversation, ts string) (store.Message, error) {

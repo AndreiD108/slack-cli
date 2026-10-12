@@ -138,7 +138,7 @@ func semanticQuery(t *testing.T, cfg config.Vector) {
 	}, 2*time.Minute, 200*time.Millisecond, "vector addon not ready: %+v", &health)
 
 	s := &search.Searcher{Reads: &reads.Reader{Store: st}, Dense: addon}
-	sc := reads.Scope{TeamID: team, Workspace: "vector.smoke", FeedLive: true, LiveSince: time.Now()}
+	sc := reads.Scope{TeamID: team, Workspace: "vector.smoke", FeedLive: true}
 	keyword, err := (&search.Searcher{Reads: s.Reads}).Search(t.Context(), sc, wire.SearchQuery{Query: "kitten broke a cup"})
 	require.NoError(t, err)
 	require.Equal(t, wire.SearchNoMatch, keyword.Status, "the query shares no keyword with any message")

@@ -110,9 +110,10 @@ search/                       `search`: keyword (+ semantic, with the vector add
   monitoring_integration_test.go  (integration) bot-card channel classifies monitoring; default excludes, --monitoring finds; override off/auto
   prose.go                    prose rendering of the envelope: conversation/week/day/unit, > matched · padding, footer lines (status, tiers, semantic)
   prose_test.go               byte-exact prose for results with padding and files, and for no_match
-  restart_integration_test.go (integration) daemon restart over fakeslack: startup gap reconciled, search ok, no footer, no gaps field
+  restart_integration_test.go (integration) daemon restart over fakeslack: startup gap reconciled, search ok, no footer, gaps, or freshness
   search.go                   NewCommand, filters, --include-unjoined, --monitoring, --limit, --mode, --sort, --all, agent help (retrieval, scope, footers)
   search_integration_test.go  (integration) real daemon over fakeslack: scope, unjoined, thread unit, no_match, prose, --mode/--sort/--all, sync off
+  status_integration_test.go  (integration) degraded only while history is held; ok with no freshness during an open reconcile
   search_test.go              usage failures before the daemon; valid flag sets reach the (absent) daemon
 sync/                         `sync` group: enable (--unjoined-rescan, history days, unjoined override), disable, status (--format prose, --pretty)
   helpers_test.go             CLI env over a temp registry, run/doc/failure decoders, login seeding

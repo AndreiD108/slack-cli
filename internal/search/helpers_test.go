@@ -40,7 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, st.Bind(t.Context(), store.Binding{TeamID: team, Host: "acme.slack.com", Login: "a", UserID: "U1", Generation: 1}))
 	f := &fixture{
 		t: t, st: st, s: &Searcher{Reads: &reads.Reader{Store: st}},
-		sc: reads.Scope{TeamID: team, Workspace: "acme.slack.com", FeedLive: true, LiveSince: monday},
+		sc: reads.Scope{TeamID: team, Workspace: "acme.slack.com", FeedLive: true},
 	}
 	f.write(func(tx *store.TeamTx) error {
 		for _, u := range []store.User{
@@ -64,7 +64,7 @@ func newFixture(t *testing.T) *fixture {
 		if err := tx.SetMembers("G1", []string{"U1", "U2", "U3"}); err != nil {
 			return err
 		}
-		_, err := tx.SQL().ExecContext(tx.Context(), "UPDATE coverage SET state = 'current' WHERE team_id = ?", team)
+		_, err := tx.SQL().ExecContext(tx.Context(), "UPDATE coverage SET state = 'current', history_exhausted = 1, newest_ts = '1700000000.000000' WHERE team_id = ?", team)
 		return err
 	})
 	return f

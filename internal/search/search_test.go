@@ -2,7 +2,6 @@ package search
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -232,6 +231,9 @@ func TestSearchNoMatchCoverage(t *testing.T) {
 		return out
 	}
 	r := f.search(wire.SearchQuery{Query: "absent"})
+	assert.Nil(t, r.Freshness, "nothing hydrating, nothing to add")
+	f.exec("UPDATE coverage SET state = 'hydrating', history_exhausted = 0, newest_ts = NULL")
+	r = f.search(wire.SearchQuery{Query: "absent"})
 	assert.Equal(t, wire.SearchNoMatch, r.Status)
 	assert.Equal(t, []wire.SearchConversation{}, r.Results)
 	assert.Equal(t, []string{"4"}, scopes(r), "the whole scope in one block")
@@ -267,61 +269,54 @@ func TestSearchFooters(t *testing.T) {
 
 	f.sc.FeedLive = false
 	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"secret"}})
-	assert.Equal(t, wire.SearchFooter{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"P1"}}, r.Footers[0],
-		"a joined conversation is stale without the live feed")
+	assert.Equal(t, wire.SearchOK, r.Status, "feed state is not a reason")
+	assert.Empty(t, r.Footers)
 }
 
-func TestSearchOmitsRecoveryGaps(t *testing.T) {
+func TestSearchIgnoresRecoveryGapsAndFeedState(t *testing.T) {
 	f := newFixture(t)
 	f.add(post("C1", at(0, 10), "U1", long("lantern")))
 	f.drain()
 	f.exec("UPDATE coverage SET state = 'gap' WHERE conversation_id = 'C1'")
 	f.exec("INSERT INTO gaps (team_id, scope, reason, from_ts, opened_at) VALUES (?, 'C1', 'disconnect', ?, 1)", team, at(0, 1))
 
-	for _, query := range []string{"lantern", "absent"} {
-		for _, channels := range [][]string{{"C1"}, {"P1", "C1"}} {
-			r := f.search(wire.SearchQuery{Query: query, Channels: channels})
+	for _, feed := range []bool{true, false} {
+		f.sc.FeedLive = feed
+		for _, query := range []string{"lantern", "absent"} {
+			r := f.search(wire.SearchQuery{Query: query, Channels: []string{"P1", "C1"}})
 			wantStatus := wire.SearchOK
 			if query == "absent" {
 				wantStatus = wire.SearchNoMatch
 			}
 			assert.Equal(t, wantStatus, r.Status)
 			assert.Empty(t, r.Footers)
-			assert.Empty(t, r.Freshness[0].State, "neither a gap nor a false current claim")
-			b, err := json.Marshal(r)
-			require.NoError(t, err)
-			assert.NotContains(t, string(b), `:"gap"`)
-			assert.NotContains(t, string(b), "gap_pending")
-			var doc struct{ Freshness []map[string]any }
-			require.NoError(t, json.Unmarshal(b, &doc))
-			assert.NotContains(t, doc.Freshness[0], "state")
+			assert.Nil(t, r.Freshness)
 		}
 	}
 
-	c, err := f.st.Conversation(t.Context(), team, "C1")
-	require.NoError(t, err)
-	ordinary, err := f.s.Reads.ConversationFreshness(t.Context(), f.sc, c)
-	require.NoError(t, err)
-	assert.Equal(t, wire.FreshGap, ordinary.State, "other reads retain recovery state")
-	assert.True(t, ordinary.GapPending, "search did not close the gap")
-
-	f.exec("UPDATE coverage SET state = 'current' WHERE conversation_id = 'C1'")
-	r := f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"C1"}})
-	assert.Empty(t, r.Freshness[0].State, "an open gap also suppresses a current row's claim")
-	assert.Equal(t, wire.SearchOK, r.Status)
-
-	f.exec("UPDATE coverage SET state = 'gap' WHERE conversation_id = 'C1'")
-	f.sc.FeedLive = false
-	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"C1"}})
-	assert.Equal(t, wire.FreshStale, r.Freshness[0].State, "feed downtime is independent of recovery")
-	assert.Equal(t, wire.SearchDegraded, r.Status)
-
-	f.sc.FeedLive = true
 	f.add(post("C1", at(1, 10), "U1", long("queued")))
-	r = f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"C1"}})
+	r := f.search(wire.SearchQuery{Query: "lantern", Channels: []string{"C1"}})
 	assert.Equal(t, wire.SearchDegraded, r.Status, "index lag still reports during recovery")
-	require.Len(t, r.Footers, 1)
-	assert.Equal(t, []string{"C1"}, r.Footers[0].Conversations)
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"C1"}}}, r.Footers)
+	assert.Nil(t, r.Freshness, "index lag is a footer, not a history block")
+}
+
+func TestSearchWithSyncOff(t *testing.T) {
+	f := newFixture(t)
+	f.add(post("C1", at(0, 10), "U1", long("lantern")))
+	f.drain()
+	f.exec("UPDATE coverage SET state = 'hydrating' WHERE conversation_id = 'C1'")
+	f.sc.SyncOff = wire.ReasonLoginExpired
+	r := f.search(wire.SearchQuery{Query: "lantern"})
+	assert.Equal(t, wire.SearchDegraded, r.Status)
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterSyncOff, Reason: wire.ReasonLoginExpired}}, r.Footers,
+		"the sync-off footer replaces the hydrating one")
+	assert.Equal(t, []wire.Freshness{{Scope: wire.ScopeLogin, State: wire.FreshStale, Reason: wire.ReasonLoginExpired, NewestTS: at(0, 10)}},
+		r.Freshness)
+
+	r = f.search(wire.SearchQuery{Query: "absent"})
+	assert.Equal(t, wire.SearchNoMatch, r.Status)
+	assert.Equal(t, wire.FooterSyncOff, r.Footers[0].Kind)
 }
 
 func TestSearchFootersCoverTheWholeScope(t *testing.T) {
@@ -334,8 +329,7 @@ func TestSearchFootersCoverTheWholeScope(t *testing.T) {
 	r := f.search(wire.SearchQuery{Query: "lantern"})
 	assert.Equal(t, wire.SearchDegraded, r.Status, "D1 has no hit but is hydrating")
 	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterHydrating, Count: 1, Conversations: []string{"D1"}}}, r.Footers)
-	require.Len(t, r.Freshness, 1, "freshness stays on the result conversations")
-	assert.Equal(t, "C1", r.Freshness[0].Conversation)
+	assert.Nil(t, r.Freshness, "freshness stays on the result conversations, and C1 is not hydrating")
 
 	r = f.search(wire.SearchQuery{Query: "lantern", Kinds: []string{"channel"}})
 	assert.Equal(t, wire.SearchOK, r.Status, "D1 and G1 are outside --kind channel")

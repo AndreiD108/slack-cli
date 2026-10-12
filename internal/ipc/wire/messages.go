@@ -154,7 +154,7 @@ type AroundReply struct {
 	Before    int         `json:"before"`
 	After     int         `json:"after"`
 	Items     []Message   `json:"items"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // MessageQuery selects one message or reply.
@@ -335,11 +335,11 @@ type MessageList struct {
 	// LastRead (threads replies) is the login's read marker in the thread;
 	// absent when the archive has none.
 	LastRead  string      `json:"last_read,omitempty"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }
 
 // MessageReply is the `messages get` reply.
 type MessageReply struct {
 	Message   Message     `json:"message"`
-	Freshness []Freshness `json:"freshness"`
+	Freshness []Freshness `json:"freshness,omitempty"`
 }

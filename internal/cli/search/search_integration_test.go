@@ -116,12 +116,6 @@ func (e *daemonEnv) search(args ...string) wire.SearchResult {
 	return out
 }
 
-// withoutBounds clears a block's ts and time fields, which vary per run.
-func withoutBounds(f wire.Freshness) wire.Freshness {
-	f.OldestTS, f.NewestTS, f.ReconciledAt, f.HistoryFloorTS, f.OlderRemaining = "", "", "", "", nil
-	return f
-}
-
 func resultIDs(r wire.SearchResult) []string {
 	out := []string{}
 	for _, c := range r.Results {
@@ -259,9 +253,7 @@ func TestSearchThroughDaemon(t *testing.T) {
 
 	none := e.search("zebra")
 	assert.Equal(t, wire.SearchNoMatch, none.Status)
-	require.Len(t, none.Freshness, 1, "no match still reports the searched scope's coverage, in one block")
-	assert.Equal(t, 5, none.Freshness[0].Count, "C1, D1, G1, G2, G3")
-	assert.Empty(t, none.Freshness[0].Conversation)
+	assert.Empty(t, none.Freshness, "no match over a current archive carries no freshness")
 
 	var dm wire.SearchResult
 	require.Eventually(t, func() bool {
@@ -269,11 +261,7 @@ func TestSearchThroughDaemon(t *testing.T) {
 		return dm.Status == wire.SearchOK
 	}, 30*time.Second, 20*time.Millisecond, "the group DMs synced and indexed")
 	assert.Equal(t, []string{"G1"}, resultIDs(dm))
-	require.Len(t, dm.Freshness, 2)
-	assert.Equal(t, "G1", dm.Freshness[0].Conversation, "a result conversation keeps its block")
-	assert.Equal(t, wire.Freshness{Scope: wire.ScopeConversation, Count: 3, State: wire.FreshCurrent},
-		withoutBounds(dm.Freshness[1]), "D1, G2, G3 in one block")
-	assert.NotEmpty(t, dm.Freshness[1].OldestTS, "every member has stored history")
+	assert.Empty(t, dm.Freshness, "current conversations carry no block")
 
 	only := e.search("deploy", "--channel", "#general", "--user", "U0PEER")
 	assert.Equal(t, []string{"C1"}, resultIDs(only))
@@ -304,7 +292,8 @@ func TestSearchThroughDaemon(t *testing.T) {
 	require.Equal(t, 0, e.run("sync", "disable").code)
 	r = e.search("deploy")
 	assert.Equal(t, wire.SearchDegraded, r.Status, "without sync nothing keeps the archive current")
-	require.NotEmpty(t, r.Footers)
-	assert.Equal(t, wire.FooterHydrating, r.Footers[0].Kind)
-	assert.Contains(t, r.Footers[0].Conversations, "C1")
+	assert.Equal(t, []wire.SearchFooter{{Kind: wire.FooterSyncOff, Reason: wire.ReasonSyncDisabled}}, r.Footers)
+	require.Len(t, r.Freshness, 1)
+	assert.Equal(t, wire.ScopeLogin, r.Freshness[0].Scope)
+	assert.Equal(t, wire.ReasonSyncDisabled, r.Freshness[0].Reason)
 }

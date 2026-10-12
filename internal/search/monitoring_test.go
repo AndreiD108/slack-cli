@@ -26,7 +26,7 @@ func (f *fixture) addAlerts(override store.Monitoring) {
 				return err
 			}
 		}
-		_, err := tx.SQL().ExecContext(tx.Context(), "UPDATE coverage SET state = 'current' WHERE team_id = ?", team)
+		_, err := tx.SQL().ExecContext(tx.Context(), "UPDATE coverage SET state = 'current', history_exhausted = 1 WHERE team_id = ?", team)
 		return err
 	})
 }
