@@ -147,7 +147,10 @@ func writeAttachment(b *strings.Builder, a wire.Attachment) {
 
 func writeFreshness(b *strings.Builder, f wire.Freshness) {
 	if f.Count > 0 {
-		fmt.Fprintf(b, "freshness: %d other conversations: %s", f.Count, f.State)
+		fmt.Fprintf(b, "freshness: %d other conversations", f.Count)
+		if f.State != "" {
+			fmt.Fprintf(b, ": %s", f.State)
+		}
 		if f.Reason != "" {
 			fmt.Fprintf(b, " (%s)", f.Reason)
 		}
@@ -158,7 +161,10 @@ func writeFreshness(b *strings.Builder, f wire.Freshness) {
 		b.WriteString("\n")
 		return
 	}
-	fmt.Fprintf(b, "freshness: %s %s", f.Conversation, f.State)
+	fmt.Fprintf(b, "freshness: %s", f.Conversation)
+	if f.State != "" {
+		fmt.Fprintf(b, " %s", f.State)
+	}
 	if f.Reason != "" {
 		fmt.Fprintf(b, " (%s)", f.Reason)
 	}

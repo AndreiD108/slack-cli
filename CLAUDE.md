@@ -169,7 +169,8 @@ application does not need.
   (current|hydrating|stale|gap|partial), `reason` (partial: left_private|not_member|plan_limit), `oldest_ts`,
   `older_remaining`, `newest_ts`, `reconciled_at`, `gap_pending`, `partial_by_design`,
   `rescanned_at`, `replies_pending`, `listed_at`, `count` (search and messages list: a block summarizing `count` conversations without a result). Build blocks in `internal/reads`; agent-facing meanings live in
-  `content.readsHelp`.
+  `command.ReadsHelp`. Search omits `gap_pending` and gap-only `state` rather than claiming `current`;
+  recovery gaps do not affect its footers or status. Other reads retain full recovery state.
 - List pages carry `next_cursor`: an opaque `wire.Cursor` (base64url JSON: command, scope, boundary ts, direction),
   refused as usage by any other command or scope.
 - Exit codes are stable: internal=1 usage=2 auth=3 consent=4 not_found=5 conflict=6 remote=7 daemon=8 canceled=130.
@@ -205,7 +206,7 @@ application does not need.
 ## Daemon IPC contract
 
 - HTTP/1.1 over the Unix socket from `config.Resolve`; no TCP, no auto-start, and no CLI fallback to Slack or the database when the daemon is absent.
-- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 30 (approved inbox webhook configuration, delivery state and receiver protocol).
+- Every request carries `X-Slack-CLI-Protocol: <ipc.Protocol>`; any other value gets 426. Bump `ipc.Protocol` on any incompatible route or wire change, in the same commit, and note it here. Current: 31 (search omits recovery gap metadata; its freshness state can be absent).
 - Non-2xx replies are `wire.ErrorEnvelope`, the stderr failure shape; the client returns the daemon's class unchanged. Transport and protocol problems become class `daemon` with `config.StartStep()` or `config.RestartStep()`.
 - New endpoints: types in `internal/ipc/wire`, handlers in `internal/daemon/httpapi`, client calls through `client.Do` or `client.Stream`. Long-lived routes wrap in `httpapi.Streaming` so shutdown ends them; mutation routes wrap in `consent.Require`, except the isolated ordinary-draft wrapper in `httpapi/drafts.go`.
 - Paths come only from `internal/config`; `slack-cli paths` (hidden) prints them for scripts, and `slack-cli health` (hidden) prints the running daemon's health. The install script uses both, pins the resolved paths into the service unit, and records them in `~/.local/lib/slack-cli/paths.json` for uninstall.

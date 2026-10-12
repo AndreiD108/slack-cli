@@ -52,6 +52,11 @@ func TestSearchIsOKAfterRestart(t *testing.T) {
 	require.NoError(t, sock.WaitConnected(ctx, 1))
 	require.Eventually(t, func() bool {
 		r := e.search("deploy")
+		for _, f := range r.Freshness {
+			if f.State != wire.FreshCurrent {
+				return false
+			}
+		}
 		return r.Status == wire.SearchOK && len(r.Results) == 2
 	}, 30*time.Second, 20*time.Millisecond, "synced, current, and indexed before the restart")
 
@@ -72,6 +77,11 @@ func TestSearchIsOKAfterRestart(t *testing.T) {
 		raw = out.stdout
 		r = wire.SearchResult{}
 		require.NoError(t, json.Unmarshal([]byte(raw), &r))
+		for _, f := range r.Freshness {
+			if f.State != wire.FreshCurrent {
+				return false
+			}
+		}
 		return r.Status == wire.SearchOK && len(r.Results) == 2
 	}, 30*time.Second, 20*time.Millisecond, "the startup gap is reconciled and search is ok again: %+v", r)
 	assert.Empty(t, r.Footers, "a reconciled outage is not a reason for degraded")

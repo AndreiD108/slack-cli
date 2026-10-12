@@ -101,9 +101,9 @@ Reply:
                     Search locates; read a whole thread with
                     ` + "`threads replies <conversation> <thread_ts>`" + `
                     (results[].conversation is the conversation id)
-  footers[]         {kind, count, conversations}: hydrating (not current:
-                    history still being fetched, feed down, a gap open, or
-                    index work still queued; matches there may be missing;
+  footers[]         {kind, count, conversations}: hydrating (history still
+                    being fetched, feed down, or index work still queued;
+                    matches there may be missing;
                     count is how many conversations, conversations lists at
                     most 10 of them);
                     semantic_unavailable (vector addon
@@ -128,7 +128,11 @@ Reply:
                     "not stored yet" stay distinguishable) share one block
                     with count and no conversation: each field holds for
                     all count of them (worst state, latest oldest_ts); a
-                    single one keeps its own block
+                    single one keeps its own block. Recovery gaps do not
+                    appear in search: no gap_pending, and state is omitted
+                    when recovery is the only coverage warning. An omitted
+                    state does not mean current. Use sync status for recovery
+                    progress; search never waits for it
   query_duration_ms
 
 To reply to a hit: ` + "`messages reply <conversation> <thread_ts>`" + `, with the

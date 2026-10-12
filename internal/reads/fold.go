@@ -7,7 +7,7 @@ import (
 
 // stateRank orders freshness states from least to most trust lost.
 var stateRank = map[string]int{
-	wire.FreshCurrent: 0, wire.FreshHydrating: 1, wire.FreshStale: 2, wire.FreshGap: 3, wire.FreshPartial: 4,
+	wire.FreshCurrent: 0, "": 1, wire.FreshHydrating: 2, wire.FreshStale: 3, wire.FreshGap: 4, wire.FreshPartial: 5,
 }
 
 // SummarizeFreshness folds the conversation blocks of queried conversations with no

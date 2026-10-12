@@ -178,10 +178,12 @@ results compactly (it keeps ids and ts); use the default JSON when you need to p
   tighter filter.
 - `freshness` has a block per result conversation. The conversations a filter named without a
   result (with no results, every searched conversation) share one block with `count`; a single one
-  keeps its own block.
+  keeps its own block. Search omits recovery gaps and `gap_pending`; `state` is absent when
+  recovery is the only coverage warning, not replaced with `current`. Recovery progress belongs
+  in `sync status`, not a caveat on each search result.
 - `status`: `ok`, `degraded` (results, but a match may be missing right now; `footers` say
-  where), or `no_match`. Footers: `hydrating` (`count` conversations are not current or not fully
-  indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based
+  where), or `no_match`. Footers: `hydrating` (`count` conversations are fetching history, have
+  their feed down, or are not fully indexed; `conversations` lists at most 10 of them), `semantic_unavailable` (meaning-based
   matching is off right now; keyword results only), `embedder_changed` (meaning-based matches may
   be missing while the index rebuilds automatically from the archive after a model or dimension
   change; keyword search remains available).

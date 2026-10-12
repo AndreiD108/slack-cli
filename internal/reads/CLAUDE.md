@@ -32,7 +32,7 @@ measure_test.go      (measure) per-field history bytes on an external archive co
 messages_test.go     history paging/bounds, foreign cursors, tombstone get, replies parent first + pending, rendering full vs compact
 personal.go          saved list, reminders list (due only), sections list; SavedRecord, SectionRecord, last_read lookup
 personal_test.go     saved states/times/paging, foreign cursor, filters; resource freshness by refresh time; last_read
-reads.go             Reader, Scope (team, workspace, feed live since, listing starts), conversation freshness (single and batch), paging
+reads.go             Reader, Scope, conversation freshness (single and batch), search recovery projection, paging
 journal.go           retained event references with stable identities, current content and conversation coverage
 journal_test.go      current versus historical content, tombstones, unavailable messages and identity fences
 render.go            message records (compact or full) from the content columns: reactions, files, mentions/links, attachments

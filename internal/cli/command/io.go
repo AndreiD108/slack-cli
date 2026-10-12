@@ -35,7 +35,7 @@ freshness: one block per scope the reply answers from.
   state            current: matches Slack and live updates are applied;
                    hydrating: history still being fetched; stale: may have
                    changed since last refreshed (live feed off or down);
-                   gap: a known missing range awaits reconciliation;
+                   gap: a range awaits reconciliation (not in search);
                    partial: frozen, see reason
   reason           left_private, not_member, or plan_limit
   oldest_ts        how far back stored history reaches
@@ -49,7 +49,7 @@ freshness: one block per scope the reply answers from.
   newest_ts        stored history is complete up to here (history, live
                    events, or reconciliation; may be newer than any message)
   reconciled_at    last reconciliation with Slack
-  gap_pending      a known gap is open
+  gap_pending      a recovery gap is open (omitted by search)
   partial_by_design, rescanned_at   an unjoined public channel: no live
                    updates, re-read periodically
   replies_pending  the thread has replies not fetched yet

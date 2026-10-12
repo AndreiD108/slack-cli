@@ -95,6 +95,26 @@ func (r *Reader) Freshness(ctx context.Context, s Scope, cs []store.Conversation
 	return out, nil
 }
 
+// SearchFreshness omits recovery bookkeeping without claiming gap coverage is current.
+func (r *Reader) SearchFreshness(ctx context.Context, s Scope, cs []store.Conversation) (map[string]wire.Freshness, error) {
+	fresh, err := r.Freshness(ctx, s, cs)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		f := fresh[c.ID]
+		if f.State == wire.FreshGap || f.State == wire.FreshCurrent && f.GapPending {
+			f.State = ""
+			if c.Joined && !s.FeedLive {
+				f.State = wire.FreshStale
+			}
+		}
+		f.GapPending = false
+		fresh[c.ID] = f
+	}
+	return fresh, nil
+}
+
 // block builds c's freshness block from its coverage row (ok false: none),
 // whether a gap is open on it, and its live checkpoint.
 func block(s Scope, c store.Conversation, row coverage.Row, ok, gapOpen bool, live string) wire.Freshness {

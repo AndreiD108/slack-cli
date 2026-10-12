@@ -116,7 +116,7 @@ func ParseSearchQuery(v url.Values) (SearchQuery, error) {
 
 // Search statuses.
 const (
-	SearchOK       = "ok"       // results, every checked conversation current and indexed
+	SearchOK       = "ok"       // results, no history/feed/index or addon warning
 	SearchDegraded = "degraded" // results, with footers saying what may be missing
 	SearchNoMatch  = "no_match" // no results; freshness says how far the scope is stored
 )
@@ -163,7 +163,8 @@ type SearchResult struct {
 	// Freshness has a conversation block for each result conversation; the
 	// conversations a filter named without a result (with no results, every
 	// conversation in the filtered scope) share one block with Count, or keep
-	// their own when there is one.
+	// their own when there is one. Recovery gaps are omitted; an absent State
+	// makes no claim that coverage is current.
 	Freshness       []Freshness `json:"freshness"`
 	QueryDurationMS int64       `json:"query_duration_ms"`
 }

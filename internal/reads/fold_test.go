@@ -8,6 +8,21 @@ import (
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 )
 
+func TestSummarizeOmittedSearchState(t *testing.T) {
+	for _, state := range []string{wire.FreshCurrent, wire.FreshHydrating, wire.FreshStale, wire.FreshPartial, ""} {
+		want := state
+		if state == wire.FreshCurrent {
+			want = ""
+		}
+		for _, blocks := range [][]wire.Freshness{
+			{{State: state}, {State: ""}},
+			{{State: ""}, {State: state}},
+		} {
+			assert.Equal(t, want, SummarizeFreshness(blocks).State)
+		}
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	yes, no := true, false
 	block := func(id, state, oldest, newest, reconciled string, older *bool) wire.Freshness {

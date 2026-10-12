@@ -155,9 +155,8 @@ func rescore(kept []Hit, cands []index.Candidate) []Hit {
 }
 
 // outcome sets status, footers, and freshness. The hydrating footer covers
-// every conversation in the filtered scope that may hide a match right now,
-// since any of them may; addon footers from the dense leg follow it. A past
-// outage leaves no mark: a conversation reconciled since is current.
+// history, feed, and index lag in the filtered scope, not recovery gaps.
+// Addon footers from the dense leg follow it.
 // Each result conversation gets its freshness block; the conversations a
 // filter named without a result (with no results, the whole scope) share
 // one summary block.
@@ -172,7 +171,7 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 	if err != nil {
 		return err
 	}
-	fresh, err := s.Reads.Freshness(ctx, sc, scope)
+	fresh, err := s.Reads.SearchFreshness(ctx, sc, scope)
 	if err != nil {
 		return err
 	}
@@ -180,7 +179,7 @@ func (s *Searcher) outcome(ctx context.Context, sc reads.Scope, p plan, addon []
 	var hydrating []string
 	for _, c := range scope {
 		f := fresh[c.ID]
-		if pending[c.ID] || f.State == wire.FreshHydrating || f.State == wire.FreshStale || f.State == wire.FreshGap || f.GapPending {
+		if pending[c.ID] || f.State == wire.FreshHydrating || f.State == wire.FreshStale {
 			hydrating = append(hydrating, c.ID)
 		}
 	}

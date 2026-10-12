@@ -55,7 +55,7 @@ func TestRenderResults(t *testing.T) {
 		Freshness: []wire.Freshness{
 			{Scope: wire.ScopeConversation, Conversation: "C1", State: wire.FreshCurrent, OldestTS: "1700000000.000000", OlderRemaining: &older},
 			{Scope: wire.ScopeConversation, Conversation: "D1", State: wire.FreshHydrating},
-			{Scope: wire.ScopeConversation, Count: 21, State: wire.FreshGap, OldestTS: "1759276800.000000", GapPending: true},
+			{Scope: wire.ScopeConversation, Count: 21, OldestTS: "1759276800.000000"},
 		},
 		QueryDurationMS: 7,
 	}
@@ -90,7 +90,7 @@ hydrating: D1 (not current or still being indexed; matches there may be missing)
 truncated: dropped 3; retrieval capped: lexical (more matches may exist: narrow with a filter)
 freshness: C1 current oldest_ts=1700000000.000000 older_remaining=false
 freshness: D1 hydrating
-freshness: 21 other conversations: gap, stored since 2025-10-01
+freshness: 21 other conversations, stored since 2025-10-01
 query: 7 ms
 `, buf.String())
 }

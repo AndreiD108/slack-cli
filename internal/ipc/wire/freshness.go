@@ -31,7 +31,8 @@ type Freshness struct {
 	// searched conversations with no result; each field holds for all of them.
 	Count    int    `json:"count,omitempty"`
 	ThreadTS string `json:"thread_ts,omitempty"`
-	State    string `json:"state"`
+	// State is omitted by search when recovery is the only coverage warning.
+	State string `json:"state,omitempty"`
 	// Reason explains partial: left_private (a private channel the login
 	// left), not_member (Slack refuses an unjoined channel's history),
 	// plan_limit (the workspace plan may hide older history).
