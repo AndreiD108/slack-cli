@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,7 +51,10 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 				pid = processID
 				switch scenario {
 				case "capture":
-					return chromedp.Run(tab, chromedp.Click("#sign-in", chromedp.ByQuery))
+					// Chrome drops input dispatched before the page's first frame.
+					return chromedp.Run(tab,
+						chromedp.Evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`, nil, awaitPromise),
+						chromedp.Click("#sign-in", chromedp.ByQuery))
 				case "capture-navigation":
 					return chromedp.Run(tab, chromedp.Navigate(server.URL+"/sign-in"))
 				case "cancel":
@@ -81,6 +85,8 @@ func TestVisibleBrowserCaptureAndCleanup(t *testing.T) {
 		})
 	}
 }
+
+func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
 
 func TestBrowserLaunchFailureCleansProfile(t *testing.T) {
 	root := t.TempDir()

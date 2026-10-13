@@ -45,13 +45,16 @@ func testCrawlHydratesMemberConversations(t *testing.T) {
 	assert.Nil(t, status.MessagesPerMinute, "no message rate while idle")
 
 	pretty := strings.Split(strings.TrimSuffix(string(l.Run("sync", "status", "--login", status.Login, "--pretty").Stdout), "\n"), "\n")
-	segs := len(status.Tiers.Segments)
-	require.Len(t, pretty, segs+3, "a header, a row per segment, unjoined, and messages (no repair owed): %q", pretty)
-	assert.True(t, strings.HasPrefix(pretty[0], status.Login+"  idle, feed "), pretty[0])
+	var shown []string
 	for i, seg := range status.Tiers.Segments {
-		assert.True(t, strings.HasPrefix(pretty[i+1], fmt.Sprintf("  %-10s", fmt.Sprintf("%dd", seg.UntilDays))), pretty[i+1])
+		if last := i == len(status.Tiers.Segments)-1; last || seg.Done != status.Tiers.Segments[i+1].Done {
+			shown = append(shown, fmt.Sprintf("  %-10s%d done", fmt.Sprintf("%dd", seg.UntilDays), seg.Done))
+		}
 	}
-	assert.Equal(t, fmt.Sprintf("  7d        %d done", recent.Done), pretty[1])
+	segs := len(shown)
+	require.Len(t, pretty, segs+3, "a header, a row per segment unlike the next, unjoined, and messages (no repair owed): %q", pretty)
+	assert.True(t, strings.HasPrefix(pretty[0], status.Login+"  idle, feed "), pretty[0])
+	assert.Equal(t, shown, pretty[1:segs+1])
 	assert.True(t, strings.HasPrefix(pretty[segs+1], "  unjoined  "), pretty[segs+1])
 	assert.True(t, strings.HasPrefix(pretty[segs+2], fmt.Sprintf("  messages  %d (oldest ", status.Messages)), pretty[segs+2])
 
