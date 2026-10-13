@@ -95,6 +95,8 @@ internal/                application packages
     reference_test.go    channel/message/thread links, malformed and conflicting inputs, precision, identity mismatch
   sync/                  per-login sync: scheduler, coverage planners, crawl, reconcile and repair units, live feed, progress log — see internal/sync/CLAUDE.md
   store/                 SQLite archive, permanent change journal, search queue and purge — see internal/store/CLAUDE.md
+docs/                    README media
+  media/                 hero, recall, and sync GIFs shown in README.md
 scripts/                 binary release preparation and shared source/binary installer — see scripts/CLAUDE.md
 skills/                  agent-facing companion skills, installed by symlink into ~/.claude/skills
   slack-cli/             the only agent-facing document besides --help
@@ -229,3 +231,10 @@ application does not need.
 - integration: `make test-integration` (build tag `integration`). Local fake HTTP/websocket servers only; live Slack forbidden. Vector tests run a pgvector container through `vector/pgtest`, which needs Docker or rootless podman (`systemctl --user start podman.socket`).
 - smoke: `make test-smoke` (build tag `smoke`). Live `SmokeWorkspace` only, through `test/smoke/harness` (lane rules in `test/smoke/CLAUDE.md`); credentials come from `~/.config/slack-cli-smoke/env`, outside the repo and never committed. A missing capability is a visible failure or explicit unsupported result, never a skip.
 - A test that runs `daemon.Run` sets `SLACK_CLI_SOCKET`, `SLACK_CLI_CONFIG_DIR`, and `SLACK_CLI_DATA_DIR` to temp dirs; otherwise it opens the developer's real archive and registry.
+
+## Install and release
+
+- After finishing work, reinstall the checkout so the running daemon matches it: `bash scripts/install/install.sh --source`
+  (builds, replaces the binary, restarts the user service). Source installs refuse `slack-cli update`.
+- Releases: pushing a `v*` tag runs `.github/workflows/release.yml` (lint, unit and install tests, then
+  `scripts/release/build.sh` and a GitHub release; a `-` suffix makes a prerelease). Release installs update with `slack-cli update`.

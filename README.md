@@ -1,125 +1,95 @@
 # slack-cli
 
-A Slack client for agents. One local daemon keeps a searchable archive; commands
-return structured data for agents. Humans install the service, sign in, and
-control consent for writes.
+Give your agent your Slack. What can happen? Right?
+
+slack-cli lets your coding agent read, search, and write in Slack as you. A small
+local service keeps your workspace archived on your machine, so the agent finds
+things instantly and never waits on Slack. Anything it sends needs a consent code
+that only you set.
+
+![Your agent sorts out a colleague's problem in Slack, then reports back](docs/media/hero.gif)
+
+## Things you can ask your agent
+
+- **"Mira in #payments has a problem, check and sort it out with her. Lmk when done. Consent code: 1234"**
+  It reads the channel, works it out with her in Slack, and tells you how it ended.
+- **"What did we decide about the cache migration a few weeks back?"**
+  It searches the archive, reads the thread, and answers with who decided what, and when.
+- **"Find everything I told people I'd do this month. What's still open?"**
+  It goes through your own messages and checks each thread for a follow-up.
+- **"Catch me up on #platform and my DMs since this morning."**
+  A short summary instead of an hour of scrolling.
+- **"Keep an eye on #incidents while I'm in this meeting. If anyone mentions billing, summarize it for me."**
+  It follows the channel live.
+- **"Draft replies to my unanswered DMs. I'll review them in Slack."**
+  The drafts wait in Slack's composer; nothing is sent until you send it.
+
+![Your agent recalls an old decision from the archive](docs/media/recall.gif)
+
+## What your agent gets
+
+| | Commands |
+|---|---|
+| Find | `search`, `conversations`, `members` |
+| Read | `messages`, `threads`, `files download` |
+| Write | `messages send/reply/edit/delete`, `reactions`, `drafts`, `saved`, `reminders`, `read`, `sections` |
+| Live | `watch` |
+
+Writes need your consent code, except drafts, which stay unsent until you send
+them. Every command answers in JSON, and every failure names the command that
+fixes it. The companion skill for Claude Code gives the agent the map; each command's
+`--help` has the details.
+
+## How it works
+
+The service keeps a live connection to Slack and fills the archive in the
+background, newest messages first, then further back. Reads come from the
+archive, so they are instant. When a conversation isn't fully archived yet, the
+reply says so.
+
+![sync status while the archive fills](docs/media/sync.gif)
 
 ## Install
 
-Release machinery is prepared, but this repository has not published a release.
-Once release assets are available, this command downloads the installer and
-installs the latest version. It needs neither Go nor a source checkout:
-
 ```sh
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://github.com/AndreiD108/slack-cli/releases/latest/download/install.sh -o install.sh && bash install.sh
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://github.com/AndreiD108/slack-cli/releases/latest/download/install.sh -o install.sh && bash install.sh --install-skill claude
 ```
 
-Run as your normal user, not with sudo. Requirements:
-
-- Bash, curl, tar, and `sha256sum` or `shasum`.
-- Linux: systemd with a working user session. WSL also needs systemd enabled.
-- macOS: launchd. Its native installation has not been verified.
-- Slack sign-in: an installed Chromium-family browser and a graphical session,
-  or a cookie from an existing signed-in browser (offered by the same command).
-
-The installer verifies the archive's SHA-256 before replacing the binary. The
-checksum and archive come from the same release; this detects corruption, not a
-compromised publisher. Review `install.sh` before running it if needed.
-
-The binary lives in `~/.local/lib/slack-cli`, with a link in `~/.local/bin`.
-Add `~/.local/bin` to PATH if the installer asks. Data and login settings stay in
-the platform's user directories; existing XDG settings are preserved.
-
-To select a published version and opt into the Claude Code companion skill:
-
-```sh
-bash install.sh --version v1.2.3 --install-skill claude
-```
-
-Replace `v1.2.3` with a published tag. Omit `--version` to use the latest release.
-The skill links from `~/.claude/skills/slack-cli` to a stable installed copy, not
-a checkout. Existing unrelated skills are refused, never overwritten. Once
-installed, the owned skill updates with each binary upgrade. Claude loads the
-skill only when you run `/slack-cli`.
+Run it as your normal user. On WSL, enable systemd first. Omit
+`--install-skill claude` if you don't use Claude Code; with it, the skill loads
+when you type `/slack-cli`.
 
 ## Sign in
 
-In a human terminal:
+In your terminal:
 
 ```sh
-slack-cli auth login example-team.slack.com
+slack-cli auth login your-team.slack.com
 slack-cli sync status --pretty
 ```
 
-Use your own workspace address. The command asks whether to open a temporary
-browser or paste a cookie from your existing browser. Use the arrow keys and
-Enter to choose. Choose cookie entry for
-headless systems or when sign-in requires your managed browser and its extensions.
-Cookie input is hidden; no extra command or flag is needed.
+slack-cli uses your browser's Slack session, the same way the Slack web app does.
+The login command opens a temporary browser for you to sign in, or takes a
+cookie from a browser where you are already signed in. Then you confirm the
+account and set the consent code. Your agent asks you for this code before it
+posts or changes anything in Slack. Reading and drafting don't need it.
 
-With the browser option, sign in yourself and quit the temporary browser once
-Slack opens. With either option, confirm the displayed identity in the terminal
-and set a consent code. Agents use that code only for writes you approve.
-Do not give an agent your Slack cookies or ask it to sign in for you.
-
-Login success and service health do not mean the
-archive is caught up. Reads return immediately with coverage information.
-
-Keyword search works without external services. Semantic search is optional:
-it needs a local embedder and a separate Postgres database with pgvector 0.8 or
-newer. Set `SLACK_CLI_VECTOR_DSN` and, if needed, `SLACK_CLI_EMBED_SOCKET` in the
-installed `daemon.env`, then restart the service using the installer's command.
-
-Agents should use the companion skill as the map and each command's `--help`
-for its exact signature.
-
-## Upgrade or remove
-
-Upgrade to the latest release, or remove the installation:
+## Update
 
 ```sh
 slack-cli update
+```
+
+Updates run only when you ask.
+
+## Remove
+
+```sh
 bash ~/.local/lib/slack-cli/assets/scripts/install/install.sh --uninstall
 ```
 
-Updates never run on their own.
+This keeps your archive, logins, and settings; add `--purge` to delete them too.
 
-Uninstall keeps the archive, login registry, settings, and installer assets.
-To delete them too, run the same command with `--uninstall --purge`. A later
-purge still works offline after the binary has been removed. Only the owned
-skill link is removed; a user replacement is left alone.
+## License
 
-For development from a checkout with Go 1.26 or newer:
-
-```sh
-bash scripts/install/install.sh --source
-```
-
-## Validation status
-
-| Target | Artifact build | Native validation |
-|---|---|---|
-| Linux amd64 | Built | Packaged binary version/help, isolated daemon health/shutdown, unit/help sandbox and synthetic browser integration verified; installer uses service stubs |
-| Linux arm64 | Cross-built | Not verified |
-| macOS amd64 | Cross-built | Not verified; launchd tested with stubs only |
-| macOS arm64 | Cross-built | Not verified; launchd tested with stubs only |
-| WSL | Uses Linux artifact | Not verified |
-
-Browser lifecycle tests used Chrome 152 on Linux/X11 under a virtual display.
-Native channel and thread composer checks passed on Linux/Firefox 157: private text
-and image attachments, visible image previews, rich formatting, native sending,
-and matching message/file-share readback. Guided Google sign-in, the browser/cookie
-menu, session renewal, and temporary-file cleanup passed on Chrome 152/Linux/Wayland.
-Other managed SSO/MFA remains unverified. The complete live smoke suite passed,
-including draft scheduling with the daemon stopped, inbox delivery, and vector search.
-
-## Releases
-
-Pushing a `v*` tag runs lint, unit, and installer tests, then publishes a GitHub
-release with all four archives, `VERSION`, standalone `install.sh`, and
-`SHA256SUMS`, built by `scripts/release/build.sh`. A tag with a `-` suffix is
-published as a prerelease.
-
-Archives include service assets, the companion skill, and a conservative bundle
-of vendored dependency and Go runtime notices. `THIRD_PARTY_NOTICES.md` and those
-notices cover dependencies; the project itself is MIT-licensed (`LICENSE`).
+MIT. Dependency notices are in `THIRD_PARTY_NOTICES.md`.
