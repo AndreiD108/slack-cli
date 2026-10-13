@@ -56,7 +56,7 @@ internal/                application packages
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
     coverage.go          State, Row (HistoryExhausted, HistoryCapped), Ensure, OnMembership (hydrating / stale / partial), Get, Rows
     coverage_test.go     missing row, gap close keeps the first close time
-    gaps.go              gap reasons; OpenGap (current/stale → gap), CloseGap, OpenGaps, GapFence, Reconciled (by id fence; rows kept), UnrepairedOutage, Repaired
+    gaps.go              gap reasons; OpenGap, CloseGap, OpenGaps, GapFence, Reconciled, UnrepairedOutage (+Seen), UnrepairedFrom, Repaired
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan, last step
     progress.go          BeginPass, Reach, FinishWindow, Exhaust, Cap/Reopen, HistoryPending, Rescanned, Stepped (ring order), Freeze
   daemon/                long-running process: Run, Serve, httpapi routes and middleware — see internal/daemon/CLAUDE.md

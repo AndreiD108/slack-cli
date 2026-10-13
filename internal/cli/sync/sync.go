@@ -182,7 +182,8 @@ func newStatusCmd(deps Deps) *cobra.Command {
               left_private: a private channel the login left);
               repair appears while a feed outage is owed its repair pass
               (the reconciliation stored only what was posted during it;
-              the repair re-reads 5 days of every member conversation and
+              the repair re-reads, from local midnight 2 weekdays before
+              it, every member conversation active since then, and
               recovers thread replies up to 60 days back): conversations
               re-read done/remaining
               unjoined covers public channels the login is not in: history

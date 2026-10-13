@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/store"
@@ -16,10 +17,11 @@ import (
 // Repair bounds. Reconciliation after an outage re-reads only what was
 // posted while the feed was down; the repair catches what it cannot see.
 const (
-	// RepairWindow is how far back the repair re-reads every member
-	// conversation: edits, reactions, and deletes older than it made during
-	// the outage stay unrecovered.
-	RepairWindow = 5 * 24 * time.Hour
+	// RepairDays is how many weekdays before the outage's day the re-read
+	// starts, at local midnight; weekend days between are read, not counted.
+	// Edits, reactions, and deletes made during the outage to older messages
+	// stay unrecovered.
+	RepairDays = 2
 	// RepairThreadAge bounds the thread legs: a thread whose root is older
 	// gets no recovered replies.
 	RepairThreadAge = 60 * 24 * time.Hour
@@ -33,10 +35,11 @@ const RepairCheckpoint = "repair"
 // the feed is live and member disconnect gaps of the outage are closed. Its
 // legs run cheapest first: the subscribed-threads view and Slack search
 // raise the latest reply of threads that gained replies, so the reconcile
-// units (a higher class) fetch them before the re-read goes on; then every
-// member conversation is paged back RepairWindow, stored, and tombstoned
-// like a reconciliation. A conversation's re-read position is durable per
-// page; the thread legs start over after a restart. Gaps closed by a later
+// units (a higher class) fetch them before the re-read goes on; then each
+// member conversation is paged from where its reconciliation began back to
+// the RepairDays window, stored, and tombstoned like a reconciliation; one
+// with nothing stored in that range is skipped. A conversation's re-read
+// position is durable per page; the thread legs start over after a restart. Gaps closed by a later
 // outage extend the run: the legs run again and conversations re-read
 // before it are re-read once more.
 type repair struct {
@@ -49,6 +52,8 @@ type repairRun struct {
 	outage  coverage.Outage
 	since   string    // oldest ts the outage may have hidden changes from
 	started time.Time // the re-read tombstones only rows written before it
+	bottom  string    // oldest ts the re-read reaches
+	tops    map[string]string
 
 	threadsBefore string // thread view page start; "" is the newest
 	threadsDone   bool
@@ -114,8 +119,12 @@ func (r *repair) begin(ctx context.Context) (bool, error) {
 	// Nothing older than the thread age matters: a thread's replies are
 	// newer than its root, and the re-read has its own window.
 	since := max(cmp.Or(outage.From, slackTS(outage.OpenedAt)), slackTS(started.Add(-RepairThreadAge)))
-	r.run = &repairRun{outage: outage, since: since, started: started}
-	r.c.log.Info("downtime repair started", "login", r.c.login.Name(), "since", r.run.since,
+	bottom, tops, err := repairRange(ctx, r.c.store.Reader(), r.c.login.TeamID(), outage, r.c.memberFloor(), started.Location())
+	if err != nil {
+		return false, err
+	}
+	r.run = &repairRun{outage: outage, since: since, started: started, bottom: bottom, tops: tops}
+	r.c.log.Info("downtime repair started", "login", r.c.login.Name(), "since", r.run.since, "window", bottom,
 		"outage_opened_at", outage.OpenedAt.UTC().Format(time.RFC3339), "outage_closed_at", outage.ClosedAt.UTC().Format(time.RFC3339))
 	return false, nil
 }
@@ -123,14 +132,13 @@ func (r *repair) begin(ctx context.Context) (bool, error) {
 // threadFloor is the oldest thread root the thread legs consider.
 func (run *repairRun) threadFloor() string { return slackTS(run.started.Add(-RepairThreadAge)) }
 
-// list queues every readable member conversation past hydration, the most
-// recently active first.
+// list queues every repair target, the most recently active first.
 func (r *repair) list(ctx context.Context) error {
 	rows, err := coverage.List(ctx, r.c.store.Reader(), r.c.login.TeamID())
 	if err != nil {
 		return err
 	}
-	rows = repairable(rows)
+	rows = repairTargets(rows, r.run.tops)
 	r.c.mu.Lock()
 	activity := func(row *coverage.Listed) string {
 		return max(r.c.activity[row.ConversationID], row.LatestTS, row.NewestTS)
@@ -154,6 +162,41 @@ func repairable(rows []coverage.Listed) []coverage.Listed {
 	})
 }
 
+// repairTargets keeps the repairable rows with a range in tops.
+func repairTargets(rows []coverage.Listed, tops map[string]string) []coverage.Listed {
+	return slices.DeleteFunc(repairable(rows), func(r coverage.Listed) bool {
+		_, ok := tops[r.ConversationID]
+		return !ok
+	})
+}
+
+// repairRange is what the repair of outage re-reads: from bottom, the
+// RepairDays window before outage.Seen (its start when unknown) but not
+// below floor, up to each conversation's top in tops, where its
+// reconciliation began. A conversation with nothing stored in its range
+// has no top: the re-read could only find what its reconciliation read.
+func repairRange(ctx context.Context, db coverage.Querier, team string, outage coverage.Outage, floor string, loc *time.Location) (string, map[string]string, error) {
+	seen := outage.OpenedAt
+	if outage.Seen != "" {
+		seen = time.Unix(tsSeconds(outage.Seen), 0)
+	}
+	bottom := aboveFloor(slackTS(repairWindow(seen.In(loc))), floor)
+	tops, err := coverage.UnrepairedFrom(ctx, db, team, outage.Fence, bottom)
+	return bottom, tops, err
+}
+
+// repairWindow is local midnight RepairDays weekdays before the day of seen.
+func repairWindow(seen time.Time) time.Time {
+	day := time.Date(seen.Year(), seen.Month(), seen.Day(), 0, 0, 0, 0, seen.Location())
+	for n := 0; n < RepairDays; {
+		day = day.AddDate(0, 0, -1)
+		if wd := day.Weekday(); wd != time.Saturday && wd != time.Sunday {
+			n++
+		}
+	}
+	return day
+}
+
 // next takes the first queued conversation whose re-read for this outage is
 // not done and starts or resumes it; none left ends the queue.
 func (r *repair) next(ctx context.Context) error {
@@ -174,8 +217,7 @@ func (r *repair) next(ctx context.Context) error {
 			continue
 		}
 		if cur.Fence != run.outage.Fence {
-			top := r.c.now()
-			cur = repairCursor{Fence: run.outage.Fence, Top: slackTS(top), Bottom: slackTS(top.Add(-RepairWindow)), Started: top.UnixMilli()}
+			cur = repairCursor{Fence: run.outage.Fence, Top: run.tops[id], Bottom: run.bottom, Started: r.c.now().UnixMilli()}
 		}
 		cur.Bottom = aboveFloor(cur.Bottom, r.c.memberFloor())
 		run.current = &repairConv{id: id, revision: rev, cursor: cur}
@@ -239,9 +281,13 @@ func (c *crawl) planRepair(ctx context.Context, rows []coverage.Listed, gaps map
 
 // repairProgress counts the conversations the owed repair has re-read and
 // those left; nil when no outage is owed one.
-func repairProgress(ctx context.Context, st *store.Store, team string, rows []coverage.Listed) (*wire.SyncProgress, error) {
+func repairProgress(ctx context.Context, st *store.Store, team string, rows []coverage.Listed, h authreg.History, loc *time.Location) (*wire.SyncProgress, error) {
 	outage, ok, err := coverage.UnrepairedOutage(ctx, st.Reader(), team)
 	if err != nil || !ok {
+		return nil, err
+	}
+	_, tops, err := repairRange(ctx, st.Reader(), team, outage, floorTS(h.Floor(false)), loc)
+	if err != nil {
 		return nil, err
 	}
 	cursors, err := st.Checkpoints(ctx, team, RepairCheckpoint)
@@ -249,7 +295,7 @@ func repairProgress(ctx context.Context, st *store.Store, team string, rows []co
 		return nil, err
 	}
 	var p wire.SyncProgress
-	for _, r := range repairable(slices.Clone(rows)) {
+	for _, r := range repairTargets(slices.Clone(rows), tops) {
 		var cur repairCursor
 		if raw, ok := cursors[r.ConversationID]; ok && json.Unmarshal([]byte(raw), &cur) == nil && cur.Fence == outage.Fence && cur.Done {
 			p.Done++

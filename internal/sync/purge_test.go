@@ -18,7 +18,7 @@ func TestRecoveryNeverPagesBelowTheHistoryFloor(t *testing.T) {
 	e, msgs, _ := hydrated(t)
 	e.noSearch()
 	e.noThreadsView()
-	floor := e.now.Add(-days(2))
+	floor := e.now.Add(-days(1))
 	e.login.setFloor(floor)
 	e.openGap("C1", msgs[0], time.Now())
 	before := len(e.historyCalls("C1"))
@@ -26,11 +26,17 @@ func TestRecoveryNeverPagesBelowTheHistoryFloor(t *testing.T) {
 	e.liveRun()
 
 	calls := e.historyCalls("C1")[before:]
+	require.Len(t, calls, 1, "one reconcile page; it covered the whole repair window above the floor")
+	assert.Equal(t, floorTS(floor), calls[0].Get("oldest"), "a gap older than the floor pages down to the floor only")
+
+	e.openGap("C1", msgs[5], time.Now())
+	before = len(e.historyCalls("C1"))
+	e.liveRun()
+	calls = e.historyCalls("C1")[before:]
 	require.Len(t, calls, 2, "one reconcile page and one repair page")
-	for _, c := range calls {
-		assert.Equal(t, floorTS(floor), c.Get("oldest"), "a gap older than the floor pages down to the floor only")
-	}
-	assert.Equal(t, floorTS(floor), e.repairCursor("C1").Bottom, "the five-day re-read stops at a nearer floor")
+	assert.Equal(t, msgs[5], calls[0].Get("oldest"))
+	assert.Equal(t, floorTS(floor), calls[1].Get("oldest"), "the re-read stops at a nearer floor")
+	assert.Equal(t, floorTS(floor), e.repairCursor("C1").Bottom)
 }
 
 func TestClampCursorsRaisesBoundsBelowTheCutoff(t *testing.T) {

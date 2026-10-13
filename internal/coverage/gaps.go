@@ -104,8 +104,12 @@ func Reconciled(ctx context.Context, db DB, team, conversation string, fence int
 // From onward may have been missed, and the repair owed for it covers edits,
 // reactions, deletes, and replies the reconciliation could not see.
 type Outage struct {
-	Fence    int64     // newest unrepaired gap id
-	From     string    // oldest from_ts among them; "" when none named one
+	Fence int64  // newest unrepaired gap id
+	From  string // oldest from_ts among them; "" when none named one
+	// Seen is the newest from_ts among the gaps opened first: the newest
+	// point any conversation was known current before the outage, at or
+	// before it began.
+	Seen     string
 	OpenedAt time.Time // earliest open
 	ClosedAt time.Time // latest close
 }
@@ -128,8 +132,46 @@ func UnrepairedOutage(ctx context.Context, db DB, team string) (Outage, bool, er
 	if from != nil {
 		o.From = *from
 	}
+	var seen *string
+	if err := db.QueryRowContext(ctx, `SELECT MAX(from_ts) FROM gaps
+		WHERE team_id = ? AND reason = ? AND closed_at IS NOT NULL AND repaired_at IS NULL AND opened_at = ?`,
+		team, ReasonDisconnect, *opened).Scan(&seen); err != nil {
+		return o, false, fmt.Errorf("read unrepaired gaps: %w", err)
+	}
+	if seen != nil {
+		o.Seen = *seen
+	}
 	o.OpenedAt, o.ClosedAt = time.UnixMilli(*opened), time.UnixMilli(*closed)
 	return o, true, nil
+}
+
+// UnrepairedFrom maps each conversation with closed disconnect gaps up to
+// fence not yet repaired to their newest from_ts, from where its
+// reconciliation re-read everything; only conversations with a stored,
+// undeleted timeline message from bottom to there are kept.
+func UnrepairedFrom(ctx context.Context, db Querier, team string, fence int64, bottom string) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT g.scope, g.top FROM (SELECT scope, MAX(from_ts) AS top FROM gaps
+			WHERE team_id = ? AND reason = ? AND closed_at IS NOT NULL AND repaired_at IS NULL AND id <= ? AND from_ts IS NOT NULL
+			GROUP BY scope) g
+		WHERE EXISTS (SELECT 1 FROM messages m WHERE m.team_id = ? AND m.conversation_id = g.scope AND m.deleted = 0
+			AND (m.thread_ts IS NULL OR m.thread_ts = m.ts) AND m.ts >= ? AND m.ts <= g.top)`,
+		team, ReasonDisconnect, fence, team, bottom)
+	if err != nil {
+		return nil, fmt.Errorf("read unrepaired gaps: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var scope, from string
+		if err := rows.Scan(&scope, &from); err != nil {
+			return nil, fmt.Errorf("read unrepaired gaps: %w", err)
+		}
+		out[scope] = from
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read unrepaired gaps: %w", err)
+	}
+	return out, nil
 }
 
 // Repaired records the repair of the closed disconnect gaps up to fence.

@@ -110,7 +110,7 @@ func (s *Syncer) counts(ctx context.Context, team string, h authreg.History, now
 		return err
 	}
 	l.Tiers, l.OldestTS = tiers(rows, h, now)
-	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, team, rows); err != nil {
+	if l.Tiers.Repair, err = repairProgress(ctx, s.opts.Store, team, rows, h, now.Location()); err != nil {
 		return err
 	}
 	l.Feed.Current, l.Feed.Reconciling = freshness(rows)

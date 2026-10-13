@@ -10,10 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/slack-cli/internal/apply"
+	authreg "github.com/AndreiD108/slack-cli/internal/auth"
 	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/fakeslack"
+	"github.com/AndreiD108/slack-cli/internal/ipc/wire"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
+	"github.com/AndreiD108/slack-cli/internal/sync/live"
 )
 
 // noSearch and noThreadsView make a leg find nothing, so a test isolates
@@ -77,18 +80,18 @@ func TestRepairRecoversChangesOlderThanTheGap(t *testing.T) {
 	e.srv.ServePersonal(e.ws)
 	e.openGap("C1", msgs[5], time.Now())
 	during := fmt.Sprintf("%d.000009", time.Now().Unix()-1)
-	e.ws.Edit("C1", msgs[0], "edited before the gap", during)
-	e.ws.Delete("C1", msgs[1])
-	e.ws.React("C1", msgs[2], "eyes", "U1")
+	e.ws.Edit("C1", msgs[4], "edited before the gap", during)
+	e.ws.Delete("C1", msgs[2])
+	e.ws.React("C1", msgs[3], "eyes", "U1")
 	e.ws.Delete("C1", replies[0])
 	r3 := e.ago(time.Hour-3*time.Minute, 3)
 	e.ws.Reply("C1", msgs[3], fakeslack.SimMessage{TS: r3, User: "U1", Text: "r3"})
 
 	e.liveRun()
 
-	assert.Equal(t, "edited before the gap", e.message("C1", msgs[0]).Text, "an edit older than the gap is re-read")
-	assert.True(t, e.message("C1", msgs[1]).Deleted, "a delete older than the gap is tombstoned")
-	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM reactions WHERE conversation_id = 'C1' AND ts = ?", msgs[2]), "a reaction older than the gap is stored")
+	assert.Equal(t, "edited before the gap", e.message("C1", msgs[4]).Text, "an edit older than the gap is re-read")
+	assert.True(t, e.message("C1", msgs[2]).Deleted, "a delete older than the gap is tombstoned")
+	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM reactions WHERE conversation_id = 'C1' AND ts = ?", msgs[3]), "a reaction older than the gap is stored")
 	assert.True(t, e.message("C1", replies[0]).Deleted, "a reply deleted under an old parent")
 	assert.Equal(t, "r3", e.message("C1", r3).Text, "a reply added under an old parent is fetched")
 	assert.Equal(t, 2, e.message("C1", msgs[3]).ReplyCount)
@@ -98,7 +101,8 @@ func TestRepairRecoversChangesOlderThanTheGap(t *testing.T) {
 	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM gaps WHERE scope = 'C1' AND repaired_at IS NOT NULL"))
 	cur := e.repairCursor("C1")
 	assert.True(t, cur.Done)
-	assert.Equal(t, slackTS(time.Unix(tsSeconds(cur.Top), 0).Add(-RepairWindow)), cur.Bottom, "five days back from the start")
+	assert.Equal(t, msgs[5], cur.Top, "up to where the reconciliation began")
+	assert.Equal(t, slackTS(repairWindow(time.Unix(tsSeconds(msgs[5]), 0))), cur.Bottom, "back to the window before the last message seen")
 	assert.Equal(t, coverage.Current, e.coverage("C1").State)
 	assert.Equal(t, 1, e.threadViews(), "the thread view leg ran once")
 	assert.Equal(t, 1, e.calls("search.messages"), "the search leg ran once")
@@ -284,9 +288,9 @@ func TestRepairSkipsALegSlackRefuses(t *testing.T) {
 	e.srv.Reply("search.messages", []byte(`{"ok":false,"error":"not_allowed_token_type"}`))
 	// The thread view is not served at all: unknown_method.
 	e.outageOn("C1", msgs[5], time.Now())
-	e.ws.Edit("C1", msgs[0], "edited", "1.1")
+	e.ws.Edit("C1", msgs[2], "edited", "1.1")
 	e.liveRun()
-	assert.Equal(t, "edited", e.message("C1", msgs[0]).Text, "the re-read runs alone")
+	assert.Equal(t, "edited", e.message("C1", msgs[2]).Text, "the re-read runs alone")
 	assert.Equal(t, 1, e.calls("search.messages"), "a refused leg is not retried")
 	assert.Equal(t, 1, e.threadViews())
 	_, owed := e.unrepaired()
@@ -369,4 +373,84 @@ func TestRepairRefetchesEveryThreadInTheWindow(t *testing.T) {
 	assert.Equal(t, "reply edited during the outage", e.message("C1", replies[0]).Text)
 	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM reactions WHERE conversation_id = 'C1' AND ts = ?", replies[1]))
 	assert.Equal(t, 2, e.message("C1", msgs[3]).ReplyCount)
+}
+
+func TestRepairWindowCountsWeekdaysOnly(t *testing.T) {
+	zone := time.FixedZone("EEST", 3*3600)
+	day := func(d, hour int) time.Time { return time.Date(2026, 10, d, hour, 0, 0, 0, zone) }
+	for _, tc := range []struct {
+		name       string
+		seen, want time.Time
+	}{
+		{"monday reaches back over the weekend", day(12, 15), day(8, 0)},
+		{"tuesday", day(13, 9), day(9, 0)},
+		{"wednesday", day(14, 23), day(12, 0)},
+		{"saturday", day(17, 12), day(15, 0)},
+		{"sunday", day(18, 12), day(15, 0)},
+		{"local day, not UTC", day(12, 1), day(8, 0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, repairWindow(tc.seen.UTC().In(zone)))
+		})
+	}
+}
+
+func TestOutageAnchorsOnTheFirstDisconnect(t *testing.T) {
+	e := newEnv(t)
+	first := time.Now().Add(-time.Hour)
+	e.outageOn("C1", "1700000100.000000", first)
+	e.outageOn("C2", "1700000200.000000", first)
+	e.outageOn("C1", "1700000300.000000", first.Add(time.Minute))
+	o, ok := e.unrepaired()
+	require.True(t, ok)
+	assert.Equal(t, "1700000200.000000", o.Seen, "the newest point seen before the first outage")
+	assert.Equal(t, "1700000100.000000", o.From)
+}
+
+// A reconciliation moves a quiet conversation's live checkpoint to its own
+// start, so the next outage's gap starts recent though nothing was posted.
+func TestRepairSkipsConversationsWithNothingStoredInTheWindow(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Kind: "channel", Member: true, Created: e.now.Add(-days(5)).Unix()})
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C2", Kind: "channel", Member: true, Created: e.now.Add(-days(30)).Unix()})
+	e.postSpread("C1", "U1", 3, days(1), time.Hour)
+	e.postSpread("C2", "U1", 3, days(20), days(10))
+	e.run(2)
+	e.noSearch()
+	e.noThreadsView()
+	disconnect := func() {
+		_, err := live.OpenDisconnectGaps(t.Context(), e.store, e.login.Scope())
+		require.NoError(t, err)
+	}
+	repaired := func(conv string) bool {
+		_, ok, err := e.store.Checkpoint(t.Context(), testTeam, conv, RepairCheckpoint)
+		require.NoError(t, err)
+		return ok
+	}
+
+	disconnect()
+	e.liveRun()
+	require.True(t, e.repairCursor("C1").Done)
+	assert.False(t, repaired("C2"), "nothing stored in the window")
+
+	disconnect()
+	gaps, err := coverage.OpenGaps(t.Context(), e.store.Reader(), testTeam)
+	require.NoError(t, err)
+	e.write(func(tx *store.TeamTx) error {
+		for conv, open := range gaps {
+			if err := coverage.Reconciled(tx.Context(), tx.SQL(), testTeam, conv, open[len(open)-1].ID, time.Now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	rows, err := coverage.List(t.Context(), e.store.Reader(), testTeam)
+	require.NoError(t, err)
+	p, err := repairProgress(t.Context(), e.store, testTeam, rows, authreg.History{}, time.Local)
+	require.NoError(t, err)
+	assert.Equal(t, wire.SyncProgress{Remaining: 1}, *p, "only the active conversation is owed a re-read")
+	e.liveRun()
+	assert.False(t, repaired("C2"), "its gap now starts at the last reconciliation, still nothing stored")
+	_, owed := e.unrepaired()
+	assert.False(t, owed)
 }

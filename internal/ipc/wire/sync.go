@@ -90,7 +90,8 @@ type SyncTiers struct {
 	Partial map[string]int `json:"partial,omitempty"`
 	// Repair: present while a feed outage is owed a repair pass (the
 	// reconciliation after it re-read only what was posted meanwhile): member
-	// conversations re-read 5 days back since it, and those still to re-read.
+	// conversations active in the 2 weekdays before it, re-read and still to
+	// re-read.
 	Repair *SyncProgress `json:"repair,omitempty"`
 	// Unjoined: public channels the login is not in, read last.
 	Unjoined SyncUnjoined `json:"unjoined"`

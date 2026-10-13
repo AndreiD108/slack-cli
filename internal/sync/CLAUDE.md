@@ -45,9 +45,9 @@ rates_test.go                 anchor, no ETA until done moves, cumulative rate, 
 reconcile.go                  reconcile unit: history from gap start (raised to the floor), writePage/absence tombstones, changed/target threads, Reconciled
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 rings_test.go                 scheduler rings: rotation a page at a time, next rank held, slow page skipped, backoff skip, snapshot
-repair.go                     repair unit (ClassRepair) after an outage: UnrepairedOutage, conversation queue + durable cursor, finish/extend, planRepair, progress
-repair_legs.go                legs: thread view and search raise threads (whole refetch), 5-day re-read page with per-page tombstones; refused legs skipped
-repair_test.go                older changes, owed repair, unjoined-gap gating, cursor resume, outage extension, refused legs
+repair.go                     repair unit after an outage: weekday window, active-conversation queue, durable cursor, extend, plan, progress
+repair_legs.go                legs: thread view, search raise threads; re-read page from reconcile start, tombstones; refused legs skipped
+repair_test.go                older changes, gap gating, resume, extension, refused legs, weekday window, quiet skip, anchor
 priority_test.go              paused schedulers process completions, resume planning and stop on cancellation
 purge.go                      age purge: PurgeCutoffs from History, ClampCursors raises history cursors to the cutoff
 purge_test.go                 recovery never below the floor, cursor clamp, cutoffs per kind, mid-hydration purge finishes at the cutoff
