@@ -11,7 +11,7 @@ fixture() {
 	cp "$ROOT/scripts/install/"*.sh "$package/scripts/install/"
 	cp -R "$UNITS" "$package/scripts/install/"
 	cp -R "$ROOT/skills/slack-cli" "$package/skills/"
-	cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$package/"
+	cp "$ROOT/LICENSE" "$package/"
 	printf 'Synthetic notice fixture\n' >"$package/LEGAL/LICENSE"
 	sed "s/@VERSION@/$version/" "$STUBS/fake-slack-cli" >"$package/slack-cli"
 	chmod +x "$package/slack-cli"

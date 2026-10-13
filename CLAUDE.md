@@ -108,7 +108,6 @@ test/                    live test lanes
     release.yml          on a v* tag: lint, unit and install tests, then four-target build and GitHub release
 LICENSE                  MIT
 README.md                public install, human login, validation matrix, release preparation
-THIRD_PARTY_NOTICES.md    browser dependency notices; complete release notices collected from vendor and Go
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports
 Makefile                 build (ldflags version), test lanes, lint, fmt, vet
 tools.go                 build-tag import pins for vendored deps

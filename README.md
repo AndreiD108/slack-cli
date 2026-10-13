@@ -92,4 +92,4 @@ This keeps your archive, logins, and settings; add `--purge` to delete them too.
 
 ## License
 
-MIT. Dependency notices are in `THIRD_PARTY_NOTICES.md`.
+MIT.
