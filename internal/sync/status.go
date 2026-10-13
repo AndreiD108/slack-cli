@@ -189,7 +189,7 @@ func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, h authreg.History, resca
 		return
 	}
 	countHistory(&u.History, &r.Row, !coverage.HistoryPending(&r.Row, false, effectiveFloor(h, store.KindChannel, false)))
-	if at := r.LastRescanAt; !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
+	if at := r.LastRescanAt; !r.Archived && !at.IsZero() && (rescanned.IsZero() || at.Before(*rescanned)) {
 		*rescanned = at
 	}
 }

@@ -50,6 +50,19 @@ func TestTiersCountHydrationAsTheFirstSegmentDone(t *testing.T) {
 	assert.Equal(t, wire.SyncProgress{Remaining: 1}, got.Segments[1].SyncProgress)
 }
 
+func TestTiersOldestRescanSkipsArchivedChannels(t *testing.T) {
+	now := time.Unix(1700000300, 0)
+	read := func(ago time.Duration, archived bool) coverage.Listed {
+		return coverage.Listed{
+			Row:  coverage.Row{State: coverage.Stale, HistoryExhausted: true, LastRescanAt: now.Add(-ago)},
+			Kind: "channel", Archived: archived,
+		}
+	}
+	got, _ := tiers([]coverage.Listed{read(3*day, true), read(2*time.Hour, false), read(time.Hour, false)}, authreg.History{}, now)
+	assert.Equal(t, now.Add(-2*time.Hour).UTC().Format(time.RFC3339), got.Unjoined.OldestRescanAt,
+		"an archived channel is never rescanned, so it never makes a rescan due")
+}
+
 func TestTiersJudgeCappedRowsAgainstTheCurrentFloor(t *testing.T) {
 	const (
 		older = "1690000000.000000"

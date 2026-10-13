@@ -115,8 +115,9 @@ type SyncUnjoined struct {
 	NotMember int `json:"not_member"`
 	// RescanEvery is how often each channel's new messages are read, e.g. "24h".
 	RescanEvery string `json:"rescan_every"`
-	// OldestRescanAt is the earliest time any readable channel's newest
-	// messages were last read (RFC 3339); none when no channel was read yet.
+	// OldestRescanAt is the earliest time any readable unarchived channel's
+	// newest messages were last read (RFC 3339); none when no such channel
+	// was read yet. Archived channels are read once, never rescanned.
 	OldestRescanAt string `json:"oldest_rescan_at,omitempty"`
 }
 

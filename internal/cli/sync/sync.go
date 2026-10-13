@@ -188,9 +188,9 @@ func newStatusCmd(deps Deps) *cobra.Command {
               unjoined covers public channels the login is not in: history
               done/remaining, not_member (Slack refuses their history to a
               non-member; name, topic, and purpose only), rescan_every, and
-              oldest_rescan_at (every channel's newest messages were read at
-              or after it; change the period with sync enable
-              --unjoined-rescan)
+              oldest_rescan_at (every unarchived channel's newest messages
+              were read at or after it; archived channels are read once;
+              change the period with sync enable --unjoined-rescan)
               every done/remaining pair also carries rate_per_hour and
               eta_seconds once one conversation finished since the daemon
               started, until none remains

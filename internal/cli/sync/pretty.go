@@ -60,6 +60,8 @@ func prettyLogin(b *strings.Builder, l wire.SyncLogin, now time.Time) {
 		note := ""
 		if i == len(t.Segments)-1 {
 			note = frozen(t.Partial)
+		} else if next := t.Segments[i+1]; s.Done == next.Done && s.Remaining == next.Remaining {
+			continue
 		}
 		row(b, segmentLabel(s.UntilDays), tier(s.SyncProgress, note))
 	}

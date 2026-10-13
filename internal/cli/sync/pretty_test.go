@@ -45,8 +45,13 @@ func TestRenderPretty(t *testing.T) {
 		{
 			Login: "quiet", State: wire.SyncIdle,
 			Tiers: wire.SyncTiers{
-				Segments: []wire.SyncSegment{{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 12}}, {UntilDays: 0, SyncProgress: wire.SyncProgress{Done: 12, Exhausted: 12}}},
-				Partial:  map[string]int{"plan_limit": 2, "left_private": 1},
+				Segments: []wire.SyncSegment{
+					{UntilDays: 7, SyncProgress: wire.SyncProgress{Done: 12}},
+					{UntilDays: 30, SyncProgress: wire.SyncProgress{Done: 12}},
+					{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 10, Remaining: 2}},
+					{UntilDays: 0, SyncProgress: wire.SyncProgress{Done: 10, Exhausted: 7, Capped: 3, Remaining: 2}},
+				},
+				Partial: map[string]int{"plan_limit": 2, "left_private": 1},
 				Unjoined: wire.SyncUnjoined{
 					History: wire.SyncProgress{Done: 30}, RescanEvery: "24h", OldestRescanAt: "2026-10-09T11:40:00Z",
 				},
@@ -81,8 +86,8 @@ acme  syncing, phase repair, feed live since 11:05, reconciling 4
   messages  52000, ~0/min
 
 quiet  idle, feed down since 11:59
-  7d        12 done
-  all       12 done (3 frozen: 1 left_private, 2 plan_limit)
+  30d       12 done
+  all       10 done (3 at floor; 3 frozen: 1 left_private, 2 plan_limit), 2 left
   unjoined  30 done, next rescan in 2h40m
   messages  900 (oldest 2025-08-10)
 
