@@ -92,6 +92,8 @@ health_test.go                health document over a fake socket; absent daemon 
 help.go                       help rendering with terminal escapes stripped
 help_audit_test.go            every command's help is inert; output mode, Human only under auth, consent flag audit
 paths.go                      hidden `paths` document: socket, data, config dirs for scripts
+update.go                     `update`: run the installer kept beside the binary; refuses source and uninstalled copies
+update_test.go                fake installer layouts: linked binary, already latest, source refusal, installer error
 vacuum.go                     hidden `vacuum` document: archive rebuild with the daemon stopped (store.Vacuum); refusals by class
 vacuum_test.go                not_found without an archive, daemon-class while locked, document shape, --consent-code refused
 paths_test.go                 paths document and resolution failure

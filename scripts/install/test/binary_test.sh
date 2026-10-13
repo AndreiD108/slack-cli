@@ -43,6 +43,7 @@ binary_upgrade() {
 	[ "$CODE" = 0 ] || fail_case "exit $CODE: $ERR"
 	local lib="$T/home/.local/lib/slack-cli" skill="$T/home/.claude/skills/slack-cli"
 	assert_file "$lib/assets/LICENSE"
+	[ "$(cat "$lib/assets/VERSION")" = v1.2.3 ] || fail_case "release version not kept in assets"
 	assert_file "$lib/assets/LEGAL/LICENSE"
 	assert_no_file "$skill"
 	assert_not_contains "$(calls)" 'go '

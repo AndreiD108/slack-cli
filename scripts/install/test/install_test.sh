@@ -142,6 +142,7 @@ test_linux_install_upgrade_uninstall() {
 	assert_contains "$(cat "$unit")" "ExecStart=\"$h/.local/lib/slack-cli/slack-cli\" daemon"
 	assert_contains "$(cat "$unit")" "EnvironmentFile=-$h/.config/slack-cli/daemon.env"
 	[ "$(readlink "$h/.local/bin/slack-cli")" = "$h/.local/lib/slack-cli/slack-cli" ] || fail_case "link not to the lib binary"
+	assert_no_file "$h/.local/lib/slack-cli/assets/VERSION"
 	[ "$(stat -c %a "$h/.config/slack-cli/daemon.env")" = 600 ] || fail_case "daemon.env not 0600"
 	[ "$(stat -c %a "$h/.config/slack-cli")" = 700 ] || fail_case "config dir not 0700"
 	assert_contains "$(calls)" 'systemctl --user daemon-reload'

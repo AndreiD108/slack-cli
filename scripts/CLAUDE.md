@@ -15,7 +15,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 install/                standalone verified download or explicit source build; shared service lifecycle
   install.sh            argument parsing, repository/version resolution, checksum gate, helper loading
   run.sh                paths, binary, user service, health/version checks, upgrade, uninstall and purge
-  assets.sh             stable helper/notice/skill assets, opt-in skill ownership and owned-only unlink
+  assets.sh             stable helper/notice/skill assets, release VERSION (absent for source installs), opt-in skill ownership and owned-only unlink
   common.sh             platform/WSL detection, service rendering, paths document parsing
   units/                systemd and launchd templates
     slack-cli.service.tmpl              systemd user service, pinned paths and optional daemon.env

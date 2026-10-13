@@ -75,12 +75,14 @@ for its exact signature.
 
 ## Upgrade or remove
 
-Rerun the downloaded installer to upgrade, or use the retained installed copy:
+Upgrade to the latest release, or remove the installation:
 
 ```sh
-bash ~/.local/lib/slack-cli/assets/scripts/install/install.sh
+slack-cli update
 bash ~/.local/lib/slack-cli/assets/scripts/install/install.sh --uninstall
 ```
+
+Updates never run on their own.
 
 Uninstall keeps the archive, login registry, settings, and installer assets.
 To delete them too, run the same command with `--uninstall --purge`. A later

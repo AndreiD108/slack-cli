@@ -283,7 +283,11 @@ summary() {
 	log "  - optional semantic search: set the vector settings in $ENV_FILE, then: $(restart_command)"
 	log "  - when the log says a migration freed space, return it with the daemon stopped (needs free space of the archive's size):"
 	log "      $(stop_command) && slack-cli vacuum && $(start_command)"
-	log "  - upgrade: bash $LIB_DIR/assets/scripts/install/install.sh; remove: bash $LIB_DIR/assets/scripts/install/install.sh --uninstall"
+	if [ "$SOURCE" = 1 ]; then
+		log "  - upgrade: bash scripts/install/install.sh --source in the checkout; remove: bash $LIB_DIR/assets/scripts/install/install.sh --uninstall"
+	else
+		log "  - upgrade: slack-cli update; remove: bash $LIB_DIR/assets/scripts/install/install.sh --uninstall"
+	fi
 	if [ "$PLATFORM" = darwin ]; then
 		warn "the macOS install path is untested on a real Mac; report anything above that failed"
 	fi

@@ -26,7 +26,7 @@ preflight_assets() {
 	if [ "$SOURCE" = 1 ]; then
 		bash "$REPO_ROOT/scripts/release/notices.sh" "$STAGED_ASSETS/LEGAL"
 	else
-		cp -R "$ASSET_ROOT/LEGAL" "$STAGED_ASSETS/"
+		cp -R "$ASSET_ROOT/LEGAL" "$ASSET_ROOT/VERSION" "$STAGED_ASSETS/"
 	fi
 	printf 'slack-cli installer assets
 ' >"$STAGED_ASSETS/.managed"

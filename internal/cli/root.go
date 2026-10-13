@@ -112,6 +112,7 @@ func NewRoot(opts Options) *cobra.Command {
 
 	root.AddCommand(
 		newVersionCmd(opts.Version),
+		newUpdateCmd(opts.Version),
 		newDaemonCmd(opts.Deps),
 		newPathsCmd(opts.Deps),
 		newHealthCmd(opts.Deps),
