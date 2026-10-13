@@ -102,8 +102,8 @@ skills/                  agent-facing companion skills, installed by symlink int
 test/                    live test lanes
   smoke/                 smoke harness and lanes against SmokeWorkspace — see test/smoke/CLAUDE.md
 .github/                 repository automation
-  workflows/             manually triggered artifact preparation
-    release-candidates.yml  four-target build and workflow artifact upload; no release publication
+  workflows/             tag-triggered release
+    release.yml          on a v* tag: lint, unit and install tests, then four-target build and GitHub release
 LICENSE                  MIT
 README.md                public install, human login, validation matrix, release preparation
 THIRD_PARTY_NOTICES.md    browser dependency notices; complete release notices collected from vendor and Go

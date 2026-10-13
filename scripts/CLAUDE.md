@@ -34,7 +34,7 @@ install/                standalone verified download or explicit source build; s
       loginctl          Linger=no
       systemctl         fake restart/health/stop states and failures
       uname             selected OS and architecture
-release/                offline candidate builds; no publication
+release/                offline candidate builds; published by the tag-triggered workflow
   build.sh              four vendored targets, versioned archives, standalone installer and checksums
   notices.sh            all vendor legal files plus Go runtime notices, inventory and hashes
 ```
@@ -47,4 +47,4 @@ release/                offline candidate builds; no publication
 - Non-purge uninstall retains installer assets and paths.json so later purge needs neither Go nor a download.
 - Skill opt-in survives upgrades. A link is owned only when its recorded path and current target both match.
 - Release builds collect all vendored legal metadata, including nested notices; this is a conservative superset, not a linked-module claim.
-- Release workflow and scripts prepare artifacts only. Publishing, tags, and remotes require separate authorization.
+- Scripts prepare artifacts only; `.github/workflows/release.yml` publishes them when a `v*` tag is pushed. Tags and remotes require separate authorization.

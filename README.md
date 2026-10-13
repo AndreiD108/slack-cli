@@ -111,12 +111,12 @@ menu, session renewal, and temporary-file cleanup passed on Chrome 152/Linux/Way
 Other managed SSO/MFA remains unverified. The complete live smoke suite passed,
 including draft scheduling with the daemon stopped, inbox delivery, and vector search.
 
-## Release preparation
+## Releases
 
-`bash scripts/release/build.sh v1.2.3 <new-output-directory>` creates all four
-archives, `VERSION`, standalone `install.sh`, and `SHA256SUMS`. The manual GitHub
-Actions workflow stores the same files as workflow artifacts. Neither path
-creates a tag or publishes a release.
+Pushing a `v*` tag runs lint, unit, and installer tests, then publishes a GitHub
+release with all four archives, `VERSION`, standalone `install.sh`, and
+`SHA256SUMS`, built by `scripts/release/build.sh`. A tag with a `-` suffix is
+published as a prerelease.
 
 Archives include service assets, the companion skill, and a conservative bundle
 of vendored dependency and Go runtime notices. `THIRD_PARTY_NOTICES.md` and those
