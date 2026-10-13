@@ -47,4 +47,4 @@ release/                offline candidate builds; no publication
 - Non-purge uninstall retains installer assets and paths.json so later purge needs neither Go nor a download.
 - Skill opt-in survives upgrades. A link is owned only when its recorded path and current target both match.
 - Release builds collect all vendored legal metadata, including nested notices; this is a conservative superset, not a linked-module claim.
-- Release workflow and scripts prepare artifacts only. Publishing, tags, remotes, and a project license require separate authorization.
+- Release workflow and scripts prepare artifacts only. Publishing, tags, and remotes require separate authorization.

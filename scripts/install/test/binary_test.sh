@@ -11,7 +11,7 @@ fixture() {
 	cp "$ROOT/scripts/install/"*.sh "$package/scripts/install/"
 	cp -R "$UNITS" "$package/scripts/install/"
 	cp -R "$ROOT/skills/slack-cli" "$package/skills/"
-	cp "$ROOT/THIRD_PARTY_NOTICES.md" "$package/"
+	cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$package/"
 	printf 'Synthetic notice fixture\n' >"$package/LEGAL/LICENSE"
 	sed "s/@VERSION@/$version/" "$STUBS/fake-slack-cli" >"$package/slack-cli"
 	chmod +x "$package/slack-cli"
@@ -42,6 +42,7 @@ binary_upgrade() {
 	RUN_CWD="$T/empty" run_script
 	[ "$CODE" = 0 ] || fail_case "exit $CODE: $ERR"
 	local lib="$T/home/.local/lib/slack-cli" skill="$T/home/.claude/skills/slack-cli"
+	assert_file "$lib/assets/LICENSE"
 	assert_file "$lib/assets/LEGAL/LICENSE"
 	assert_no_file "$skill"
 	assert_not_contains "$(calls)" 'go '

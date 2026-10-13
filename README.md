@@ -120,4 +120,4 @@ creates a tag or publishes a release.
 
 Archives include service assets, the companion skill, and a conservative bundle
 of vendored dependency and Go runtime notices. `THIRD_PARTY_NOTICES.md` and those
-notices do not grant a project license. No project license has been selected.
+notices cover dependencies; the project itself is MIT-licensed (`LICENSE`).

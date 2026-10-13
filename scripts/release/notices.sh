@@ -24,6 +24,6 @@ mkdir -p "$OUT/go"
 cp "$GOROOT/LICENSE" "$GOROOT/PATENTS" "$OUT/go/"
 collect "$GOROOT/src/vendor" go/src/vendor
 collect "$GOROOT/src/crypto/internal/boring" go/src/crypto/internal/boring
-printf 'Conservative notice bundle: all vendored modules, not only linked packages.\nNo project license is granted by these third-party notices.\n' >"$OUT/README.txt"
+printf 'Conservative notice bundle: all vendored modules, not only linked packages.\nThe project license is LICENSE beside this directory.\n' >"$OUT/README.txt"
 if command -v sha256sum >/dev/null; then HASH=(sha256sum); else HASH=(shasum -a 256); fi
 (cd "$OUT"; find . -type f ! -name SHA256SUMS | LC_ALL=C sort | while IFS= read -r p; do "${HASH[@]}" "$p"; done) >"$OUT/SHA256SUMS"

@@ -104,6 +104,7 @@ test/                    live test lanes
 .github/                 repository automation
   workflows/             manually triggered artifact preparation
     release-candidates.yml  four-target build and workflow artifact upload; no release publication
+LICENSE                  MIT
 README.md                public install, human login, validation matrix, release preparation
 THIRD_PARTY_NOTICES.md    browser dependency notices; complete release notices collected from vendor and Go
 .golangci.yaml           golangci-lint v2: explicit linter set, gofumpt + goimports

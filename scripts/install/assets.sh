@@ -22,7 +22,7 @@ preflight_assets() {
 	cp "$ASSET_ROOT/scripts/install/"*.sh "$STAGED_ASSETS/scripts/install/"
 	cp -R "$ASSET_ROOT/scripts/install/units" "$STAGED_ASSETS/scripts/install/"
 	cp -R "$ASSET_ROOT/skills/slack-cli" "$STAGED_ASSETS/skills/"
-	cp "$ASSET_ROOT/THIRD_PARTY_NOTICES.md" "$STAGED_ASSETS/"
+	cp "$ASSET_ROOT/LICENSE" "$ASSET_ROOT/THIRD_PARTY_NOTICES.md" "$STAGED_ASSETS/"
 	if [ "$SOURCE" = 1 ]; then
 		bash "$REPO_ROOT/scripts/release/notices.sh" "$STAGED_ASSETS/LEGAL"
 	else
