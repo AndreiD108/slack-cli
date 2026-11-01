@@ -134,8 +134,8 @@ func TestTerminalRefusesNonTerminal(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "stdin")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.Close() })
-	_, err = cliauth.NewTerminal(f, os.Stderr)
+	_, err = cliauth.NewTerminal("slack-cli auth reset-consent", f, os.Stderr)
 	require.Error(t, err)
 	assert.Equal(t, "usage", string(failure.From(err).Class))
-	assert.Contains(t, failure.From(err).NextStep, "agents cannot log in")
+	assert.Contains(t, failure.From(err).NextStep, "run `slack-cli auth reset-consent` in their own terminal")
 }

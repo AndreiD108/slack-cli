@@ -20,12 +20,13 @@ type terminal struct {
 	out io.Writer
 }
 
-// NewTerminal returns the human's terminal on in, writing prompts to out. It
-// fails as usage when in is not a terminal: an agent is running the command.
-func NewTerminal(in *os.File, out io.Writer) (ceremony.Prompter, error) {
+// NewTerminal returns the human's terminal on in, writing prompts to out, for the
+// command named by path ("slack-cli auth login <workspace>"). It fails as usage when
+// in is not a terminal: an agent is running the command.
+func NewTerminal(path string, in *os.File, out io.Writer) (ceremony.Prompter, error) {
 	if !term.IsTerminal(int(in.Fd())) {
-		return nil, failure.New(failure.Usage, "slack-cli auth login reads secrets from a terminal; stdin is not one",
-			"ask the human to run `slack-cli auth login <workspace>` in their own terminal; agents cannot log in")
+		return nil, failure.New(failure.Usage, path+" reads secrets from a terminal; stdin is not one",
+			"ask the human to run `"+path+"` in their own terminal; agents cannot")
 	}
 	return &terminal{in: in, out: out}, nil
 }

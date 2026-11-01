@@ -82,7 +82,12 @@ func TestSmokeRoutesOnlyUnderSmokeRoot(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- Run(ctx, quietOptions()) }()
-			t.Cleanup(func() { cancel(); <-done })
+			t.Cleanup(func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Log("daemon stopped:", err)
+				}
+			})
 			require.Eventually(t, func() bool { _, err := os.Stat(path); return err == nil }, 5*time.Second, 10*time.Millisecond)
 
 			err := client.New(path).Do(t.Context(), client.Call{Method: http.MethodPost, Path: wire.PathSmokeFeedDrop}, nil)

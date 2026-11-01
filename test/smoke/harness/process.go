@@ -190,7 +190,7 @@ func (d *daemonProc) stop() error {
 		return nil
 	case <-time.After(10 * time.Second):
 		_ = d.cmd.Process.Kill()
-		<-d.done
-		return errors.New("daemon ignored SIGTERM for 10s and was killed")
+		exit := <-d.done
+		return fmt.Errorf("daemon ignored SIGTERM for 10s and was killed: %w", exit)
 	}
 }

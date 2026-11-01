@@ -323,7 +323,7 @@ func TestSchedulerDropsUnitGoneFromPlan(t *testing.T) {
 	close(release)
 	time.Sleep(50 * time.Millisecond)
 	cancel()
-	<-done
+	require.ErrorIs(t, <-done, context.Canceled)
 	assert.Equal(t, int32(1), u.taken.Load(), "a dropped unit finishes its step and never steps again")
 }
 

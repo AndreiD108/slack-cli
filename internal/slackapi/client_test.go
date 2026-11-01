@@ -181,10 +181,11 @@ func TestPagesStopOnRepeatedCursor(t *testing.T) {
 
 func TestPagesStopWhenConsumerBreaks(t *testing.T) {
 	fetches := 0
-	for range Pages(t.Context(), "", func(context.Context, string) (int, string, error) {
+	for _, err := range Pages(t.Context(), "", func(context.Context, string) (int, string, error) {
 		fetches++
 		return fetches, "next" + strings.Repeat("x", fetches), nil
 	}) {
+		require.NoError(t, err)
 		break
 	}
 	assert.Equal(t, 1, fetches)

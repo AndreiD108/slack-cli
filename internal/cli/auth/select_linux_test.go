@@ -31,7 +31,7 @@ func TestSelectKeysAndTerminalRestoration(t *testing.T) {
 			require.NoError(t, unix.IoctlSetWinsize(int(tty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 24, Col: 100}))
 			saved, err := unix.IoctlGetTermios(int(tty.Fd()), unix.TCGETS)
 			require.NoError(t, err)
-			p, err := cliauth.NewTerminal(tty, tty)
+			p, err := cliauth.NewTerminal("slack-cli auth login acme", tty, tty)
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -64,7 +64,7 @@ func TestSelectKeysAndTerminalRestoration(t *testing.T) {
 func TestSelectContextCancellationRestoresTerminal(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	_, tty := openPTY(t)
-	p, err := cliauth.NewTerminal(tty, tty)
+	p, err := cliauth.NewTerminal("slack-cli auth login acme", tty, tty)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
@@ -76,7 +76,7 @@ func TestSelectContextCancellationRestoresTerminal(t *testing.T) {
 func TestSelectRefusesRedirectedOutputWithoutTerminalEscapes(t *testing.T) {
 	_, tty := openPTY(t)
 	var out bytes.Buffer
-	p, err := cliauth.NewTerminal(tty, &out)
+	p, err := cliauth.NewTerminal("slack-cli auth login acme", tty, &out)
 	require.NoError(t, err)
 	_, err = p.Select(t.Context(), "Sign in", "", []string{"Browser", "Cookie"})
 	require.Error(t, err)

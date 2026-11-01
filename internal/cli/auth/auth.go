@@ -22,7 +22,7 @@ type Deps struct {
 	Registry func() (*authreg.Manager, error)
 	Daemon   func() (*client.Client, error)
 	// Terminal returns the human's terminal, or a usage failure when there is none.
-	Terminal func() (ceremony.Prompter, error)
+	Terminal func(path string) (ceremony.Prompter, error)
 	// SlackClient builds the ceremony's Slack client.
 	SlackClient func(slackapi.Options) *slackapi.Client
 }

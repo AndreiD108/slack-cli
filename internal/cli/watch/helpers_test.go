@@ -23,7 +23,8 @@ type testMachine struct{}
 
 var machineID = authreg.MachineID{Source: "linux-machine-id", Value: "cli-watch-test"}
 
-func (testMachine) Preferred(context.Context) (authreg.MachineID, error)      { return machineID, nil }
+func (testMachine) Preferred(context.Context) (authreg.MachineID, error) { return machineID, nil }
+
 func (testMachine) Pinned(context.Context, string) (authreg.MachineID, error) { return machineID, nil }
 
 // env is one CLI process environment over a temp configuration root.
@@ -54,7 +55,7 @@ func (e *env) deps() cli.Dependencies {
 		Getenv:    func(string) string { return "" },
 		Registry:  func() (*authreg.Manager, error) { return e.manager, nil },
 		Daemon:    func() (*client.Client, error) { return client.New(e.paths.Socket), nil },
-		Terminal: func() (ceremony.Prompter, error) {
+		Terminal: func(string) (ceremony.Prompter, error) {
 			return nil, failure.New(failure.Usage, "no terminal in tests", "use a preset")
 		},
 		SlackClient: func(slackapi.Options) *slackapi.Client {

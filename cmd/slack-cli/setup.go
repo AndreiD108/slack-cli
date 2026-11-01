@@ -42,8 +42,8 @@ func newDependencies(version string) cli.Dependencies {
 			}
 			return client.New(paths.Socket), nil
 		},
-		Terminal: func() (ceremony.Prompter, error) {
-			return auth.NewTerminal(os.Stdin, os.Stderr)
+		Terminal: func(path string) (ceremony.Prompter, error) {
+			return auth.NewTerminal(path, os.Stdin, os.Stderr)
 		},
 		SlackClient: slackapi.New,
 	}

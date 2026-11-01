@@ -240,6 +240,7 @@ func TestUnreadableRegistryReachesCommands(t *testing.T) {
 type wrongMachine struct{}
 
 func (wrongMachine) Preferred(context.Context) (auth.MachineID, error) { return auth.MachineID{}, nil }
+
 func (wrongMachine) Pinned(context.Context, string) (auth.MachineID, error) {
 	return auth.MachineID{Source: machineID.Source, Value: "other"}, nil
 }

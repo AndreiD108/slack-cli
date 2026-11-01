@@ -16,7 +16,7 @@ func newResetConsentCmd(deps Deps) *cobra.Command {
 		Args: cobra.NoArgs,
 	}
 	command.Human(cmd, func(cmd *cobra.Command, _ []string) error {
-		p, err := deps.Terminal()
+		p, err := deps.Terminal(cmd.CommandPath())
 		if err != nil {
 			return err
 		}

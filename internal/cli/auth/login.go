@@ -86,7 +86,7 @@ func newLoginCmd(deps Deps) *cobra.Command {
 		}
 		if opts.Preset == nil {
 			opts.Browser = func(ctx context.Context, host string) (string, error) { return browser.Capture(ctx, host, executable) }
-			if opts.Prompt, err = deps.Terminal(); err != nil {
+			if opts.Prompt, err = deps.Terminal(cmd.CommandPath() + " " + host); err != nil {
 				return err
 			}
 		}

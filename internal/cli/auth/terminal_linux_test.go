@@ -41,7 +41,7 @@ func echoOn(t *testing.T, tty *os.File) bool {
 
 func TestSecretReadsLineAndRestoresEcho(t *testing.T) {
 	controller, tty := openPTY(t)
-	p, err := cliauth.NewTerminal(tty, io.Discard)
+	p, err := cliauth.NewTerminal("slack-cli auth login acme", tty, io.Discard)
 	require.NoError(t, err)
 	require.True(t, echoOn(t, tty))
 
@@ -57,7 +57,7 @@ func TestSecretReadsLineAndRestoresEcho(t *testing.T) {
 
 func TestSecretCancelRestoresEcho(t *testing.T) {
 	_, tty := openPTY(t)
-	p, err := cliauth.NewTerminal(tty, io.Discard)
+	p, err := cliauth.NewTerminal("slack-cli auth login acme", tty, io.Discard)
 	require.NoError(t, err)
 
 	canceled, cancel := context.WithCancel(t.Context())

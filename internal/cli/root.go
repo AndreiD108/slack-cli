@@ -44,7 +44,7 @@ type Dependencies struct {
 	// Daemon returns a client for the daemon socket.
 	Daemon func() (*client.Client, error)
 	// Terminal returns the human's terminal, or a usage failure when there is none.
-	Terminal func() (ceremony.Prompter, error)
+	Terminal func(path string) (ceremony.Prompter, error)
 	// SlackClient builds a Slack client for the login ceremony.
 	SlackClient func(slackapi.Options) *slackapi.Client
 }
