@@ -29,7 +29,8 @@ func TestFeedOutageIsRepaired(t *testing.T) {
 	e.srv.ServePersonal(e.ws)
 	e.ws.AddUser("U2")
 	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Name: "general", Kind: "channel", Member: true, Created: e.now.Add(-days(40)).Unix()})
-	msgs := e.postSpread("C1", "U2", 10, days(4), time.Hour)
+	// 36 h stays inside the 2-weekday re-read window on any weekday.
+	msgs := e.postSpread("C1", "U2", 10, 36*time.Hour, time.Hour)
 	followed := e.ago(days(20), 1) // older than the re-read window, inside the thread age
 	e.ws.Post("C1", fakeslack.SimMessage{TS: followed, User: "U2", Text: "followed parent"})
 	r1 := e.ago(days(19), 2)
