@@ -185,6 +185,10 @@ func unjoined(u *wire.SyncUnjoined, r *coverage.Listed, h authreg.History, resca
 		u.NotMember++
 		return
 	}
+	if r.State == coverage.Partial && r.Reason == coverage.ReasonNotFound {
+		u.NotFound++
+		return
+	}
 	if h.UnjoinedOff() {
 		return
 	}

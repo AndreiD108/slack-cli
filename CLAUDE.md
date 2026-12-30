@@ -54,7 +54,7 @@ internal/                application packages
     consent.go           Verifier interface, X-Consent-Code, Require middleware (before body read)
     consent_test.go      missing, wrong, verified code
   coverage/              coverage and gaps tables: states, membership transitions, gap open/close (caller's tx)
-    coverage.go          State, Row (HistoryExhausted, HistoryCapped), Ensure, OnMembership (hydrating / stale / partial), Get, Rows
+    coverage.go          State, Row (HistoryExhausted, HistoryCapped, Unreadable), Ensure, OnMembership, Found (lift not_found), Get, Rows
     coverage_test.go     missing row, gap close keeps the first close time
     gaps.go              gap reasons; OpenGap, CloseGap, OpenGaps, GapFence, Reconciled, UnrepairedOutage (+Seen), UnrepairedFrom, Repaired
     list.go              List: coverage rows with kind, joined, archived, created, newest stored ts, last rescan, last step

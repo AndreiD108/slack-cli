@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/AndreiD108/slack-cli/internal/coverage"
 	"github.com/AndreiD108/slack-cli/internal/slackapi"
 	"github.com/AndreiD108/slack-cli/internal/store"
 )
@@ -34,7 +35,7 @@ func (h *history) threadPage(ctx context.Context) error {
 			})
 		case serr.Code == codeNotInChannel && !h.joined:
 			h.thread = nil
-			return h.freezeNotMember(ctx)
+			return h.freeze(ctx, coverage.ReasonNotMember)
 		}
 	}
 	if err != nil {

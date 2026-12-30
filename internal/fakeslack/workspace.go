@@ -238,6 +238,13 @@ func (w *Workspace) SetMembersOnly(conv string, only bool) {
 	w.conv(conv).MembersOnly = only
 }
 
+// RemoveConversation deletes a conversation: Slack no longer lists or finds it.
+func (w *Workspace) RemoveConversation(conv string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.convs = slices.DeleteFunc(w.convs, func(c *simConv) bool { return c.ID == conv })
+}
+
 func (w *Workspace) conv(id string) *simConv {
 	for _, c := range w.convs {
 		if c.ID == id {

@@ -45,6 +45,13 @@ func (l *listing) step(ctx context.Context, c *crawl) (bool, error) {
 			if err := tx.UpsertConversation(conv); err != nil {
 				return err
 			}
+			found, err := coverage.Found(ctx, tx.SQL(), tx.Team(), conv.ID, tx.Now())
+			if err != nil {
+				return err
+			}
+			if found {
+				tx.MarkCoverage()
+			}
 			if conv.Kind == store.KindDM && conv.DMUserID != "" {
 				if err := tx.SetMembers(conv.ID, dmMembers(self, conv.DMUserID)); err != nil {
 					return err

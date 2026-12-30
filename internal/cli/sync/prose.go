@@ -58,8 +58,11 @@ func writeLogin(b *strings.Builder, l wire.SyncLogin) {
 		fmt.Fprintf(b, "Repair after a feed outage: %d of %d conversations re-read.\n", r.Done, r.Done+r.Remaining)
 	}
 	u := t.Unjoined
-	fmt.Fprintf(b, "Unjoined public channels: %s, %d not readable as a non-member; rescanned every %s",
-		progress(u.History), u.NotMember, u.RescanEvery)
+	fmt.Fprintf(b, "Unjoined public channels: %s, %d not readable as a non-member", progress(u.History), u.NotMember)
+	if u.NotFound > 0 {
+		fmt.Fprintf(b, ", %d no longer on Slack", u.NotFound)
+	}
+	fmt.Fprintf(b, "; rescanned every %s", u.RescanEvery)
 	if u.OldestRescanAt != "" {
 		fmt.Fprintf(b, ", oldest rescan %s", u.OldestRescanAt)
 	}

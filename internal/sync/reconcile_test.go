@@ -366,6 +366,23 @@ func TestFetchCheckpointsOnlyProvenReplies(t *testing.T) {
 	assert.Equal(t, msgs[3], targets[0].TS)
 }
 
+func TestReconcileFreezesAConversationSlackNoLongerHas(t *testing.T) {
+	e, msgs, _ := hydrated(t)
+	e.openGap("C1", msgs[4], time.Now())
+	stored := e.messages("C1")
+	e.ws.RemoveConversation("C1")
+	c := e.crawl(1)
+	steps(t, &reconcile{c: c, conversation: "C1"})
+
+	row := e.coverage("C1")
+	assert.Equal(t, coverage.Partial, row.State)
+	assert.Equal(t, coverage.ReasonNotFound, row.Reason)
+	assert.Equal(t, stored, e.messages("C1"), "stored history stays")
+	rows := []coverage.Listed{{Row: row, Joined: true}}
+	assert.Empty(t, c.planReconcile(rows, map[string][]coverage.KnownGap{"C1": e.openGaps("C1")}, nil),
+		"its open gap plans no reconcile")
+}
+
 func TestMembershipFlipDropsRun(t *testing.T) {
 	e, msgs, _ := hydrated(t)
 	e.openGap("C1", msgs[4], time.Now())

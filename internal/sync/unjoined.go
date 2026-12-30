@@ -67,16 +67,9 @@ func (h *history) unjoinedStep(ctx context.Context, conv store.Conversation, row
 func (h *history) unjoinedPage(ctx context.Context, cur cursor, p slackapi.HistoryParams) error {
 	err := h.page(ctx, cur, p)
 	if serr, ok := errors.AsType[*slackapi.SlackError](err); ok && serr.Code == codeNotInChannel {
-		return h.freezeNotMember(ctx)
+		return h.freeze(ctx, coverage.ReasonNotMember)
 	}
 	return err
-}
-
-func (h *history) freezeNotMember(ctx context.Context) error {
-	return h.commit(ctx, nil, func(tx *store.TeamTx) error {
-		tx.MarkCoverage()
-		return coverage.Freeze(ctx, tx.SQL(), tx.Team(), h.conversation, coverage.ReasonNotMember, tx.Now())
-	})
 }
 
 // rescanDue returns when an unjoined channel last read at last is due again,

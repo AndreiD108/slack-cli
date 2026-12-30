@@ -28,6 +28,7 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 		row("channel", true, coverage.Partial, true, "1700000200.000000", coverage.ReasonPlanLimit),
 		row("channel", false, coverage.Stale, false, "", ""),
 		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotMember),
+		row("channel", false, coverage.Partial, false, "", coverage.ReasonNotFound),
 		row("private", false, coverage.Partial, false, "", "left_private"),
 	}, authreg.History{}, now)
 	assert.Equal(t, []wire.SyncSegment{
@@ -36,7 +37,8 @@ func TestTiersCountMemberStagesAndPartial(t *testing.T) {
 		{UntilDays: 60, SyncProgress: wire.SyncProgress{Done: 2, Remaining: 2}},
 		{UntilDays: 0, SyncProgress: wire.SyncProgress{Done: 2, Exhausted: 2, Remaining: 2}},
 	}, tiers.Segments, "the DM read 10 days back is past 7 days only; the hydrating channel is in none")
-	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1}, tiers.Unjoined)
+	assert.Equal(t, wire.SyncUnjoined{History: wire.SyncProgress{Remaining: 1}, NotMember: 1, NotFound: 1}, tiers.Unjoined,
+		"a channel Slack no longer has is neither done nor remaining")
 	assert.Equal(t, map[string]int{coverage.ReasonPlanLimit: 1, "left_private": 1}, tiers.Partial)
 	assert.Equal(t, "1700000100.000000", oldest)
 }

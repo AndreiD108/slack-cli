@@ -19,7 +19,7 @@ crawl.go                      per-login crawl state, planAll (unjoined only when
 crawl_integration_test.go     (integration) synthetic workspace stopped mid-hydration, reopened, finished; no re-fetch
 crawl_test.go                 membership via coverage, unbounded segment paging, resume, thread re-fetch, plan limit
 helpers_test.go               env: fakeslack Workspace + bound temp store, test Login
-history.go                    one unit per conversation: segment pass (hydration first), legacy cursor mapping, floor cap + reopen, kept range, fence
+history.go                    one unit per conversation: segment pass (hydration first), floor cap + reopen, fence; channel_not_found freezes
 historycap_test.go            floor caps, raise/lower, threads below floor, rejoin; unjoined override: per kind, 0, raise, leaving
 integrity_test.go             write fence by generation, older replay, rejoin restarts hydration, identity gate, cursors, authors
 live/                         per-login feed: websocket connection, frames applied through internal/apply, disconnect gaps
@@ -33,7 +33,7 @@ live/                         per-login feed: websocket connection, frames appli
     slackws_test.go           hello and frames, down before reconnect, missed pong, reconnect_url, rejected session, backoff
 live_integration_test.go      (integration) fake socket: live events, drop, Slack changed while down, reconciled back to current
 repair_integration_test.go    (integration) fake socket: old edits/deletes/reactions/replies and a followed-thread reply while down, repaired after reconnect
-membership.go                 conversations listing (start time); refresh: hourly, unknown id, feed live after listing; group DM members
+membership.go                 conversations listing (start time, relisted not_found unfreezes); refresh: hourly, unknown id, feed live; group DMs
 membership_test.go            relist after the feed goes live, group DM members read once
 personal.go                   personal units: hourly refresh; drafts every 30 s at bootstrap priority, transient errors retry
 personal_test.go              first/stale/live/age refreshes; draft poll timing, history priority and transient retries
@@ -42,11 +42,11 @@ progress_integration_test.go  (integration) first crawl: a line per phase and ri
 progress_test.go              phase lines once per phase, settle collapses short phases, timer only while pending, pinned attrs
 rates.go                      per-login rates for this run: tier ETA from the first pending observation, 60 s message ring (wrote, fill, planned)
 rates_test.go                 anchor, no ETA until done moves, cumulative rate, floor raise re-anchors, planner resets finished tiers, ring window
-reconcile.go                  reconcile unit: history from gap start (raised to the floor), writePage/absence tombstones, changed/target threads, Reconciled
+reconcile.go                  reconcile unit: history from gap start (raised to floor), absence tombstones, changed threads, not_found freeze
 reconcile_test.go             recovery and current, waits for feed, empty pagination, old thread, late gaps, restart, flip
 rings_test.go                 scheduler rings: rotation a page at a time, next rank held, slow page skipped, backoff skip, snapshot
 repair.go                     repair unit after an outage: weekday window, active-conversation queue, durable cursor, extend, plan, progress
-repair_legs.go                legs: thread view, search raise threads; re-read page from reconcile start, tombstones; refused legs skipped
+repair_legs.go                legs: thread view, search raise threads; re-read page, tombstones, not_found freeze; refused legs skipped
 repair_test.go                older changes, gap gating, resume, extension, refused legs, weekday window, quiet skip, anchor
 priority_test.go              paused schedulers process completions, resume planning and stop on cancellation
 purge.go                      age purge: PurgeCutoffs from History, ClampCursors raises history cursors to the cutoff

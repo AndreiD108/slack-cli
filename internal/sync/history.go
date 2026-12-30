@@ -81,6 +81,9 @@ func (h *history) Ring() Ring   { return h.ring }
 
 func (h *history) Step(ctx context.Context) (bool, error) {
 	done, err := h.step(ctx)
+	if notFound(err) {
+		err = h.freeze(ctx, coverage.ReasonNotFound)
+	}
 	if errors.Is(err, errMoved) {
 		h.thread = nil
 		return false, nil
@@ -144,13 +147,44 @@ func (h *history) step(ctx context.Context) (bool, error) {
 	return h.unjoinedStep(ctx, conv, row, cur)
 }
 
+// notFound reports Slack's answer for a conversation it no longer has.
+func notFound(err error) bool {
+	serr, ok := errors.AsType[*slackapi.SlackError](err)
+	return ok && serr.Code == "channel_not_found"
+}
+
+// freezeNotFound freezes conversation as not_found unless its membership
+// revision moved past revision (errMoved).
+func (c *crawl) freezeNotFound(ctx context.Context, conversation, revision string) error {
+	return c.write(ctx, func(tx *store.TeamTx) error {
+		rev, _, err := tx.Checkpoint(conversation, store.MembershipCheckpoint)
+		if err != nil {
+			return err
+		}
+		if rev != revision {
+			return errMoved
+		}
+		tx.MarkCoverage()
+		return coverage.Freeze(ctx, tx.SQL(), tx.Team(), conversation, coverage.ReasonNotFound, tx.Now())
+	})
+}
+
 // readable reports whether Slack can serve the conversation's history: a
 // member conversation, or an unjoined public channel not found unreadable.
 func readable(conv store.Conversation, row coverage.Row) bool {
-	if row.State == coverage.Partial && (row.Reason == coverage.ReasonLeftPrivate || row.Reason == coverage.ReasonNotMember) {
+	if row.Unreadable() {
 		return false
 	}
 	return conv.Joined || conv.Kind == store.KindChannel
+}
+
+// freeze marks the conversation partial for reason; planners skip it until
+// a membership flip, or for not_found until a listing shows it again.
+func (h *history) freeze(ctx context.Context, reason string) error {
+	return h.commit(ctx, nil, func(tx *store.TeamTx) error {
+		tx.MarkCoverage()
+		return coverage.Freeze(ctx, tx.SQL(), tx.Team(), h.conversation, reason, tx.Now())
+	})
 }
 
 // memberStep steps a member conversation's segment pass: from now back to

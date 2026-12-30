@@ -273,6 +273,7 @@ func TestRepairableKeepsReadableMembersPastHydration(t *testing.T) {
 		{Row: coverage.Row{ConversationID: "hydrating", State: coverage.Hydrating}, Joined: true},
 		{Row: coverage.Row{ConversationID: "left", State: coverage.Partial, Reason: coverage.ReasonLeftPrivate}, Joined: false},
 		{Row: coverage.Row{ConversationID: "not_member", State: coverage.Partial, Reason: coverage.ReasonNotMember}, Joined: true},
+		{Row: coverage.Row{ConversationID: "not_found", State: coverage.Partial, Reason: coverage.ReasonNotFound}, Joined: true},
 		{Row: coverage.Row{ConversationID: "unjoined", State: coverage.Stale}, Joined: false, Kind: "channel"},
 		{Row: coverage.Row{ConversationID: "archived", State: coverage.Current}, Joined: true, Archived: true},
 	}
@@ -281,6 +282,29 @@ func TestRepairableKeepsReadableMembersPastHydration(t *testing.T) {
 		ids = append(ids, r.ConversationID)
 	}
 	assert.Equal(t, []string{"member", "stale", "plan_limit"}, ids)
+}
+
+func TestRepairFreezesAConversationSlackNoLongerHas(t *testing.T) {
+	e, msgs, _ := hydrated(t)
+	e.noSearch()
+	e.noThreadsView()
+	e.outageOn("C1", msgs[5], time.Now())
+	stored := e.messages("C1")
+	e.ws.RemoveConversation("C1")
+
+	r := &repair{c: e.crawl(1)}
+	for done, n := false, 0; !done; n++ {
+		require.Less(t, n, 100, "the repair finishes")
+		var err error
+		done, err = r.Step(t.Context())
+		require.NoError(t, err)
+	}
+	row := e.coverage("C1")
+	assert.Equal(t, coverage.Partial, row.State)
+	assert.Equal(t, coverage.ReasonNotFound, row.Reason)
+	_, owed := e.unrepaired()
+	assert.False(t, owed)
+	assert.Equal(t, stored, e.messages("C1"), "stored history stays")
 }
 
 func TestRepairSkipsALegSlackRefuses(t *testing.T) {

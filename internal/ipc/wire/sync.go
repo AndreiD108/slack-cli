@@ -114,6 +114,9 @@ type SyncUnjoined struct {
 	// NotMember: channels whose history Slack refuses to a non-member; only
 	// their name, topic, and purpose are stored.
 	NotMember int `json:"not_member"`
+	// NotFound: channels Slack no longer has (deleted or no longer shared);
+	// their stored history stays. Counted in neither History nor NotMember.
+	NotFound int `json:"not_found,omitempty"`
 	// RescanEvery is how often each channel's new messages are read, e.g. "24h".
 	RescanEvery string `json:"rescan_every"`
 	// OldestRescanAt is the earliest time any readable unarchived channel's

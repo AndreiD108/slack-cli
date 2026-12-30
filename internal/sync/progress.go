@@ -164,8 +164,12 @@ func statusAttrs(l wire.SyncLogin, ring string) []any {
 		attrs = append(attrs, tierGroup("repair", *r))
 	}
 	u := l.Tiers.Unjoined
+	frozen := []any{"not_member", u.NotMember}
+	if u.NotFound > 0 {
+		frozen = append(frozen, "not_found", u.NotFound)
+	}
 	attrs = append(attrs,
-		tierGroup("unjoined", u.History, "not_member", u.NotMember),
+		tierGroup("unjoined", u.History, frozen...),
 		slog.Group("feed", "state", l.Feed.State, "current", l.Feed.Current, "reconciling", l.Feed.Reconciling),
 		"messages", l.Messages,
 	)

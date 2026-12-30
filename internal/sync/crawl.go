@@ -186,7 +186,7 @@ func (c *crawl) planReconcile(rows []coverage.Listed, gaps map[string][]coverage
 	var units []Unit
 	for i := range rows {
 		r := &rows[i]
-		if !r.Joined || r.State == coverage.Hydrating {
+		if !r.Joined || r.State == coverage.Hydrating || r.Unreadable() {
 			continue
 		}
 		if r.State == coverage.Stale || r.State == coverage.Gap || len(gaps[r.ConversationID]) > 0 || threads[r.ConversationID] != "" {

@@ -175,6 +175,13 @@ func (r *repair) page(ctx context.Context) error {
 	page, err := r.c.login.Client().History(ctx, slackapi.HistoryParams{
 		Channel: cur.id, Oldest: cur.cursor.Bottom, Latest: top, Inclusive: true,
 	})
+	if notFound(err) {
+		err = r.c.freezeNotFound(ctx, cur.id, cur.revision)
+		if err == nil || errors.Is(err, errMoved) {
+			run.current = nil
+			return nil
+		}
+	}
 	if err != nil {
 		return err
 	}

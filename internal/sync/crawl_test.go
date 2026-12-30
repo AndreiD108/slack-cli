@@ -214,3 +214,29 @@ func TestMissingAuthorsResolvedOnce(t *testing.T) {
 	assert.Equal(t, 1, e.count("SELECT COUNT(*) FROM users WHERE id = 'U9'"))
 	assert.Equal(t, 0, e.count("SELECT COUNT(*) FROM users WHERE id = 'U404'"))
 }
+
+func TestMemberHistoryFreezesWhenSlackNoLongerHasTheConversation(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "G2", Kind: "private", Member: true, Created: e.now.Add(-days(20)).Unix()})
+	e.postSpread("G2", testUser, 5, days(10), days(1))
+	c := e.crawl(1)
+	b := &bootstrap{c: c}
+	for done := false; !done; {
+		var err error
+		done, err = b.Step(t.Context())
+		require.NoError(t, err)
+	}
+
+	e.ws.RemoveConversation("G2")
+	h := &history{c: c, conversation: "G2"}
+	_, err := h.Step(t.Context())
+	require.NoError(t, err, "channel_not_found freezes instead of failing the unit")
+	row := e.coverage("G2")
+	assert.Equal(t, coverage.Partial, row.State)
+	assert.Equal(t, coverage.ReasonNotFound, row.Reason)
+
+	done, err := h.Step(t.Context())
+	require.NoError(t, err)
+	assert.True(t, done, "a frozen conversation has no work left")
+	assert.Len(t, e.historyCalls("G2"), 1)
+}

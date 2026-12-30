@@ -60,6 +60,12 @@ func (r *reconcile) Class() Class { return ClassReconcile }
 
 func (r *reconcile) Step(ctx context.Context) (bool, error) {
 	done, err := r.step(ctx)
+	if notFound(err) && r.run != nil {
+		if err = r.c.freezeNotFound(ctx, r.conversation, r.run.revision); err == nil {
+			r.run = nil
+			return true, nil
+		}
+	}
 	if errors.Is(err, errMoved) {
 		r.run = nil
 		return false, nil

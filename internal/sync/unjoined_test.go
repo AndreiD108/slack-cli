@@ -234,6 +234,32 @@ func TestUnreadableUnjoinedChannelFreezesAsNotMember(t *testing.T) {
 	assert.Equal(t, 5, e.messages("C4"))
 }
 
+func TestDeletedUnjoinedChannelFreezesAndKeepsItsHistory(t *testing.T) {
+	e := newEnv(t)
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C6", Kind: "channel", Created: e.now.Add(-days(20)).Unix()})
+	e.postSpread("C6", testUser, 5, days(10), days(1))
+	e.run(2)
+	require.Equal(t, 5, e.messages("C6"))
+
+	e.ws.RemoveConversation("C6")
+	e.login.rescan = time.Nanosecond
+	before := len(e.historyCalls("C6"))
+	e.run(2)
+
+	row := e.coverage("C6")
+	assert.Equal(t, coverage.Partial, row.State)
+	assert.Equal(t, coverage.ReasonNotFound, row.Reason)
+	assert.Len(t, e.historyCalls("C6")[before:], 1, "the rescan freezes on the first channel_not_found")
+	assert.Equal(t, 5, e.messages("C6"), "stored history stays")
+
+	e.ws.AddConversation(fakeslack.SimConversation{ID: "C6", Kind: "channel", Created: e.now.Add(-days(20)).Unix()})
+	e.login.rescan = time.Hour
+	e.run(2)
+	row = e.coverage("C6")
+	assert.Equal(t, coverage.Stale, row.State, "listed again, it is readable again")
+	assert.Empty(t, row.Reason)
+}
+
 func TestMembershipFlipDropsAStepsWrites(t *testing.T) {
 	e := newEnv(t)
 	e.ws.AddConversation(fakeslack.SimConversation{ID: "C1", Kind: "channel", Member: true, Created: e.now.Add(-days(200)).Unix()})

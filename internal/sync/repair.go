@@ -157,8 +157,7 @@ func (r *repair) list(ctx context.Context) error {
 // not archived (nothing can change in one).
 func repairable(rows []coverage.Listed) []coverage.Listed {
 	return slices.DeleteFunc(rows, func(r coverage.Listed) bool {
-		frozen := r.State == coverage.Partial && (r.Reason == coverage.ReasonLeftPrivate || r.Reason == coverage.ReasonNotMember)
-		return !r.Joined || r.Archived || r.State == coverage.Hydrating || frozen
+		return !r.Joined || r.Archived || r.State == coverage.Hydrating || r.Unreadable()
 	})
 }
 

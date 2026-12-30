@@ -179,7 +179,8 @@ func newStatusCmd(deps Deps) *cobra.Command {
               oldest message Slack returns or to the floor; partial counts
               frozen conversations by
               reason (plan_limit: the workspace plan may hide older history;
-              left_private: a private channel the login left);
+              left_private: a private channel the login left;
+              not_found: Slack no longer has it, its stored history stays);
               repair appears while a feed outage is owed its repair pass
               (the reconciliation stored only what was posted during it;
               the repair re-reads, from local midnight 2 weekdays before
@@ -188,7 +189,8 @@ func newStatusCmd(deps Deps) *cobra.Command {
               re-read done/remaining
               unjoined covers public channels the login is not in: history
               done/remaining, not_member (Slack refuses their history to a
-              non-member; name, topic, and purpose only), rescan_every, and
+              non-member; name, topic, and purpose only), not_found (Slack no
+              longer has them; stored history stays), rescan_every, and
               oldest_rescan_at (every unarchived channel's newest messages
               were read at or after it; archived channels are read once;
               change the period with sync enable --unjoined-rescan)

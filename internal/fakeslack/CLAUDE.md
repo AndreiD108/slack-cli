@@ -21,7 +21,7 @@ fixtures.go          Fixture loader for testdata/, EventFixtures (testdata/event
 testdata/            synthetic Slack replies per method, paged where Slack pages; events/: sanitized live websocket events
 socket.go            websocket side: getWebSocketURL, credential check, hello, pongs; Push, Drop, Silence, WaitConnected
 webpage.go           GET /ssb/redirect: boot page with api_token/team_id for the right d, else 302
-workspace.go         Workspace simulator: conversations, group DM members, membership, members-only, history, threads, edits, bot cards, plan cutoff
+workspace.go         Workspace simulator: conversations (removal), group DM members, membership, members-only, history, threads, edits, plan cutoff
 workspace_drafts.go  native draft state, attached composer conflicts, six-digit conditional writes, paging and terminal info
 workspace_draft_send.go native draft publication, rich text, client message identity and terminal draft state
 workspace_files.go   upload URL/bytes, private or shared completion (ShareOnly), files.info (delay), downloads

@@ -38,6 +38,10 @@ const ReasonLeftPrivate = "left_private"
 // refuses to a non-member; a join makes it readable.
 const ReasonNotMember = "not_member"
 
+// ReasonNotFound freezes a conversation Slack no longer finds (deleted, or a
+// shared channel no longer shared); its stored history stays.
+const ReasonNotFound = "not_found"
+
 // Row is one conversation's coverage.
 type Row struct {
 	TeamID           string
@@ -50,6 +54,12 @@ type Row struct {
 	Reason           string
 	LastReconciledAt time.Time // zero when never
 	LastRescanAt     time.Time
+}
+
+// Unreadable reports whether r is frozen because Slack refuses or no longer
+// has the conversation.
+func (r *Row) Unreadable() bool {
+	return r.State == Partial && (r.Reason == ReasonLeftPrivate || r.Reason == ReasonNotMember || r.Reason == ReasonNotFound)
 }
 
 // Ensure creates the conversation's coverage row in state unless it exists.
@@ -84,6 +94,23 @@ func OnMembership(ctx context.Context, db DB, team, conversation string, joined,
 		return fmt.Errorf("set coverage state: %w", err)
 	}
 	return nil
+}
+
+// Found lifts a not_found freeze from a conversation Slack lists again: it
+// turns stale, so its next pass reads what is newer than its stored range.
+// It reports whether a freeze was lifted.
+func Found(ctx context.Context, db DB, team, conversation string, now time.Time) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE coverage SET state = ?, reason = NULL, updated_at = ?
+		WHERE team_id = ? AND conversation_id = ? AND state = ? AND reason = ?`,
+		string(Stale), now.UnixMilli(), team, conversation, string(Partial), ReasonNotFound)
+	if err != nil {
+		return false, fmt.Errorf("lift not_found freeze: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("lift not_found freeze: %w", err)
+	}
+	return n > 0, nil
 }
 
 const rowColumns = `conversation_id, oldest_ts, newest_ts, history_exhausted, history_capped, state, reason, last_reconciled_at, last_rescan_at`
